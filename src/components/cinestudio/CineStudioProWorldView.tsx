@@ -35,6 +35,7 @@ import type { AppLanguage, CatalogMovie } from '../../types';
 import {
   CINE_STUDIO_VOICES,
   defaultVoiceForLang,
+  getCineStudioVoiceLabel,
   type CineStudioColorGrade,
   type CineStudioDubbingVariant,
   type CineStudioMusicMood,
@@ -62,6 +63,7 @@ import {
 import { estimateSceneRenderedDurationSec } from '../../../shared/cineStudioDurationReconciler';
 import { StudioSubtitleWorkbench } from './StudioSubtitleWorkbench';
 import { StudioHookSoundPicker } from './StudioHookSoundPicker';
+import { CineStudioLangProvider, cineStudioText } from './cineStudioLangContext';
 import {
   DEFAULT_HOOK_SOUND_ID,
   type CineStudioHookSoundId,
@@ -116,11 +118,16 @@ interface TranscriberStatusBrief {
   reachable: boolean;
 }
 
+interface LocalizedLabel {
+  es: string;
+  en: string;
+}
+
 const PRESETS: Array<{
   id: ContentPresetId;
-  label: string;
-  desc: string;
-  badge?: string;
+  label: LocalizedLabel;
+  desc: LocalizedLabel;
+  badge?: LocalizedLabel;
   includeRecap: boolean;
   includeClips: boolean;
   partCount: 1 | 2 | 3 | 4 | 5 | 6;
@@ -131,8 +138,8 @@ const PRESETS: Array<{
 }> = [
   {
     id: 'express',
-    label: 'Express 1+1',
-    desc: '1 parte (≥55s) + 1 clip viral',
+    label: { es: 'Express 1+1', en: 'Express 1+1' },
+    desc: { es: '1 parte (≥55s) + 1 clip viral', en: '1 part (≥55s) + 1 viral clip' },
     includeRecap: true,
     includeClips: true,
     partCount: 1,
@@ -143,8 +150,8 @@ const PRESETS: Array<{
   },
   {
     id: 'pack_viral',
-    label: 'Pack Viral',
-    desc: '3 partes (≥55s) + 3 clips virales',
+    label: { es: 'Pack Viral', en: 'Viral Pack' },
+    desc: { es: '3 partes (≥55s) + 3 clips virales', en: '3 parts (≥55s) + 3 viral clips' },
     includeRecap: true,
     includeClips: true,
     partCount: 3,
@@ -155,8 +162,8 @@ const PRESETS: Array<{
   },
   {
     id: 'clips_only',
-    label: 'Solo Clips',
-    desc: 'Top 3 escenas virales (≥35s)',
+    label: { es: 'Solo Clips', en: 'Clips Only' },
+    desc: { es: 'Top 3 escenas virales (≥35s)', en: 'Top 3 viral scenes (≥35s)' },
     includeRecap: false,
     includeClips: true,
     partCount: 1,
@@ -167,8 +174,8 @@ const PRESETS: Array<{
   },
   {
     id: 'recap_only',
-    label: 'Solo Resumen',
-    desc: '3 partes narradas (≥55s)',
+    label: { es: 'Solo Resumen', en: 'Recap Only' },
+    desc: { es: '3 partes narradas (≥55s)', en: '3 narrated parts (≥55s)' },
     includeRecap: true,
     includeClips: false,
     partCount: 3,
@@ -179,9 +186,9 @@ const PRESETS: Array<{
   },
   {
     id: 'recap_5_parts',
-    label: 'Resumen 5 Partes',
-    desc: '5 partes narradas (≥65s c/u)',
-    badge: '+1 min',
+    label: { es: 'Resumen 5 Partes', en: '5-Part Recap' },
+    desc: { es: '5 partes narradas (≥65s c/u)', en: '5 narrated parts (≥65s each)' },
+    badge: { es: '+1 min', en: '+1 min' },
     includeRecap: true,
     includeClips: false,
     partCount: 5,
@@ -192,9 +199,9 @@ const PRESETS: Array<{
   },
   {
     id: 'marathon_5x90',
-    label: 'Resumen 5×90s Pro',
-    desc: '5 partes largas (≥90s c/u)',
-    badge: '90s · RPM',
+    label: { es: 'Resumen 5×90s Pro', en: '5×90s Pro Recap' },
+    desc: { es: '5 partes largas (≥90s c/u)', en: '5 long parts (≥90s each)' },
+    badge: { es: '90s · RPM', en: '90s · RPM' },
     includeRecap: true,
     includeClips: false,
     partCount: 5,
@@ -205,9 +212,9 @@ const PRESETS: Array<{
   },
   {
     id: 'creator_90_pack',
-    label: 'Pack 90s + Clips',
-    desc: '3 partes (≥90s) + 3 clips (≥45s)',
-    badge: 'Creator',
+    label: { es: 'Pack 90s + Clips', en: '90s Pack + Clips' },
+    desc: { es: '3 partes (≥90s) + 3 clips (≥45s)', en: '3 parts (≥90s) + 3 clips (≥45s)' },
+    badge: { es: 'Creator', en: 'Creator' },
     includeRecap: true,
     includeClips: true,
     partCount: 3,
@@ -218,9 +225,9 @@ const PRESETS: Array<{
   },
   {
     id: 'clips_mega_5',
-    label: 'Mega Clips 5×60s',
-    desc: '5 escenas virales largas (≥60s)',
-    badge: '5 clips',
+    label: { es: 'Mega Clips 5×60s', en: 'Mega Clips 5×60s' },
+    desc: { es: '5 escenas virales largas (≥60s)', en: '5 long viral scenes (≥60s)' },
+    badge: { es: '5 clips', en: '5 clips' },
     includeRecap: false,
     includeClips: true,
     partCount: 1,
@@ -231,35 +238,35 @@ const PRESETS: Array<{
   },
 ];
 
-const REFRAME_OPTIONS: Array<{ id: CineStudioReframeMode; label: string }> = [
-  { id: 'cinematic_hybrid', label: 'Cine Híbrido 9:16 (Recomendado)' },
-  { id: 'full_vertical', label: 'Vertical Pantalla Completa' },
-  { id: 'letterbox_blur', label: 'Horizontal con Fondo Difuminado' },
-  { id: 'letterbox_black', label: 'Horizontal con Barras Negras' },
+const REFRAME_OPTIONS: Array<{ id: CineStudioReframeMode; label: LocalizedLabel }> = [
+  { id: 'cinematic_hybrid', label: { es: 'Cine Híbrido 9:16 (Recomendado)', en: 'Cinematic Hybrid 9:16 (Recommended)' } },
+  { id: 'full_vertical', label: { es: 'Vertical Pantalla Completa', en: 'Full-Screen Vertical' } },
+  { id: 'letterbox_blur', label: { es: 'Horizontal con Fondo Difuminado', en: 'Landscape with Blurred Background' } },
+  { id: 'letterbox_black', label: { es: 'Horizontal con Barras Negras', en: 'Landscape with Black Bars' } },
 ];
 
-const SUBTITLE_OPTIONS: Array<{ id: CineStudioSubtitlePreset; label: string }> = [
-  { id: 'viral_karaoke', label: 'Karaoke Viral (Amarillo Pop)' },
-  { id: 'mrbeast_style', label: 'MrBeast Bold (Mayúsculas)' },
-  { id: 'word_pop', label: 'Word Pop Eléctrico' },
-  { id: 'clean_white', label: 'Blanco Limpio Cine' },
-  { id: 'none', label: 'Sin subtítulos' },
+const SUBTITLE_OPTIONS: Array<{ id: CineStudioSubtitlePreset; label: LocalizedLabel }> = [
+  { id: 'viral_karaoke', label: { es: 'Karaoke Viral (Amarillo Pop)', en: 'Viral Karaoke (Yellow Pop)' } },
+  { id: 'mrbeast_style', label: { es: 'MrBeast Bold (Mayúsculas)', en: 'MrBeast Bold (Uppercase)' } },
+  { id: 'word_pop', label: { es: 'Word Pop Eléctrico', en: 'Electric Word Pop' } },
+  { id: 'clean_white', label: { es: 'Blanco Limpio Cine', en: 'Clean Cinema White' } },
+  { id: 'none', label: { es: 'Sin subtítulos', en: 'No subtitles' } },
 ];
 
-const COLOR_OPTIONS: Array<{ id: CineStudioColorGrade; label: string }> = [
-  { id: 'topaz_4k_crisp', label: 'Nitidez HDR 4K' },
-  { id: 'none', label: 'Original limpio' },
-  { id: 'teal_orange', label: 'Cine Teal & Orange' },
-  { id: 'vibrant_hdr', label: 'HDR Vivo' },
-  { id: 'dark_thriller', label: 'Thriller Oscuro' },
+const COLOR_OPTIONS: Array<{ id: CineStudioColorGrade; label: LocalizedLabel }> = [
+  { id: 'topaz_4k_crisp', label: { es: 'Nitidez HDR 4K', en: 'HDR 4K Crisp' } },
+  { id: 'none', label: { es: 'Original limpio', en: 'Clean original' } },
+  { id: 'teal_orange', label: { es: 'Cine Teal & Orange', en: 'Cinema Teal & Orange' } },
+  { id: 'vibrant_hdr', label: { es: 'HDR Vivo', en: 'Vibrant HDR' } },
+  { id: 'dark_thriller', label: { es: 'Thriller Oscuro', en: 'Dark Thriller' } },
 ];
 
-const MUSIC_OPTIONS: Array<{ id: CineStudioMusicMood; label: string }> = [
-  { id: 'none', label: 'Sin música de fondo' },
-  { id: 'dark_tension', label: 'Tensión / Suspense' },
-  { id: 'dark_thriller', label: 'Thriller Oscuro' },
-  { id: 'epic_orchestral', label: 'Cine Épico' },
-  { id: 'emotional_drama', label: 'Emotiva / Drama' },
+const MUSIC_OPTIONS: Array<{ id: CineStudioMusicMood; label: LocalizedLabel }> = [
+  { id: 'none', label: { es: 'Sin música de fondo', en: 'No background music' } },
+  { id: 'dark_tension', label: { es: 'Tensión / Suspense', en: 'Tension / Suspense' } },
+  { id: 'dark_thriller', label: { es: 'Thriller Oscuro', en: 'Dark Thriller' } },
+  { id: 'epic_orchestral', label: { es: 'Cine Épico', en: 'Epic Cinema' } },
+  { id: 'emotional_drama', label: { es: 'Emotiva / Drama', en: 'Emotional / Drama' } },
 ];
 
 function formatClock(sec: number | undefined): string {
@@ -296,8 +303,11 @@ function tryAutoRepairJson(raw: string): string {
 }
 
 export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
+  lang,
   onPlayVideo,
 }) => {
+  const isEn = lang === 'en';
+  const t = useCallback((es: string, en: string) => cineStudioText(lang, es, en), [lang]);
   const {
     projects,
     activeProject,
@@ -354,8 +364,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [chosenMovie, setChosenMovie] = useState<CatalogMovie | null>(null);
 
   const [presetId, setPresetId] = useState<ContentPresetId>('express');
-  const [preferLang, setPreferLang] = useState<'ES' | 'LAT' | 'EN'>('ES');
-  const [voiceId, setVoiceId] = useState<string>(() => defaultVoiceForLang('ES', 'es-ES'));
+  const [preferLang, setPreferLang] = useState<'ES' | 'LAT' | 'EN'>(() =>
+    lang === 'en' ? 'EN' : 'ES'
+  );
+  const manualPreferLangRef = useRef(false);
+  const [voiceId, setVoiceId] = useState<string>(() =>
+    lang === 'en' ? defaultVoiceForLang('EN', 'en-US') : defaultVoiceForLang('ES', 'es-ES')
+  );
   const [reframeMode, setReframeMode] = useState<CineStudioReframeMode>('cinematic_hybrid');
   const [subtitlePreset, setSubtitlePreset] = useState<CineStudioSubtitlePreset>('viral_karaoke');
   const [musicMood, setMusicMood] = useState<CineStudioMusicMood>('dark_tension');
@@ -433,10 +448,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         notify(label);
         window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
       } catch {
-        notify('No se pudo copiar al portapapeles.', true);
+        notify(t('No se pudo copiar al portapapeles.', 'Could not copy to clipboard.'), true);
       }
     },
-    [notify]
+    [notify, t]
   );
 
   const fetchWhisperStatus = useCallback(async (refresh = false) => {
@@ -488,6 +503,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     setStep('movie');
     setSeedMovie(null);
   }, [seedMovie, setSeedMovie]);
+
+  // Sync default script language when app language changes (unless user overrode it manually)
+  useEffect(() => {
+    if (manualPreferLangRef.current) return;
+    setPreferLang(lang === 'en' ? 'EN' : 'ES');
+  }, [lang]);
 
   // Keep voice synced to language
   useEffect(() => {
@@ -720,7 +741,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         }),
       });
       if (!res.ok) {
-        notify('No se pudo reproducir la muestra de voz.', true);
+        notify(t('No se pudo reproducir la muestra de voz.', 'Could not play the voice sample.'), true);
         return;
       }
       const blob = await res.blob();
@@ -733,7 +754,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       audio.onended = () => URL.revokeObjectURL(url);
       await audio.play();
     } catch {
-      notify('Error reproduciendo la muestra de voz.', true);
+      notify(t('Error reproduciendo la muestra de voz.', 'Error playing the voice sample.'), true);
     } finally {
       setVoicePreviewing(false);
     }
@@ -748,17 +769,23 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       if (!parsed || (parsed.parts.length === 0 && (parsed.viralClips?.length ?? 0) === 0)) {
         return {
           kind: 'error' as const,
-          message: 'El JSON no contiene partes ni clips virales válidos.',
+          message: t(
+            'El JSON no contiene partes ni clips virales válidos.',
+            'The JSON does not contain valid parts or viral clips.'
+          ),
         };
       }
       return { kind: 'valid' as const, parsed };
     } catch (err) {
       return {
         kind: 'error' as const,
-        message: err instanceof Error ? err.message : 'JSON inválido. Revisa la respuesta de tu IA.',
+        message:
+          err instanceof Error
+            ? err.message
+            : t('JSON inválido. Revisa la respuesta de tu IA.', 'Invalid JSON. Check your AI response.'),
       };
     }
-  }, [scriptJson]);
+  }, [scriptJson, t]);
 
   // Download .MD or .ZIP Pack for External AI
   const handleDownloadPack = async (format: 'md' | 'zip') => {
@@ -832,7 +859,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
-        notify(err.error || 'No se pudo generar el paquete.', true);
+        notify(err.error || t('No se pudo generar el paquete.', 'Could not generate the pack.'), true);
         return;
       }
       const blob = await res.blob();
@@ -841,7 +868,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           .normalize('NFD')
           .replace(/[\u0300-\u036f]/g, '')
           .replace(/[^a-zA-Z0-9_-]+/g, '_')
-          .slice(0, 40) || 'pelicula';
+          .slice(0, 40) || 'movie';
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -851,9 +878,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       document.body.removeChild(a);
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
       triggerHaptic('light');
-      notify(`Paquete .${format.toUpperCase()} descargado. Súbelo a tu IA externa y pega aquí el JSON.`);
+      notify(
+        t(
+          `Paquete .${format.toUpperCase()} descargado. Súbelo a tu IA externa y pega aquí el JSON.`,
+          `Pack .${format.toUpperCase()} downloaded. Upload it to your external AI and paste the JSON here.`
+        )
+      );
     } catch {
-      notify('Error de red generando el paquete.', true);
+      notify(t('Error de red generando el paquete.', 'Network error generating the pack.'), true);
     } finally {
       setDownloadingPack(null);
     }
@@ -902,7 +934,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     const options = buildCurrentPromptOptions();
     if (!options) return;
     const prompt = buildCineStudioV3MasterPrompt(options);
-    await copyText('prompt', prompt, 'Prompt Maestro copiado al portapapeles.');
+    await copyText(
+      'prompt',
+      prompt,
+      t('Prompt Maestro copiado al portapapeles.', 'Master Prompt copied to clipboard.')
+    );
   };
 
   useEffect(() => () => amdRequest.current?.abort(), [movieKey]);
@@ -921,17 +957,32 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     amdRequest.current = controller;
     setGeneratingWithAmd(true);
     try {
-      const script = await requestTokenLabScript(prompt, controller.signal);
+      const script = await requestTokenLabScript(prompt, controller.signal, isEn);
       if (!controller.signal.aborted) {
         if (latestScript.current !== scriptJson) {
-          notify('Editaste el JSON durante la generación. Se conservó tu borrador.');
+          notify(
+            t(
+              'Editaste el JSON durante la generación. Se conservó tu borrador.',
+              'You edited the JSON during generation. Your draft was kept.'
+            )
+          );
           return;
         }
         setScriptJson(script);
-        notify('Guion AMD generado. Revisa el borrador antes de importarlo.');
+        notify(
+          t(
+            'Guion AMD generado. Revisa el borrador antes de importarlo.',
+            'AMD script generated. Review the draft before importing it.'
+          )
+        );
       }
     } catch (error) {
-      if (!controller.signal.aborted) notify(error instanceof Error ? error.message : 'Error de red con AMD.', true);
+      if (!controller.signal.aborted) {
+        notify(
+          error instanceof Error ? error.message : t('Error de red con AMD.', 'Network error with AMD.'),
+          true
+        );
+      }
     } finally {
       amdRequest.current = null;
       setGeneratingWithAmd(false);
@@ -944,13 +995,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       notify(
         parsedJsonState.kind === 'error'
           ? parsedJsonState.message
-          : 'Genera, pega o sube primero un guion JSON.',
+          : t('Genera, pega o sube primero un guion JSON.', 'Generate, paste, or upload a JSON script first.'),
         true
       );
       return;
     }
     if (!chosenMovie && !activeProject) {
-      notify('Selecciona primero una película en el Paso 1.', true);
+      notify(t('Selecciona primero una película en el Paso 1.', 'Select a movie in Step 1 first.'), true);
       setStep('movie');
       return;
     }
@@ -968,7 +1019,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         const ok = await reimportScriptJson(trimmedJson);
         if (ok) {
           setStep('videos');
-          notify('Guion JSON importado. Ya puedes renderizar tus vídeos.');
+          notify(
+            t(
+              'Guion JSON importado. Ya puedes renderizar tus vídeos.',
+              'JSON script imported. You can now render your videos.'
+            )
+          );
         }
         return;
       }
@@ -1063,7 +1119,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           setMonitorSelection({ kind: 'clip', clipId: parsed.viralClips[0].id });
         }
         setStep('videos');
-        notify('Proyecto montado desde tu JSON. Pulsa Renderizar para generar los MP4.');
+        notify(
+          t(
+            'Proyecto montado desde tu JSON. Pulsa Renderizar para generar los MP4.',
+            'Project assembled from your JSON. Click Render to generate the MP4s.'
+          )
+        );
       }
     } finally {
       setImporting(false);
@@ -1076,9 +1137,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     try {
       const text = await file.text();
       setScriptJson(text);
-      notify(`Archivo "${file.name}" cargado.`);
+      notify(t(`Archivo "${file.name}" cargado.`, `File "${file.name}" loaded.`));
     } catch {
-      notify('No se pudo leer el archivo JSON.', true);
+      notify(t('No se pudo leer el archivo JSON.', 'Could not read the JSON file.'), true);
     }
   };
 
@@ -1090,9 +1151,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       const converted = convertSubtitleToSrt(raw) || raw;
       setSrtFile({ movieKey, name: file.name, content: converted });
       setSrtStatus('ready');
-      notify(`Subtítulos "${file.name}" cargados.`);
+      notify(t(`Subtítulos "${file.name}" cargados.`, `Subtitles "${file.name}" loaded.`));
     } catch {
-      notify('No se pudo leer el archivo de subtítulos.', true);
+      notify(t('No se pudo leer el archivo de subtítulos.', 'Could not read the subtitle file.'), true);
     }
   };
 
@@ -1125,7 +1186,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           0
         )
       );
-      const hook = rendered?.tiktokHook || meta?.hookTitle || social?.tiktokHook || `Parte ${partNumber}`;
+      const hook =
+        rendered?.tiktokHook ||
+        meta?.hookTitle ||
+        social?.tiktokHook ||
+        t(`Parte ${partNumber}`, `Part ${partNumber}`);
       const description = rendered?.tiktokCaption || social?.tiktokCaption || '';
       const hashtags = rendered?.tiktokHashtags || social?.tiktokHashtags || [];
       const pinnedComment = rendered?.pinnedSearchComment || social?.pinnedSearchComment || '';
@@ -1142,7 +1207,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         sceneCount: scenes.length,
       };
     });
-  }, [activeProject]);
+  }, [activeProject, t]);
 
   const viralClips = useMemo(() => activeProject?.viralClips || [], [activeProject]);
 
@@ -1153,7 +1218,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       const p = partItems.find((x) => x.partNumber === monitorSelection.partNumber) || partItems[0];
       if (!p) return null;
       return {
-        title: `Parte ${p.partNumber} · ${p.hook}`,
+        title: t(`Parte ${p.partNumber} · ${p.hook}`, `Part ${p.partNumber} · ${p.hook}`),
         videoUrl: p.rendered?.videoUrl || null,
         durationSec: p.rendered?.durationSec || p.estSec,
       };
@@ -1166,7 +1231,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       videoUrl: out?.videoUrl || null,
       durationSec: out?.durationSec || 35,
     };
-  }, [activeProject, monitorSelection, partItems, viralClips]);
+  }, [activeProject, monitorSelection, partItems, viralClips, t]);
 
   const isRendering =
     activeProject?.status === 'rendering' || activeProject?.status === 'analyzing';
@@ -1175,6 +1240,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     Boolean(activeProject) && (partItems.length > 0 || viralClips.length > 0);
 
   return (
+    <CineStudioLangProvider lang={lang}>
     <div className="cs-studio">
       {/* TOP BAR (Mobile-First 2-row -> Desktop 1-row) */}
       <header className="cs-topbar">
@@ -1187,7 +1253,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <button
               type="button"
               onClick={() => void fetchWhisperStatus(true)}
-              title="Comprobar estado del servidor Whisper"
+              title={t('Comprobar estado del servidor Whisper', 'Check Whisper server status')}
               className="cs-whisper-pill"
             >
               <span
@@ -1211,18 +1277,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             onClick={() => setProjectsOpen(true)}
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span>Proyectos ({projects.length})</span>
+            <span>{t(`Proyectos (${projects.length})`, `Projects (${projects.length})`)}</span>
           </button>
         </div>
 
-        <nav className="cs-stepper" aria-label="Pasos de CineStudio">
+        <nav className="cs-stepper" aria-label={t('Pasos de CineStudio', 'CineStudio steps')}>
           <button
             type="button"
             className={`cs-step-btn ${step === 'movie' ? 'is-active' : ''}`}
             onClick={() => setStep('movie')}
           >
             <span className="cs-step-num">1</span>
-            <span>Película</span>
+            <span>{t('Película', 'Movie')}</span>
           </button>
           <button
             type="button"
@@ -1231,7 +1297,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             onClick={() => setStep('script')}
           >
             <span className="cs-step-num">2</span>
-            <span>Guion IA</span>
+            <span>{t('Guion IA', 'AI Script')}</span>
           </button>
           <button
             type="button"
@@ -1240,7 +1306,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             onClick={() => setStep('videos')}
           >
             <span className="cs-step-num">3</span>
-            <span>Vídeos</span>
+            <span>{t('Vídeos', 'Videos')}</span>
           </button>
         </nav>
       </header>
@@ -1250,7 +1316,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         <div className="cs-sheet-backdrop" onClick={() => setProjectsOpen(false)}>
           <div className="cs-sheet space-y-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white">Tus proyectos ({projects.length})</h3>
+              <h3 className="text-sm font-bold text-white">
+                {t(`Tus proyectos (${projects.length})`, `Your projects (${projects.length})`)}
+              </h3>
               <button
                 type="button"
                 onClick={() => setProjectsOpen(false)}
@@ -1271,11 +1339,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               }}
             >
               <Plus className="w-4 h-4" />
-              <span>Nuevo proyecto</span>
+              <span>{t('Nuevo proyecto', 'New project')}</span>
             </button>
             {projects.length === 0 ? (
               <p className="py-6 text-xs text-zinc-500 text-center">
-                Aún no tienes proyectos guardados.
+                {t('Aún no tienes proyectos guardados.', 'You do not have any saved projects yet.')}
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -1301,13 +1369,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       >
                         <div className="text-sm font-semibold text-white truncate">{p.title}</div>
                         <div className="text-xs text-zinc-400">
-                          {p.outputs.parts.length} partes · {p.outputs.viralClips?.length || 0}{' '}
-                          clips · {p.status === 'completed' ? 'Listo' : p.status}
+                          {t(
+                            `${p.outputs.parts.length} partes · ${p.outputs.viralClips?.length || 0} clips`,
+                            `${p.outputs.parts.length} parts · ${p.outputs.viralClips?.length || 0} clips`
+                          )}{' '}
+                          · {p.status === 'completed' ? t('Listo', 'Ready') : p.status}
                         </div>
                       </button>
                       <button
                         type="button"
-                        title="Eliminar proyecto"
+                        title={t('Eliminar proyecto', 'Delete project')}
                         onClick={() => void deleteProject(p.id)}
                         className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-white/[0.06] cursor-pointer"
                       >
@@ -1337,7 +1408,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             }}
             className="text-xs opacity-70 hover:opacity-100 cursor-pointer"
           >
-            Cerrar
+            {t('Cerrar', 'Close')}
           </button>
         </div>
       )}
@@ -1349,9 +1420,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         <section className="cs-panel space-y-6" style={{ maxWidth: 880, margin: '0 auto' }}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="cs-heading">Elige una película o serie</h1>
+              <h1 className="cs-heading">{t('Elige una película o serie', 'Choose a movie or series')}</h1>
               <p className="cs-sub">
-                Detectamos automáticamente la fuente de vídeo y los subtítulos para tu IA externa.
+                {t(
+                  'Detectamos automáticamente la fuente de vídeo y los subtítulos para tu IA externa.',
+                  'We automatically detect the video source and subtitles for your external AI.'
+                )}
               </p>
             </div>
             <div className="cs-stepper cs-stepper-2">
@@ -1363,7 +1437,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   if (query.trim().length >= 2) void runSearch(query, 'movie');
                 }}
               >
-                Películas
+                {t('Películas', 'Movies')}
               </button>
               <button
                 type="button"
@@ -1373,7 +1447,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   if (query.trim().length >= 2) void runSearch(query, 'tv');
                 }}
               >
-                Series
+                {t('Series', 'Series')}
               </button>
             </div>
           </div>
@@ -1390,8 +1464,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               }}
               placeholder={
                 mediaKind === 'tv'
-                  ? 'Buscar serie (ej. Breaking Bad, Stranger Things)...'
-                  : 'Buscar película (ej. Matrix, Interstellar, Origen)...'
+                  ? t('Buscar serie (ej. Breaking Bad, Stranger Things)...', 'Search series (e.g. Breaking Bad, Stranger Things)...')
+                  : t('Buscar película (ej. Matrix, Interstellar, Origen)...', 'Search movie (e.g. The Matrix, Interstellar, Inception)...')
               }
               className="cs-input"
               style={{ paddingLeft: 40, minHeight: 48 }}
@@ -1406,7 +1480,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="space-y-2.5">
               {hits.length === 0 && (
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  Populares ahora · desliza o toca para empezar
+                  {t('Populares ahora · desliza o toca para empezar', 'Trending now · swipe or tap to start')}
                 </p>
               )}
               <div className="cs-poster-rail">
@@ -1474,10 +1548,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         />
                       )}
                       {probing
-                        ? 'Detectando vídeo…'
+                        ? t('Detectando vídeo…', 'Detecting video…')
                         : currentMeta?.durationMs
                           ? `${currentMeta.durationFormatted || formatMsToTimestamp(currentMeta.durationMs)} · ${currentMeta.fps || 24} fps`
-                          : 'Fuente pendiente'}
+                          : t('Fuente pendiente', 'Source pending')}
                     </span>
                     <span className="opacity-30">•</span>
                     <span className="inline-flex items-center gap-1.5">
@@ -1491,16 +1565,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         />
                       )}
                       {srtStatus === 'loading'
-                        ? 'Buscando .SRT…'
+                        ? t('Buscando .SRT…', 'Searching .SRT…')
                         : currentSrt
-                          ? 'Subtítulos .SRT listos'
-                          : 'Sin .SRT (usará Whisper)'}
+                          ? t('Subtítulos .SRT listos', '.SRT subtitles ready')
+                          : t('Sin .SRT (usará Whisper)', 'No .SRT (will use Whisper)')}
                     </span>
                   </div>
 
                   {mediaKind === 'tv' && (
                     <div className="flex items-center gap-2 pt-1">
-                      <label className="text-xs text-zinc-400">Temporada</label>
+                      <label className="text-xs text-zinc-400">{t('Temporada', 'Season')}</label>
                       <input
                         type="number"
                         min={1}
@@ -1510,7 +1584,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         className="cs-input"
                         style={{ width: 68, padding: '4px 8px', fontSize: 12 }}
                       />
-                      <label className="text-xs text-zinc-400">Episodio</label>
+                      <label className="text-xs text-zinc-400">{t('Episodio', 'Episode')}</label>
                       <input
                         type="number"
                         min={1}
@@ -1538,7 +1612,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     onClick={() => srtFileInputRef.current?.click()}
                   >
                     <Subtitles className="w-3.5 h-3.5" />
-                    <span>{currentSrt ? 'Cambiar .SRT' : 'Subir .SRT'}</span>
+                    <span>{currentSrt ? t('Cambiar .SRT', 'Change .SRT') : t('Subir .SRT', 'Upload .SRT')}</span>
                   </button>
                   {currentSrt && (customDirectUrl.trim() || selectedSourceUrl || currentMeta?.activeSource?.streamUrl) && (
                     <button
@@ -1557,10 +1631,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           setSrtDriftRatio(res.srtDriftRatio ?? 1.0);
                           setSyncConfidence(res.syncConfidence);
                           notify(
-                            `SRT calibrado: offset ${res.srtOffsetMs ?? 0}ms · confianza ${Math.round((res.syncConfidence ?? 0) * 100)}%.`
+                            t(
+                              `SRT calibrado: offset ${res.srtOffsetMs ?? 0}ms · confianza ${Math.round((res.syncConfidence ?? 0) * 100)}%.`,
+                              `SRT calibrated: offset ${res.srtOffsetMs ?? 0}ms · confidence ${Math.round((res.syncConfidence ?? 0) * 100)}%.`
+                            )
                           );
                         } else {
-                          notify(res.error || 'No se pudo calibrar el SRT automáticamente.', true);
+                          notify(
+                            res.error ||
+                              t(
+                                'No se pudo calibrar el SRT automáticamente.',
+                                'Could not auto-calibrate the SRT.'
+                              ),
+                            true
+                          );
                         }
                       }}
                     >
@@ -1571,10 +1655,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       )}
                       <span>
                         {calibratingSrt
-                          ? 'Calibrando…'
+                          ? t('Calibrando…', 'Calibrating…')
                           : typeof syncConfidence === 'number'
                             ? `Sync ${Math.round(syncConfidence * 100)}%`
-                            : 'Calibrar .SRT'}
+                            : t('Calibrar .SRT', 'Calibrate .SRT')}
                       </span>
                     </button>
                   )}
@@ -1587,7 +1671,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       setHits([]);
                     }}
                   >
-                    Cambiar
+                    {t('Cambiar', 'Change')}
                   </button>
                 </div>
               </div>
@@ -1595,7 +1679,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               {/* Format presets */}
               <div className="space-y-2.5">
                 <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
-                  Formato TikTok
+                  {t('Formato TikTok', 'TikTok Format')}
                 </label>
                 <div className="cs-preset-grid">
                   {PRESETS.map((p) => (
@@ -1610,14 +1694,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       }}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <div className="text-sm font-bold text-white leading-tight">{p.label}</div>
+                        <div className="text-sm font-bold text-white leading-tight">
+                          {isEn ? p.label.en : p.label.es}
+                        </div>
                         {p.badge && (
                           <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">
-                            {p.badge}
+                            {isEn ? p.badge.en : p.badge.es}
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-zinc-400 mt-1">{p.desc}</div>
+                      <div className="text-xs text-zinc-400 mt-1">{isEn ? p.desc.en : p.desc.es}</div>
                     </button>
                   ))}
                 </div>
@@ -1626,19 +1712,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               {/* Language & Voice */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-zinc-400">Idioma</label>
+                  <label className="text-xs font-semibold text-zinc-400">{t('Idioma', 'Language')}</label>
                   <select
                     className="cs-select"
                     value={preferLang}
-                    onChange={(e) => setPreferLang(e.target.value as 'ES' | 'LAT' | 'EN')}
+                    onChange={(e) => {
+                      manualPreferLangRef.current = true;
+                      setPreferLang(e.target.value as 'ES' | 'LAT' | 'EN');
+                    }}
                   >
-                    <option value="ES">Español (España)</option>
-                    <option value="LAT">Español (Latino)</option>
+                    <option value="ES">{t('Español (España)', 'Spanish (Spain)')}</option>
+                    <option value="LAT">{t('Español (Latino)', 'Spanish (Latin America)')}</option>
                     <option value="EN">English</option>
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-zinc-400">Voz del narrador</label>
+                  <label className="text-xs font-semibold text-zinc-400">{t('Voz del narrador', 'Narrator voice')}</label>
                   <div className="flex items-center gap-2">
                     <select
                       className="cs-select"
@@ -1651,13 +1740,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         return v.lang === 'ES' || v.lang === 'LAT';
                       }).map((v) => (
                         <option key={v.id} value={v.id}>
-                          {v.label}
+                          {getCineStudioVoiceLabel(v, isEn)}
                         </option>
                       ))}
                     </select>
                     <button
                       type="button"
-                      title="Escuchar muestra de voz"
+                      title={t('Escuchar muestra de voz', 'Play voice sample')}
                       disabled={voicePreviewing}
                       onClick={() => void handleVoicePreview()}
                       className="cs-btn shrink-0"
@@ -1681,7 +1770,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   onClick={() => setShowAdvancedStep1((v) => !v)}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{showAdvancedStep1 ? 'Ocultar ajustes' : 'Ajustes de vídeo, música y fuente'}</span>
+                  <span>
+                    {showAdvancedStep1
+                      ? t('Ocultar ajustes', 'Hide settings')
+                      : t('Ajustes de vídeo, música y fuente', 'Video, music & source settings')}
+                  </span>
                 </button>
 
                 {showAdvancedStep1 && (
@@ -1689,7 +1782,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     {currentMeta?.availableSources && currentMeta.availableSources.length > 1 && (
                       <div className="space-y-1.5 sm:col-span-2">
                         <label className="text-xs font-semibold text-zinc-400">
-                          Fuente de vídeo ({currentMeta.availableSources.length})
+                          {t(
+                            `Fuente de vídeo (${currentMeta.availableSources.length})`,
+                            `Video source (${currentMeta.availableSources.length})`
+                          )}
                         </label>
                         <select
                           className="cs-select"
@@ -1698,7 +1794,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         >
                           {currentMeta.availableSources.map((src, i) => (
                             <option key={`${src.streamUrl}-${i}`} value={src.streamUrl}>
-                              {src.label || src.providerName || `Fuente ${i + 1}`}{' '}
+                              {src.label || src.providerName || t(`Fuente ${i + 1}`, `Source ${i + 1}`)}{' '}
                               {src.lang ? `· ${src.lang}` : ''} {src.quality ? `· ${src.quality}` : ''}
                             </option>
                           ))}
@@ -1707,18 +1803,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     )}
                     <div className="space-y-1.5 sm:col-span-2">
                       <label className="text-xs font-semibold text-zinc-400">
-                        URL directa de vídeo (MP4 / MKV / M3U8 — opcional)
+                        {t(
+                          'URL directa de vídeo (MP4 / MKV / M3U8 — opcional)',
+                          'Direct video URL (MP4 / MKV / M3U8 — optional)'
+                        )}
                       </label>
                       <input
                         type="url"
                         className="cs-input"
                         value={customDirectUrl}
                         onChange={(e) => setCustomDirectUrl(e.target.value)}
-                        placeholder="https://.../pelicula.mp4 o .m3u8 (sobrescribe la fuente del catálogo)"
+                        placeholder={t(
+                          'https://.../pelicula.mp4 o .m3u8 (sobrescribe la fuente del catálogo)',
+                          'https://.../movie.mp4 or .m3u8 (overrides catalog source)'
+                        )}
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-400">Encuadre 9:16</label>
+                      <label className="text-xs font-semibold text-zinc-400">{t('Encuadre 9:16', '9:16 Framing')}</label>
                       <select
                         className="cs-select"
                         value={reframeMode}
@@ -1726,13 +1828,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       >
                         {REFRAME_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
-                            {opt.label}
+                            {isEn ? opt.label.en : opt.label.es}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-400">Subtítulos</label>
+                      <label className="text-xs font-semibold text-zinc-400">{t('Subtítulos', 'Subtitles')}</label>
                       <select
                         className="cs-select"
                         value={subtitlePreset}
@@ -1742,13 +1844,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       >
                         {SUBTITLE_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
-                            {opt.label}
+                            {isEn ? opt.label.en : opt.label.es}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-400">Música ambiental</label>
+                      <label className="text-xs font-semibold text-zinc-400">{t('Música ambiental', 'Background music')}</label>
                       <select
                         className="cs-select"
                         value={musicMood}
@@ -1756,19 +1858,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       >
                         {MUSIC_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
-                            {opt.label}
+                            {isEn ? opt.label.en : opt.label.es}
                           </option>
                         ))}
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-zinc-400">Resolución</label>
+                      <label className="text-xs font-semibold text-zinc-400">{t('Resolución', 'Resolution')}</label>
                       <select
                         className="cs-select"
                         value={resolution}
                         onChange={(e) => setResolution(e.target.value as CineStudioResolution)}
                       >
-                        <option value="720p">720×1280 (Rápido · Recomendado)</option>
+                        <option value="720p">{t('720×1280 (Rápido · Recomendado)', '720×1280 (Fast · Recommended)')}</option>
                         <option value="1080p">1080×1920 (Full HD)</option>
                       </select>
                     </div>
@@ -1779,7 +1881,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           checked={sfxEnabled}
                           onChange={(e) => setSfxEnabled(e.target.checked)}
                         />
-                        <span>Efectos de sonido (impactos y transiciones SFX)</span>
+                        <span>{t('Efectos de sonido (impactos y transiciones SFX)', 'Sound effects (impacts & SFX transitions)')}</span>
                       </label>
                       <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                         <input
@@ -1787,7 +1889,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           checked={hideMovieTitleInSeo}
                           onChange={(e) => setHideMovieTitleInSeo(e.target.checked)}
                         />
-                        <span>Ocultar título en descripción (gancho comentarios)</span>
+                        <span>{t('Ocultar título en descripción (gancho comentarios)', 'Hide title in caption (comment hook)')}</span>
                       </label>
                       <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                         <input
@@ -1795,7 +1897,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           checked={spoilerFree}
                           onChange={(e) => setSpoilerFree(e.target.checked)}
                         />
-                        <span>Sin spoilers del final</span>
+                        <span>{t('Sin spoilers del final', 'No ending spoilers')}</span>
                       </label>
                     </div>
                     <div className="sm:col-span-2 pt-1">
@@ -1824,7 +1926,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     setStep('script');
                   }}
                 >
-                  <span>Continuar a Guion IA</span>
+                  <span>{t('Continuar a Guion IA', 'Continue to AI Script')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -1842,11 +1944,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           <div className="cs-panel space-y-5">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                Paso 2A
+                {t('Paso 2A', 'Step 2A')}
               </span>
-              <h2 className="cs-heading mt-1">Genera tu guion</h2>
+              <h2 className="cs-heading mt-1">{t('Genera tu guion', 'Generate your script')}</h2>
               <p className="cs-sub">
-                Genera el JSON V3 aquí con AMD Token Lab y revísalo antes de importar. También puedes exportar el paquete.
+                {t(
+                  'Genera el JSON V3 aquí con AMD Token Lab y revísalo antes de importar. También puedes exportar el paquete.',
+                  'Generate the V3 JSON here with AMD Token Lab and review it before importing. You can also export the pack.'
+                )}
               </p>
             </div>
 
@@ -1854,10 +1959,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               disabled={!chosenMovie || generatingWithAmd || importing}
               onClick={() => void handleGenerateWithAmd()}>
               {generatingWithAmd && <Loader2 className="w-4 h-4 animate-spin" />}
-              {generatingWithAmd ? 'Generando guion con AMD…' : 'Generar guion con AMD'}
+              {generatingWithAmd
+                ? t('Generando guion con AMD…', 'Generating script with AMD…')
+                : t('Generar guion con AMD', 'Generate script with AMD')}
             </button>
             {generatingWithAmd && <button type="button" className="cs-btn w-full"
-              onClick={() => amdRequest.current?.abort()}>Cancelar generación</button>}
+              onClick={() => amdRequest.current?.abort()}>{t('Cancelar generación', 'Cancel generation')}</button>}
 
             {chosenMovie && (
               <div
@@ -1874,8 +1981,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-white truncate">{chosenMovie.title}</div>
                   <div className="text-xs text-zinc-400">
-                    {activePreset.label} · {preferLang} ·{' '}
-                    {currentSrt ? 'Con .SRT' : 'Sin .SRT'}
+                    {isEn ? activePreset.label.en : activePreset.label.es} · {preferLang} ·{' '}
+                    {currentSrt ? t('Con .SRT', 'With .SRT') : t('Sin .SRT', 'No .SRT')}
                   </div>
                 </div>
               </div>
@@ -1895,8 +2002,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 )}
                 <span>
                   {downloadingPack === 'md'
-                    ? 'Generando paquete .MD…'
-                    : 'Descargar Paquete .MD (Recomendado)'}
+                    ? t('Generando paquete .MD…', 'Generating .MD pack…')
+                    : t('Descargar Paquete .MD (Recomendado)', 'Download .MD Pack (Recommended)')}
                 </span>
               </button>
 
@@ -1912,7 +2019,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   ) : (
                     <Copy className="w-4 h-4" />
                   )}
-                  <span>{copiedKey === 'prompt' ? 'Copiado' : 'Copiar Prompt'}</span>
+                  <span>{copiedKey === 'prompt' ? t('Copiado', 'Copied') : t('Copiar Prompt', 'Copy Prompt')}</span>
                 </button>
                 <button
                   type="button"
@@ -1925,15 +2032,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   ) : (
                     <FileArchive className="w-4 h-4" />
                   )}
-                  <span>Descargar .ZIP</span>
+                  <span>{t('Descargar .ZIP', 'Download .ZIP')}</span>
                 </button>
               </div>
             </div>
 
             <ol className="text-xs text-zinc-400 space-y-1.5 list-decimal list-inside pt-1">
-              <li>Sube el archivo .MD a tu IA y escribe “Ejecuta”.</li>
-              <li>Copia el JSON V3 que te devuelva (o descárgalo como .json).</li>
-              <li>Pégalo o arrástralo en el panel de la derecha.</li>
+              <li>{t('Sube el archivo .MD a tu IA y escribe “Ejecuta”.', 'Upload the .MD file to your AI and type “Run”.')}</li>
+              <li>{t('Copia el JSON V3 que te devuelva (o descárgalo como .json).', 'Copy the V3 JSON it returns (or download it as .json).')}</li>
+              <li>{t('Pégalo o arrástralo en el panel de la derecha.', 'Paste or drag it into the panel on the right.')}</li>
             </ol>
           </div>
 
@@ -1941,12 +2048,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           <div className="cs-panel space-y-4">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                Paso 2B
+                {t('Paso 2B', 'Step 2B')}
               </span>
-              <h2 className="cs-heading mt-1">Pega o sube el JSON V3</h2>
+              <h2 className="cs-heading mt-1">{t('Pega o sube el JSON V3', 'Paste or upload V3 JSON')}</h2>
               <p className="cs-sub">
-                CineStudio validará los tiempos, montará el proyecto y usará Whisper para sincronizar
-                subtítulos.
+                {t(
+                  'CineStudio validará los tiempos, montará el proyecto y usará Whisper para sincronizar subtítulos.',
+                  'CineStudio will validate timings, assemble the project, and use Whisper to sync subtitles.'
+                )}
               </p>
             </div>
 
@@ -1973,7 +2082,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             >
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-200">
                 <Upload className="w-4 h-4" />
-                <span>Subir archivo .JSON o arrastrarlo aquí</span>
+                <span>{t('Subir archivo .JSON o arrastrarlo aquí', 'Upload .JSON file or drag it here')}</span>
               </div>
             </div>
 
@@ -1981,7 +2090,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               rows={8}
               value={scriptJson}
               onChange={(e) => setScriptJson(e.target.value)}
-              placeholder='Pega aquí el JSON V3 devuelto por tu IA (empieza por {"schemaVersion": "3.0"...})'
+              placeholder={t(
+                'Pega aquí el JSON V3 devuelto por tu IA (empieza por {"schemaVersion": "3.0"...})',
+                'Paste the V3 JSON returned by your AI here (starts with {"schemaVersion": "3.0"...})'
+              )}
               className="cs-textarea"
             />
 
@@ -1990,8 +2102,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
                 <Check className="w-4 h-4 shrink-0" />
                 <span>
-                  JSON válido · {parsedJsonState.parsed.parts.length} parte(s) ·{' '}
-                  {parsedJsonState.parsed.viralClips?.length || 0} clip(s) viral(es)
+                  {t(
+                    `JSON válido · ${parsedJsonState.parsed.parts.length} parte(s) · ${parsedJsonState.parsed.viralClips?.length || 0} clip(s) viral(es)`,
+                    `Valid JSON · ${parsedJsonState.parsed.parts.length} part(s) · ${parsedJsonState.parsed.viralClips?.length || 0} viral clip(s)`
+                  )}
                 </span>
               </div>
             )}
@@ -2006,11 +2120,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     onClick={() => {
                       const repaired = tryAutoRepairJson(scriptJson);
                       setScriptJson(repaired);
-                      notify('Limpieza automática aplicada al JSON.');
+                      notify(t('Limpieza automática aplicada al JSON.', 'Auto-cleanup applied to JSON.'));
                     }}
                   >
                     <Wand2 className="w-3.5 h-3.5" />
-                    <span>Auto-reparar JSON</span>
+                    <span>{t('Auto-reparar JSON', 'Auto-repair JSON')}</span>
                   </button>
                   <button
                     type="button"
@@ -2018,13 +2132,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     onClick={() =>
                       void copyText(
                         'fix-json',
-                        `El JSON V3 que generaste tiene este error al validarlo: "${parsedJsonState.message}". Corrígelo y entrégamelo de nuevo como archivo .json descargable válido.`,
-                        'Prompt de corrección copiado para tu IA.'
+                        t(
+                          `El JSON V3 que generaste tiene este error al validarlo: "${parsedJsonState.message}". Corrígelo y entrégamelo de nuevo como archivo .json descargable válido.`,
+                          `The V3 JSON you generated failed validation with this error: "${parsedJsonState.message}". Fix it and return a valid downloadable .json file.`
+                        ),
+                        t('Prompt de corrección copiado para tu IA.', 'Fix prompt copied for your AI.')
                       )
                     }
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Copiar prompt de corrección</span>
+                    <span>{t('Copiar prompt de corrección', 'Copy fix prompt')}</span>
                   </button>
                 </div>
               </div>
@@ -2043,8 +2160,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               )}
               <span>
                 {importing || analyzing
-                  ? 'Montando proyecto…'
-                  : 'Montar Proyecto y Pasar a Vídeos →'}
+                  ? t('Montando proyecto…', 'Assembling project…')
+                  : t('Montar Proyecto y Pasar a Vídeos →', 'Build Project & Go to Videos →')}
               </span>
             </button>
           </div>
@@ -2073,7 +2190,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     {activeMonitorVideo?.title || activeProject.title}
                   </p>
                   <p className="text-[11px] text-zinc-500">
-                    Pulsa “Renderizar” para generar este vídeo 9:16 con subtítulos karaoke.
+                    {t(
+                      'Pulsa “Renderizar” para generar este vídeo 9:16 con subtítulos karaoke.',
+                      'Click “Render” to generate this 9:16 video with karaoke subtitles.'
+                    )}
                   </p>
                 </div>
               )}
@@ -2086,7 +2206,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     style={{ height: '11%' }}
                   >
                     <span className="text-[9px] font-bold uppercase tracking-wider text-rose-200">
-                      Barra superior TikTok
+                      {t('Barra superior TikTok', 'TikTok top bar')}
                     </span>
                   </div>
                   <div
@@ -2094,7 +2214,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     style={{ width: '16%' }}
                   >
                     <span className="text-[9px] font-bold uppercase text-rose-200 -rotate-90 whitespace-nowrap">
-                      Iconos
+                      {t('Iconos', 'Icons')}
                     </span>
                   </div>
                   <div
@@ -2102,7 +2222,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     style={{ height: '24%' }}
                   >
                     <span className="text-[9px] font-bold uppercase tracking-wider text-rose-200">
-                      Descripción TikTok
+                      {t('Descripción TikTok', 'TikTok caption')}
                     </span>
                   </div>
                 </div>
@@ -2116,7 +2236,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 onClick={() => setShowSafeZone((v) => !v)}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Zona TikTok</span>
+                <span>{t('Zona TikTok', 'TikTok Zone')}</span>
               </button>
               {activeMonitorVideo?.videoUrl ? (
                 <button
@@ -2130,7 +2250,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   }
                 >
                   <QrCode className="w-3.5 h-3.5" />
-                  <span>QR móvil</span>
+                  <span>{t('QR móvil', 'Mobile QR')}</span>
                 </button>
               ) : (
                 <a
@@ -2158,7 +2278,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   }
                 >
                   <Play className="w-3.5 h-3.5" />
-                  <span>Pantalla llena</span>
+                  <span>{t('Pantalla llena', 'Fullscreen')}</span>
                 </button>
                 <a
                   href="https://www.tiktok.com/tiktokstudio/upload"
@@ -2181,9 +2301,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <div className="min-w-0">
                   <h2 className="cs-heading truncate">{activeProject.title}</h2>
                   <p className="cs-sub">
-                    {partItems.length} parte(s) · {viralClips.length} clip(s) viral(es) ·{' '}
+                    {t(
+                      `${partItems.length} parte(s) · ${viralClips.length} clip(s) viral(es)`,
+                      `${partItems.length} part(s) · ${viralClips.length} viral clip(s)`
+                    )}{' '}
+                    ·{' '}
                     {activeProject.reframeMode === 'cinematic_hybrid'
-                      ? 'Cine Híbrido 9:16'
+                      ? t('Cine Híbrido 9:16', 'Cinematic Hybrid 9:16')
                       : activeProject.reframeMode}
                   </p>
                 </div>
@@ -2196,7 +2320,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       onClick={() => void cancelRender()}
                     >
                       <Square className="w-3.5 h-3.5" />
-                      <span>Cancelar</span>
+                      <span>{t('Cancelar', 'Cancel')}</span>
                     </button>
                   ) : (
                     <button
@@ -2210,7 +2334,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       ) : (
                         <Play className="w-4 h-4" />
                       )}
-                      <span>Renderizar todo</span>
+                      <span>{t('Renderizar todo', 'Render all')}</span>
                     </button>
                   )}
 
@@ -2221,7 +2345,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       className="cs-btn"
                     >
                       <Download className="w-4 h-4" />
-                      <span>ZIP completo</span>
+                      <span>{t('ZIP completo', 'Full ZIP')}</span>
                     </a>
                   )}
                 </div>
@@ -2231,7 +2355,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-zinc-300 truncate">
-                      {activeProject.statusMessage || 'Renderizando vídeo y sincronizando Whisper…'}
+                      {activeProject.statusMessage ||
+                        t(
+                          'Renderizando vídeo y sincronizando Whisper…',
+                          'Rendering video and syncing Whisper…'
+                        )}
                     </span>
                     <span className="font-mono font-bold text-white tabular-nums">
                       {Math.round(activeProject.progressPct || 0)}%
@@ -2253,7 +2381,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             {partItems.length > 0 && (
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
-                  Partes del resumen ({partItems.length})
+                  {t(`Partes del resumen (${partItems.length})`, `Recap parts (${partItems.length})`)}
                 </h3>
                 {partItems.map((item) => {
                   const isSelected =
@@ -2271,17 +2399,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-bold text-white">
-                              Parte {item.partNumber}
+                              {t(`Parte ${item.partNumber}`, `Part ${item.partNumber}`)}
                             </span>
                             <span className="text-xs text-zinc-500 tabular-nums">
                               {formatClock(item.rendered?.durationSec || item.estSec)}
                             </span>
                             {item.rendered ? (
                               <span className="text-[11px] font-semibold text-emerald-400">
-                                Listo{item.rendered.sizeBytes ? ` · ${formatMb(item.rendered.sizeBytes)}` : ''}
+                                {t('Listo', 'Ready')}{item.rendered.sizeBytes ? ` · ${formatMb(item.rendered.sizeBytes)}` : ''}
                               </span>
                             ) : (
-                              <span className="text-[11px] text-zinc-500">Sin renderizar</span>
+                              <span className="text-[11px] text-zinc-500">{t('Sin renderizar', 'Not rendered')}</span>
                             )}
                           </div>
                           <div className="text-sm font-semibold text-zinc-200 truncate mt-0.5">
@@ -2298,7 +2426,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             }
                           >
                             <Play className="w-3 h-3" />
-                            <span>Ver</span>
+                            <span>{t('Ver', 'Preview')}</span>
                           </button>
                           <button
                             type="button"
@@ -2312,13 +2440,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             }
                           >
                             <RefreshCw className="w-3 h-3" />
-                            <span>{item.rendered ? 'Re-render' : 'Renderizar'}</span>
+                            <span>{item.rendered ? t('Re-render', 'Re-render') : t('Renderizar', 'Render')}</span>
                           </button>
                           {item.rendered?.videoUrl && (
                             <>
                               <a
                                 href={item.rendered.videoUrl}
-                                download={`Parte_${item.partNumber}.mp4`}
+                                download={isEn ? `Part_${item.partNumber}.mp4` : `Parte_${item.partNumber}.mp4`}
                                 className="cs-btn cs-btn-primary cs-btn-sm"
                               >
                                 <Download className="w-3 h-3" />
@@ -2328,13 +2456,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 type="button"
                                 disabled={isRendering || hookBRenderingPart === item.partNumber}
                                 className="cs-btn cs-btn-sm"
-                                title="Generar variante Gancho B (reutiliza el cuerpo renderizado en ~8s)"
+                                title={t(
+                                  'Generar variante Gancho B (reutiliza el cuerpo renderizado en ~8s)',
+                                  'Generate Hook B variant (reuses rendered body in ~8s)'
+                                )}
                                 onClick={async () => {
                                   const res = await renderPartHookB(item.partNumber);
                                   if (res.ok) {
-                                    notify(`Gancho B de Parte ${item.partNumber} listo.`);
+                                    notify(t(`Gancho B de Parte ${item.partNumber} listo.`, `Part ${item.partNumber} Hook B ready.`));
                                   } else {
-                                    notify(res.error || 'No se pudo generar Gancho B.', true);
+                                    notify(res.error || t('No se pudo generar Gancho B.', 'Could not generate Hook B.'), true);
                                   }
                                 }}
                               >
@@ -2343,12 +2474,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Wand2 className="w-3 h-3" />
                                 )}
-                                <span>Gancho B</span>
+                                <span>{t('Gancho B', 'Hook B')}</span>
                               </button>
                               {item.rendered.hookBVideoUrl && (
                                 <a
                                   href={item.rendered.hookBVideoUrl}
-                                  download={`Parte_${item.partNumber}_GanchoB.mp4`}
+                                  download={isEn ? `Part_${item.partNumber}_HookB.mp4` : `Parte_${item.partNumber}_GanchoB.mp4`}
                                   className="cs-btn cs-btn-accent cs-btn-sm"
                                 >
                                   <Download className="w-3 h-3" />
@@ -2359,19 +2490,29 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 type="button"
                                 disabled={coverExportingPart === item.partNumber}
                                 className="cs-btn cs-btn-sm"
-                                title="Exportar portada 9:16 PNG lista para TikTok"
+                                title={t('Exportar portada 9:16 PNG lista para TikTok', 'Export TikTok-ready 9:16 PNG cover')}
                                 onClick={async () => {
                                   const res = await exportPartCoverPng(item.partNumber);
                                   if (res.ok && res.coverPngUrl) {
                                     const a = document.createElement('a');
                                     a.href = res.coverPngUrl;
-                                    a.download = res.coverPngFileName || `Portada_Parte_${item.partNumber}.png`;
+                                    a.download =
+                                      res.coverPngFileName ||
+                                      (isEn ? `Cover_Part_${item.partNumber}.png` : `Portada_Parte_${item.partNumber}.png`);
                                     document.body.appendChild(a);
                                     a.click();
                                     document.body.removeChild(a);
-                                    notify(`Portada PNG de Parte ${item.partNumber} descargada.`);
+                                    notify(
+                                      t(
+                                        `Portada PNG de Parte ${item.partNumber} descargada.`,
+                                        `Part ${item.partNumber} PNG cover downloaded.`
+                                      )
+                                    );
                                   } else {
-                                    notify(res.error || 'No se pudo generar la portada PNG.', true);
+                                    notify(
+                                      res.error || t('No se pudo generar la portada PNG.', 'Could not generate the PNG cover.'),
+                                      true
+                                    );
                                   }
                                 }}
                               >
@@ -2380,7 +2521,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Download className="w-3 h-3" />
                                 )}
-                                <span>Portada PNG</span>
+                                <span>{t('Portada PNG', 'Cover PNG')}</span>
                               </button>
                             </>
                           )}
@@ -2405,7 +2546,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                   void copyText(
                                     `p-seo-${item.partNumber}`,
                                     seoBody,
-                                    'Descripción y hashtags copiados.'
+                                    t('Descripción y hashtags copiados.', 'Caption and hashtags copied.')
                                   )
                                 }
                               >
@@ -2414,7 +2555,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
-                                <span>Copiar descripción + #</span>
+                                <span>{t('Copiar descripción + #', 'Copy caption + #')}</span>
                               </button>
                             )}
                             {item.pinnedComment && (
@@ -2425,7 +2566,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                   void copyText(
                                     `p-pin-${item.partNumber}`,
                                     item.pinnedComment,
-                                    'Comentario fijado copiado.'
+                                    t('Comentario fijado copiado.', 'Pinned comment copied.')
                                   )
                                 }
                               >
@@ -2434,7 +2575,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
-                                <span>Comentario fijado</span>
+                                <span>{t('Comentario fijado', 'Pinned comment')}</span>
                               </button>
                             )}
                             {item.revealComment && (
@@ -2445,7 +2586,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                   void copyText(
                                     `p-rev-${item.partNumber}`,
                                     item.revealComment,
-                                    'Comentario revelación copiado.'
+                                    t('Comentario revelación copiado.', 'Reveal comment copied.')
                                   )
                                 }
                               >
@@ -2454,7 +2595,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
-                                <span>Revelar título</span>
+                                <span>{t('Revelar título', 'Reveal title')}</span>
                               </button>
                             )}
                           </div>
@@ -2471,7 +2612,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400 px-1 flex items-center gap-1.5">
                   <Flame className="w-3.5 h-3.5" />
-                  <span>Clips Virales Independientes ({viralClips.length})</span>
+                  <span>{t(`Clips Virales Independientes (${viralClips.length})`, `Standalone Viral Clips (${viralClips.length})`)}</span>
                 </h3>
                 {viralClips.map((clip) => {
                   const out = activeProject.outputs.viralClips?.find(
@@ -2502,10 +2643,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             </span>
                             {out ? (
                               <span className="text-[11px] font-semibold text-emerald-400">
-                                Listo
+                                {t('Listo', 'Ready')}
                               </span>
                             ) : (
-                              <span className="text-[11px] text-zinc-500">Sin renderizar</span>
+                              <span className="text-[11px] text-zinc-500">{t('Sin renderizar', 'Not rendered')}</span>
                             )}
                           </div>
                           <div className="text-sm font-semibold text-zinc-100 truncate mt-0.5">
@@ -2522,7 +2663,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             }
                           >
                             <Play className="w-3 h-3" />
-                            <span>Ver</span>
+                            <span>{t('Ver', 'Preview')}</span>
                           </button>
                           <button
                             type="button"
@@ -2538,12 +2679,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             ) : (
                               <Flame className="w-3 h-3" />
                             )}
-                            <span>{out ? 'Re-render' : 'Renderizar'}</span>
+                            <span>{out ? t('Re-render', 'Re-render') : t('Renderizar', 'Render')}</span>
                           </button>
                           {out?.videoUrl && (
                             <a
                               href={out.videoUrl}
-                              download={`Clip_Viral_${clip.rank}.mp4`}
+                              download={isEn ? `Viral_Clip_${clip.rank}.mp4` : `Clip_Viral_${clip.rank}.mp4`}
                               className="cs-btn cs-btn-primary cs-btn-sm"
                             >
                               <Download className="w-3 h-3" />
@@ -2569,7 +2710,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                   void copyText(
                                     `c-seo-${clip.id}`,
                                     seoBody,
-                                    'Descripción y hashtags del clip copiados.'
+                                    t('Descripción y hashtags del clip copiados.', 'Clip caption and hashtags copied.')
                                   )
                                 }
                               >
@@ -2578,7 +2719,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
-                                <span>Copiar descripción + #</span>
+                                <span>{t('Copiar descripción + #', 'Copy caption + #')}</span>
                               </button>
                             )}
                             {pin && (
@@ -2589,7 +2730,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                   void copyText(
                                     `c-pin-${clip.id}`,
                                     pin,
-                                    'Comentario fijado copiado.'
+                                    t('Comentario fijado copiado.', 'Pinned comment copied.')
                                   )
                                 }
                               >
@@ -2598,7 +2739,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
-                                <span>Comentario fijado</span>
+                                <span>{t('Comentario fijado', 'Pinned comment')}</span>
                               </button>
                             )}
                             {rev && (
@@ -2609,7 +2750,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                   void copyText(
                                     `c-rev-${clip.id}`,
                                     rev,
-                                    'Comentario revelación copiado.'
+                                    t('Comentario revelación copiado.', 'Reveal comment copied.')
                                   )
                                 }
                               >
@@ -2618,7 +2759,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
-                                <span>Revelar título</span>
+                                <span>{t('Revelar título', 'Reveal title')}</span>
                               </button>
                             )}
                           </div>
@@ -2636,9 +2777,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <summary className="text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2">
                     <Film className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Mini-timeline editable ({activeProject.scenes.length} escenas)</span>
+                    <span>{t(`Mini-timeline editable (${activeProject.scenes.length} escenas)`, `Editable mini-timeline (${activeProject.scenes.length} scenes)`)}</span>
                   </span>
-                  <span className="text-[11px] text-zinc-500">Toca para ajustar texto o cortes</span>
+                  <span className="text-[11px] text-zinc-500">{t('Toca para ajustar texto o cortes', 'Tap to adjust text or cuts')}</span>
                 </summary>
                 <div className="pt-4 space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                   {activeProject.scenes.map((sc, sIdx) => {
@@ -2658,7 +2799,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                   : 'bg-white/10 text-zinc-200'
                               }`}
                             >
-                              {isClip ? 'CLIP' : 'VOZ'} · #{sIdx + 1}
+                              {isClip ? 'CLIP' : t('VOZ', 'VOICE')} · #{sIdx + 1}
                             </span>
                             <span className="font-mono text-zinc-400 tabular-nums">
                               {formatClock(sc.sourceStartSec)} ({sc.sourceDurationSec.toFixed(1)}s)
@@ -2667,7 +2808,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              title="Adelantar inicio 0.5s"
+                              title={t('Adelantar inicio 0.5s', 'Shift start 0.5s earlier')}
                               className="cs-btn cs-btn-sm"
                               style={{ minHeight: 30, padding: '0 8px' }}
                               onClick={() => {
@@ -2686,7 +2827,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              title="Retrasar inicio 0.5s"
+                              title={t('Retrasar inicio 0.5s', 'Shift start 0.5s later')}
                               className="cs-btn cs-btn-sm"
                               style={{ minHeight: 30, padding: '0 8px' }}
                               onClick={() => {
@@ -2705,7 +2846,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              title="Subir escena"
+                              title={t('Subir escena', 'Move scene up')}
                               disabled={sIdx === 0}
                               className="cs-btn cs-btn-sm"
                               style={{ minHeight: 30, padding: '0 8px' }}
@@ -2715,7 +2856,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              title="Bajar escena"
+                              title={t('Bajar escena', 'Move scene down')}
                               disabled={sIdx === activeProject.scenes.length - 1}
                               className="cs-btn cs-btn-sm"
                               style={{ minHeight: 30, padding: '0 8px' }}
@@ -2725,7 +2866,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             </button>
                             <button
                               type="button"
-                              title="Eliminar escena"
+                              title={t('Eliminar escena', 'Delete scene')}
                               className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 cursor-pointer"
                               onClick={() => void deleteScene(sc.id)}
                             >
@@ -2750,9 +2891,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 : item
                             );
                             void patchProject({ scenes: updated });
-                            notify('Escena actualizada. Pulsa Re-render para aplicar.');
+                            notify(
+                              t(
+                                'Escena actualizada. Pulsa Re-render para aplicar.',
+                                'Scene updated. Click Re-render to apply.'
+                              )
+                            );
                           }}
-                          placeholder={isClip ? 'Subtítulo de respaldo del clip…' : 'Texto del narrador…'}
+                          placeholder={
+                            isClip
+                              ? t('Subtítulo de respaldo del clip…', 'Fallback clip subtitle…')
+                              : t('Texto del narrador…', 'Narrator script…')
+                          }
                           className="cs-input"
                           style={{ padding: '7px 10px', fontSize: 13 }}
                         />
@@ -2767,12 +2917,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <details className="cs-panel">
               <summary className="text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer flex items-center gap-2">
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Ajustes rápidos de estilo y banco de subtítulos Whisper</span>
+                <span>
+                  {t(
+                    'Ajustes rápidos de estilo y banco de subtítulos Whisper',
+                    'Quick style settings & Whisper subtitle workbench'
+                  )}
+                </span>
               </summary>
               <div className="pt-4 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">Encuadre</label>
+                    <label className="text-[11px] font-semibold text-zinc-400">{t('Encuadre', 'Framing')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.reframeMode}
@@ -2784,13 +2939,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     >
                       {REFRAME_OPTIONS.map((o) => (
                         <option key={o.id} value={o.id}>
-                          {o.label}
+                          {isEn ? o.label.en : o.label.es}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">Subtítulos</label>
+                    <label className="text-[11px] font-semibold text-zinc-400">{t('Subtítulos', 'Subtitles')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.subtitlePreset}
@@ -2802,13 +2957,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     >
                       {SUBTITLE_OPTIONS.map((o) => (
                         <option key={o.id} value={o.id}>
-                          {o.label}
+                          {isEn ? o.label.en : o.label.es}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">Color</label>
+                    <label className="text-[11px] font-semibold text-zinc-400">{t('Color', 'Color')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.colorGrade}
@@ -2818,13 +2973,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     >
                       {COLOR_OPTIONS.map((o) => (
                         <option key={o.id} value={o.id}>
-                          {o.label}
+                          {isEn ? o.label.en : o.label.es}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">Música</label>
+                    <label className="text-[11px] font-semibold text-zinc-400">{t('Música', 'Music')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.musicMood || 'none'}
@@ -2834,7 +2989,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     >
                       {MUSIC_OPTIONS.map((o) => (
                         <option key={o.id} value={o.id}>
-                          {o.label}
+                          {isEn ? o.label.en : o.label.es}
                         </option>
                       ))}
                     </select>
@@ -2879,7 +3034,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               setStep('script');
             }}
           >
-            <span>{chosenMovie ? `Continuar con ${chosenMovie.title}` : 'Elige una película arriba'}</span>
+            <span>
+              {chosenMovie
+                ? t(`Continuar con ${chosenMovie.title}`, `Continue with ${chosenMovie.title}`)
+                : t('Elige una película arriba', 'Choose a movie above')}
+            </span>
             {chosenMovie && <ArrowRight className="w-4 h-4 shrink-0" />}
           </button>
         )}
@@ -2909,7 +3068,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               ) : (
                 <FileJson className="w-4 h-4" />
               )}
-              <span>{importing || analyzing ? 'Montando…' : 'Montar y Vídeos →'}</span>
+              <span>{importing || analyzing ? t('Montando…', 'Building…') : t('Montar y Vídeos →', 'Build & Videos →')}</span>
             </button>
           </>
         )}
@@ -2921,7 +3080,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               onClick={() => void cancelRender()}
             >
               <Square className="w-3.5 h-3.5" />
-              <span>Cancelar ({Math.round(activeProject.progressPct || 0)}%)</span>
+              <span>{t(`Cancelar (${Math.round(activeProject.progressPct || 0)}%)`, `Cancel (${Math.round(activeProject.progressPct || 0)}%)`)}</span>
             </button>
           ) : (
             <>
@@ -2936,7 +3095,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 ) : (
                   <Play className="w-4 h-4" />
                 )}
-                <span>Renderizar todo</span>
+                <span>{t('Renderizar todo', 'Render all')}</span>
               </button>
               {activeProject.outputs.zipUrl && (
                 <a href={activeProject.outputs.zipUrl} download className="cs-btn shrink-0">
@@ -2972,32 +3131,42 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="bg-white p-3 rounded-xl inline-block mx-auto">
               <img
                 src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrModal.url)}`}
-                alt="Código QR para descargar en el móvil"
+                alt={t('Código QR para descargar en el móvil', 'QR code to download on mobile')}
                 width={220}
                 height={220}
                 className="block"
               />
             </div>
             <p className="text-xs text-zinc-400">
-              Escanea con la cámara de tu móvil para descargar el MP4 directamente y subirlo a TikTok.
+              {t(
+                'Escanea con la cámara de tu móvil para descargar el MP4 directamente y subirlo a TikTok.',
+                'Scan with your phone camera to download the MP4 directly and upload it to TikTok.'
+              )}
             </p>
             <div className="flex items-center justify-center gap-2">
               <button
                 type="button"
                 className="cs-btn cs-btn-sm"
-                onClick={() => void copyText('qr-link', qrModal.url, 'Enlace de descarga copiado.')}
+                onClick={() =>
+                  void copyText(
+                    'qr-link',
+                    qrModal.url,
+                    t('Enlace de descarga copiado.', 'Download link copied.')
+                  )
+                }
               >
                 <Copy className="w-3.5 h-3.5" />
-                <span>Copiar enlace</span>
+                <span>{t('Copiar enlace', 'Copy link')}</span>
               </button>
               <a href={qrModal.url} download className="cs-btn cs-btn-primary cs-btn-sm">
                 <Download className="w-3.5 h-3.5" />
-                <span>Descargar</span>
+                <span>{t('Descargar', 'Download')}</span>
               </a>
             </div>
           </div>
         </div>
       )}
     </div>
+    </CineStudioLangProvider>
   );
 };

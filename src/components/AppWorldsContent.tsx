@@ -1147,7 +1147,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
-        <ReelsStudioWorldView />
+        <ReelsStudioWorldView lang={lang} />
       </WorldShell>
     );
   }

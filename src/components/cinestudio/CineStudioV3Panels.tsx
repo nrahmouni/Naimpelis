@@ -31,6 +31,7 @@ import {
   type CineStudioV3RefPackManifest,
   type CineStudioV3RefPackProfile,
 } from '../../../shared/cineStudioV3';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 interface SrtPreviewCheckpoint {
   label: string;
@@ -49,10 +50,10 @@ interface SrtOffsetPreviewResult {
 }
 
 const FPS_DRIFT_PRESETS = [
-  { label: '1.000 (Exacto)', ratio: 1.0 },
-  { label: '23.976→24 (1.001)', ratio: 1.001 },
-  { label: '24→23.976 (0.999)', ratio: 0.998999 },
-  { label: '23.976→25 (0.959)', ratio: 0.95904 },
+  { es: '1.000 (Exacto)', en: '1.000 (Exact)', ratio: 1.0 },
+  { es: '23.976→24 (1.001)', en: '23.976→24 (1.001)', ratio: 1.001 },
+  { es: '24→23.976 (0.999)', en: '24→23.976 (0.999)', ratio: 0.998999 },
+  { es: '23.976→25 (0.959)', en: '23.976→25 (0.959)', ratio: 0.95904 },
 ] as const;
 
 export function CineStudioSrtOffsetPanel(props: {
@@ -88,6 +89,7 @@ export function CineStudioSrtOffsetPanel(props: {
     audioStreamIndex,
     onAutoCalibrateResult,
   } = props;
+  const { t } = useCineStudioLang();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [autoBusy, setAutoBusy] = useState(false);
@@ -121,7 +123,7 @@ export function CineStudioSrtOffsetPanel(props: {
   const handleAutoCalibrate = async () => {
     if (autoBusy) return;
     if (!projectId && !sourceUrl) {
-      setErrMsg('Selecciona o verifica primero una fuente de vídeo para calibrar en 2 puntos.');
+      setErrMsg(t('Selecciona o verifica primero una fuente de vídeo para calibrar en 2 puntos.', 'Select or verify a video source first for 2-point calibration.'));
       return;
     }
     autoAbortRef.current?.abort();
@@ -156,7 +158,7 @@ export function CineStudioSrtOffsetPanel(props: {
         error?: string;
       };
       if (!res.ok || !data.ok || typeof data.srtOffsetMs !== 'number') {
-        setErrMsg(data.error || 'No se pudo auto-calibrar la sincronía contra el audio.');
+        setErrMsg(data.error || t('No se pudo auto-calibrar la sincronía contra el audio.', 'Could not auto-calibrate sync against audio.'));
         return;
       }
       const nextOffset = Math.round(data.srtOffsetMs);
@@ -178,7 +180,7 @@ export function CineStudioSrtOffsetPanel(props: {
       });
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
-        setErrMsg('Error conectando con la calibración automática de 2 puntos.');
+        setErrMsg(t('Error conectando con la calibración automática de 2 puntos.', 'Error connecting to 2-point auto-calibration.'));
       }
     } finally {
       setAutoBusy(false);
@@ -208,13 +210,13 @@ export function CineStudioSrtOffsetPanel(props: {
         error?: string;
       };
       if (!res.ok || !data.preview) {
-        setErrMsg(data.error || 'No se pudo previsualizar la alineación SRT.');
+        setErrMsg(data.error || t('No se pudo previsualizar la alineación SRT.', 'Could not preview SRT alignment.'));
         return;
       }
       setPreview(data.preview);
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
-        setErrMsg('Error consultando la alineación SRT.');
+        setErrMsg(t('Error consultando la alineación SRT.', 'Error checking SRT alignment.'));
       }
     } finally {
       setLoading(false);
@@ -231,7 +233,7 @@ export function CineStudioSrtOffsetPanel(props: {
         <span className="inline-flex items-center gap-1.5 flex-wrap">
           <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span>
-            Alineación SRT (Offset: {offsetMs >= 0 ? `+${offsetMs}` : offsetMs} ms · Deriva:{' '}
+            {t('Alineación SRT', 'SRT Alignment')} (Offset: {offsetMs >= 0 ? `+${offsetMs}` : offsetMs} ms · {t('Deriva:', 'Drift:')}{' '}
             {driftRatio.toFixed(4)})
           </span>
           {typeof effectiveConfidence === 'number' && (
@@ -244,7 +246,7 @@ export function CineStudioSrtOffsetPanel(props: {
                     : 'bg-rose-500/20 border-rose-400/40 text-rose-200'
               }`}
             >
-              Confianza {Math.round(effectiveConfidence * 100)}%
+              {t('Confianza', 'Confidence')} {Math.round(effectiveConfidence * 100)}%
             </span>
           )}
         </span>
@@ -261,14 +263,15 @@ export function CineStudioSrtOffsetPanel(props: {
               className="min-h-8 px-3 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
             >
               {autoBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{autoBusy ? 'Calibrando 2 puntos…' : 'Auto-calibrar SRT (2 puntos)'}</span>
+              <span>{autoBusy ? t('Calibrando 2 puntos…', 'Calibrating 2 points…') : t('Auto-calibrar SRT (2 puntos)', 'Auto-calibrate SRT (2 points)')}</span>
             </button>
             <div className="flex flex-wrap items-center gap-1">
               {FPS_DRIFT_PRESETS.map((preset) => {
                 const isActive = Math.abs(driftRatio - preset.ratio) < 0.0002;
+                const label = t(preset.es, preset.en);
                 return (
                   <button
-                    key={preset.label}
+                    key={preset.es}
                     type="button"
                     onClick={() => onChangeDriftRatio(preset.ratio)}
                     className={`min-h-7 px-2 rounded-md border text-[10px] font-mono cursor-pointer ${
@@ -277,7 +280,7 @@ export function CineStudioSrtOffsetPanel(props: {
                         : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
                     }`}
                   >
-                    {preset.label}
+                    {label}
                   </button>
                 );
               })}
@@ -308,7 +311,7 @@ export function CineStudioSrtOffsetPanel(props: {
             </div>
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="srt-drift-ratio">
-                Deriva (1.0 = sin deriva)
+                {t('Deriva (1.0 = sin deriva)', 'Drift (1.0 = no drift)')}
               </label>
               <input
                 id="srt-drift-ratio"
@@ -336,15 +339,15 @@ export function CineStudioSrtOffsetPanel(props: {
                 className="w-full min-h-8 px-2.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/40 text-sky-100 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Comprobar puntos</span>
+                <span>{t('Comprobar puntos', 'Check points')}</span>
               </button>
             </div>
           </div>
 
           {autoStatus && (
             <p className="text-[11px] text-emerald-200 bg-emerald-950/35 border border-emerald-500/30 rounded-lg px-2.5 py-1.5">
-              Calibrado: inicio {autoStatus.earlyOffsetMs >= 0 ? `+${autoStatus.earlyOffsetMs}` : autoStatus.earlyOffsetMs} ms · final{' '}
-              {autoStatus.lateOffsetMs >= 0 ? `+${autoStatus.lateOffsetMs}` : autoStatus.lateOffsetMs} ms · confianza{' '}
+              {t('Calibrado: inicio', 'Calibrated: start')} {autoStatus.earlyOffsetMs >= 0 ? `+${autoStatus.earlyOffsetMs}` : autoStatus.earlyOffsetMs} ms · {t('final', 'end')}{' '}
+              {autoStatus.lateOffsetMs >= 0 ? `+${autoStatus.lateOffsetMs}` : autoStatus.lateOffsetMs} ms · {t('confianza', 'confidence')}{' '}
               {Math.round(autoStatus.confidence * 100)}%{autoStatus.warning ? ` · ${autoStatus.warning}` : ''}
             </p>
           )}
@@ -412,33 +415,33 @@ function formatDurationShort(sec: number): string {
   return s > 0 ? `${m}m ${s}s` : `${m}m`;
 }
 
-function getRefPackPhaseLabel(phase?: string): string {
+function getRefPackPhaseLabel(phase: string | undefined, t: (es: string, en: string) => string): string {
   switch (phase) {
     case 'queued':
-      return 'En cola';
+      return t('En cola', 'Queued');
     case 'validation':
-      return 'Validando fuente';
+      return t('Validando fuente', 'Validating source');
     case 'ingestion':
-      return 'Caché local';
+      return t('Caché local', 'Local cache');
     case 'extraction':
-      return 'Extrayendo frames';
+      return t('Extrayendo frames', 'Extracting frames');
     case 'sheets':
-      return 'Mosaicos';
+      return t('Mosaicos', 'Contact sheets');
     case 'qa':
-      return 'Control QA';
+      return t('Control QA', 'QA check');
     case 'packaging':
-      return 'Empaquetando ZIP';
+      return t('Empaquetando ZIP', 'Packaging ZIP');
     case 'done':
-      return 'Finalizado';
+      return t('Finalizado', 'Done');
     default:
-      return 'Procesando';
+      return t('Procesando', 'Processing');
   }
 }
 
-function getCacheBadgeLabel(cacheStatus?: string): string | null {
-  if (cacheStatus === 'frames_hit') return 'Caché frames';
-  if (cacheStatus === 'media_hit') return 'Caché vídeo';
-  if (cacheStatus === 'cold') return 'Descarga inicial';
+function getCacheBadgeLabel(cacheStatus: string | undefined, t: (es: string, en: string) => string): string | null {
+  if (cacheStatus === 'frames_hit') return t('Caché frames', 'Frames cache');
+  if (cacheStatus === 'media_hit') return t('Caché vídeo', 'Video cache');
+  if (cacheStatus === 'cold') return t('Descarga inicial', 'Initial download');
   return null;
 }
 
@@ -481,6 +484,7 @@ export function CineStudioReferencePackV3Panel(props: {
     onVerifiedDownload,
     downloadingKey,
   } = props;
+  const { t } = useCineStudioLang();
   const [profile, setProfile] = useState<CineStudioV3RefPackProfile>('balanced');
   const [budgetMb, setBudgetMb] = useState<number>(30);
   const [rangeStartSec, setRangeStartSec] = useState<string>('');
@@ -578,12 +582,13 @@ export function CineStudioReferencePackV3Panel(props: {
         hasResumableCheckpoint: Boolean(d.hasResumableCheckpoint),
       });
       setProgressPct(100);
-      setProgressMsg(
-        `Paquete V3 verificado: ${d.manifest.counts.frames} frames · ${d.manifest.counts.sheets} contact sheets (${(d.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
-      );
+      setProgressMsg(t(
+        `Paquete V3 verificado: ${d.manifest.counts.frames} frames · ${d.manifest.counts.sheets} contact sheets (${(d.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+        `Verified V3 pack: ${d.manifest.counts.frames} frames · ${d.manifest.counts.sheets} contact sheets (${(d.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+      ));
       setBusy(false);
       if (notifyOnFinish) {
-        notify('Paquete Visual de Referencia V3 verificado y listo para descargar.');
+        notify(t('Paquete Visual de Referencia V3 verificado y listo para descargar.', 'Visual Reference Pack V3 verified and ready to download.'));
       }
     } else if (
       d.status === 'incomplete' ||
@@ -596,7 +601,7 @@ export function CineStudioReferencePackV3Panel(props: {
       const reasons =
         Array.isArray(d.qualityGateReasons) && d.qualityGateReasons.length > 0
           ? d.qualityGateReasons
-          : [d.error || d.message || 'El paquete no superó el control de calidad.'];
+          : [d.error || d.message || t('El paquete no superó el control de calidad.', 'The pack did not pass the quality gate.')];
       setGateState({
         passed: false,
         status: d.status === 'incomplete' || d.qualityGateStatus === 'incomplete' ? 'incomplete' : 'failed',
@@ -605,12 +610,12 @@ export function CineStudioReferencePackV3Panel(props: {
         hasResumableCheckpoint: Boolean(d.hasResumableCheckpoint),
       });
       if (notifyOnFinish) {
-        notify(`Paquete bloqueado por Quality Gate: ${reasons[0]}`);
+        notify(t(`Paquete bloqueado por Quality Gate: ${reasons[0]}`, `Pack blocked by Quality Gate: ${reasons[0]}`));
       }
     } else if (d.status === 'cancelled') {
       stopPolling();
       setBusy(false);
-      setProgressMsg('Generación cancelada.');
+      setProgressMsg(t('Generación cancelada.', 'Generation cancelled.'));
       setGateState((prev) =>
         prev
           ? { ...prev, hasResumableCheckpoint: Boolean(d.hasResumableCheckpoint) }
@@ -618,7 +623,7 @@ export function CineStudioReferencePackV3Panel(props: {
             ? {
                 passed: false,
                 status: 'incomplete',
-                reasons: ['Generación cancelada antes de completarse. Puedes reanudar desde el checkpoint.'],
+                reasons: [t('Generación cancelada antes de completarse. Puedes reanudar desde el checkpoint.', 'Generation cancelled before completion. You can resume from the checkpoint.')],
                 hasResumableCheckpoint: true,
               }
             : null
@@ -687,7 +692,7 @@ export function CineStudioReferencePackV3Panel(props: {
           setGateState({
             passed: false,
             status: 'incomplete',
-            reasons: ['Existe un progreso parcial guardado en disco listo para reanudar.'],
+            reasons: [t('Existe un progreso parcial guardado en disco listo para reanudar.', 'Partial progress is saved on disk and ready to resume.')],
             hasResumableCheckpoint: true,
           });
         }
@@ -754,11 +759,11 @@ export function CineStudioReferencePackV3Panel(props: {
       Number.isFinite(endNum) &&
       endNum <= startNum
     ) {
-      notify('El segundo final ("Hasta") debe ser mayor que el inicial ("Desde").');
+      notify(t('El segundo final ("Hasta") debe ser mayor que el inicial ("Desde").', 'The end second ("To") must be greater than the start ("From").'));
       return;
     }
     if ((refineStartNum !== undefined) !== (refineEndNum !== undefined)) {
-      notify('Indica tanto inicio como fin para el refinamiento puntual.');
+      notify(t('Indica tanto inicio como fin para el refinamiento puntual.', 'Specify both start and end for targeted refinement.'));
       return;
     }
     if (
@@ -768,7 +773,7 @@ export function CineStudioReferencePackV3Panel(props: {
       Number.isFinite(refineEndNum) &&
       refineEndNum <= refineStartNum
     ) {
-      notify('El fin del refinamiento debe ser mayor que su inicio.');
+      notify(t('El fin del refinamiento debe ser mayor que su inicio.', 'Refinement end must be greater than its start.'));
       return;
     }
 
@@ -781,8 +786,8 @@ export function CineStudioReferencePackV3Panel(props: {
     setProgressPct(2);
     setProgressMsg(
       opts?.resumeFromCheckpoint
-        ? 'Reanudando paquete visual desde el último checkpoint verificado…'
-        : 'Iniciando paquete visual de referencia V3…'
+        ? t('Reanudando paquete visual desde el último checkpoint verificado…', 'Resuming visual pack from the last verified checkpoint…')
+        : t('Iniciando paquete visual de referencia V3…', 'Starting Visual Reference Pack V3…')
     );
 
     try {
@@ -840,12 +845,12 @@ export function CineStudioReferencePackV3Panel(props: {
           setGateState({
             passed: false,
             status: 'incomplete',
-            reasons: data.qualityGateReasons || [data.error || 'Paquete bloqueado por Quality Gate.'],
+            reasons: data.qualityGateReasons || [data.error || t('Paquete bloqueado por Quality Gate.', 'Pack blocked by Quality Gate.')],
             diagnosticZipUrl: data.diagnosticZipUrl,
             hasResumableCheckpoint: true,
           });
         }
-        notify(data.error || 'No se pudo iniciar el Paquete Visual V3.');
+        notify(data.error || t('No se pudo iniciar el Paquete Visual V3.', 'Could not start Visual Pack V3.'));
         return;
       }
       if (data.accepted) {
@@ -861,11 +866,12 @@ export function CineStudioReferencePackV3Panel(props: {
         });
         setGateState({ passed: true, status: 'passed', reasons: [], hasResumableCheckpoint: false });
         setProgressPct(100);
-        setProgressMsg(
-          `Paquete V3 listo: ${data.manifest.counts.frames} frames · ${data.manifest.counts.sheets} contact sheets (${(data.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
-        );
+        setProgressMsg(t(
+          `Paquete V3 listo: ${data.manifest.counts.frames} frames · ${data.manifest.counts.sheets} contact sheets (${(data.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+          `V3 pack ready: ${data.manifest.counts.frames} frames · ${data.manifest.counts.sheets} contact sheets (${(data.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+        ));
         setBusy(false);
-        notify('Paquete Visual de Referencia V3 listo para descargar y adjuntar a tu IA externa.');
+        notify(t('Paquete Visual de Referencia V3 listo para descargar y adjuntar a tu IA externa.', 'Visual Reference Pack V3 ready to download and attach to your external AI.'));
         return;
       }
       attachStatusPolling(true);
@@ -873,7 +879,7 @@ export function CineStudioReferencePackV3Panel(props: {
       stopPolling();
       setBusy(false);
       if ((e as Error)?.name !== 'AbortError') {
-        notify('Error iniciando el Paquete Visual V3.');
+        notify(t('Error iniciando el Paquete Visual V3.', 'Error starting Visual Pack V3.'));
       }
     }
   };
@@ -885,8 +891,8 @@ export function CineStudioReferencePackV3Panel(props: {
       method: 'POST',
     }).catch(() => {});
     setBusy(false);
-    setProgressMsg('Generación cancelada.');
-    notify('Generación de paquete visual cancelada.');
+    setProgressMsg(t('Generación cancelada.', 'Generation cancelled.'));
+    notify(t('Generación de paquete visual cancelada.', 'Visual pack generation cancelled.'));
   };
 
   const priorityFiles = individualFiles.filter((f) =>
@@ -904,28 +910,34 @@ export function CineStudioReferencePackV3Panel(props: {
     ].includes(f.file)
   );
   const sheetFiles = individualFiles.filter((f) => f.file.startsWith('contact_sheets/'));
-  const cacheBadge = getCacheBadgeLabel(liveMetrics.cacheStatus);
+  const cacheBadge = getCacheBadgeLabel(liveMetrics.cacheStatus, t);
 
   return (
     <div className="pt-3 border-t border-white/[0.08] space-y-3">
       <div className="space-y-1">
         <span className="text-xs font-bold text-white block">
-          Paquete para IA externa (CineStudio V3)
+          {t('Paquete para IA externa (CineStudio V3)', 'External AI Pack (CineStudio V3)')}
         </span>
         <span className="text-[11px] text-zinc-300 block">
-          Extrae referencias visuales completas de toda la película en caché local y empaqueta el ZIP verificado para tu IA externa.
+          {t(
+            'Extrae referencias visuales completas de toda la película en caché local y empaqueta el ZIP verificado para tu IA externa.',
+            'Extracts complete visual references for the full movie in local cache and packages the verified ZIP for your external AI.'
+          )}
         </span>
       </div>
 
       <details className="rounded-xl bg-[#07080D]/70 border border-white/[0.08] px-3 py-2">
         <summary className="text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer">
-          Opciones avanzadas del paquete (perfil, presupuesto, rangos, refinamiento y fuente alternativa)
+          {t(
+            'Opciones avanzadas del paquete (perfil, presupuesto, rangos, refinamiento y fuente alternativa)',
+            'Advanced pack options (profile, size limit, ranges, refinement, and alternate source)'
+          )}
         </summary>
         <div className="space-y-2.5 pt-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-profile">
-                Perfil
+                {t('Perfil', 'Profile')}
               </label>
               <select
                 id="refpack-profile"
@@ -937,14 +949,14 @@ export function CineStudioReferencePackV3Panel(props: {
                 }}
                 className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] text-white"
               >
-                <option value="compact">Compacto (10–20 MB)</option>
-                <option value="balanced">Equilibrado (recomendado · 30 MB)</option>
-                <option value="detailed">Detallado (40–80 MB)</option>
+                <option value="compact">{t('Compacto (10–20 MB)', 'Compact (10–20 MB)')}</option>
+                <option value="balanced">{t('Equilibrado (recomendado · 30 MB)', 'Balanced (recommended · 30 MB)')}</option>
+                <option value="detailed">{t('Detallado (40–80 MB)', 'Detailed (40–80 MB)')}</option>
               </select>
             </div>
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-budget">
-                Límite por ZIP (MB)
+                {t('Límite por ZIP (MB)', 'Per-ZIP limit (MB)')}
               </label>
               <input
                 id="refpack-budget"
@@ -958,7 +970,7 @@ export function CineStudioReferencePackV3Panel(props: {
             </div>
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-range-start">
-                Desde (s, opcional)
+                {t('Desde (s, opcional)', 'From (s, optional)')}
               </label>
               <input
                 id="refpack-range-start"
@@ -972,13 +984,13 @@ export function CineStudioReferencePackV3Panel(props: {
             </div>
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-range-end">
-                Hasta (s, opcional)
+                {t('Hasta (s, opcional)', 'To (s, optional)')}
               </label>
               <input
                 id="refpack-range-end"
                 type="number"
                 min={1}
-                placeholder="Final"
+                placeholder={t('Final', 'End')}
                 value={rangeEndSec}
                 onChange={(e) => setRangeEndSec(e.target.value)}
                 className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
@@ -989,13 +1001,13 @@ export function CineStudioReferencePackV3Panel(props: {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-white/[0.06]">
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-start">
-                Inicio refinamiento (s)
+                {t('Inicio refinamiento (s)', 'Refinement start (s)')}
               </label>
               <input
                 id="refpack-refine-start"
                 type="number"
                 min={0}
-                placeholder="Ej: 120"
+                placeholder={t('Ej: 120', 'e.g. 120')}
                 value={refineStartSec}
                 onChange={(e) => setRefineStartSec(e.target.value)}
                 className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
@@ -1003,13 +1015,13 @@ export function CineStudioReferencePackV3Panel(props: {
             </div>
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-end">
-                Fin refinamiento (s)
+                {t('Fin refinamiento (s)', 'Refinement end (s)')}
               </label>
               <input
                 id="refpack-refine-end"
                 type="number"
                 min={1}
-                placeholder="Ej: 145"
+                placeholder={t('Ej: 145', 'e.g. 145')}
                 value={refineEndSec}
                 onChange={(e) => setRefineEndSec(e.target.value)}
                 className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
@@ -1017,7 +1029,7 @@ export function CineStudioReferencePackV3Panel(props: {
             </div>
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-step">
-                Paso refinamiento (s)
+                {t('Paso refinamiento (s)', 'Refinement step (s)')}
               </label>
               <input
                 id="refpack-refine-step"
@@ -1036,12 +1048,12 @@ export function CineStudioReferencePackV3Panel(props: {
 
           <div className="pt-1 border-t border-white/[0.06]">
             <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-alt-source">
-              Fuente alternativa autorizada (URL opcional si el servidor principal falla)
+              {t('Fuente alternativa autorizada (URL opcional si el servidor principal falla)', 'Authorized alternate source (optional URL if primary server fails)')}
             </label>
             <input
               id="refpack-alt-source"
               type="url"
-              placeholder="https://... (opcional)"
+              placeholder={t('https://... (opcional)', 'https://... (optional)')}
               value={alternateSourceUrl}
               onChange={(e) => setAlternateSourceUrl(e.target.value)}
               className="w-full min-h-9 px-2.5 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
@@ -1061,10 +1073,10 @@ export function CineStudioReferencePackV3Panel(props: {
               <FileArchive className="w-4 h-4" />
               <span>
                 {gateState?.hasResumableCheckpoint && effectiveGateBlocked
-                  ? 'Reanudar desde checkpoint'
+                  ? t('Reanudar desde checkpoint', 'Resume from checkpoint')
                   : volumes.length > 0
-                    ? 'Regenerar paquete para IA externa'
-                    : 'Generar paquete para IA externa'}
+                    ? t('Regenerar paquete para IA externa', 'Regenerate external AI pack')
+                    : t('Generar paquete para IA externa', 'Generate external AI pack')}
               </span>
             </button>
             {gateState?.hasResumableCheckpoint && effectiveGateBlocked && (
@@ -1073,7 +1085,7 @@ export function CineStudioReferencePackV3Panel(props: {
                 onClick={() => void handleGenerate({ resumeFromCheckpoint: false })}
                 className="min-h-10 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-zinc-200 cursor-pointer"
               >
-                Reintentar desde cero
+                {t('Reintentar desde cero', 'Retry from scratch')}
               </button>
             )}
           </>
@@ -1084,7 +1096,7 @@ export function CineStudioReferencePackV3Panel(props: {
             className="min-h-9 px-3.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-bold text-rose-200 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Square className="w-3.5 h-3.5" />
-            <span>Cancelar ({progressPct}%)</span>
+            <span>{t(`Cancelar (${progressPct}%)`, `Cancel (${progressPct}%)`)}</span>
           </button>
         )}
 
@@ -1107,7 +1119,7 @@ export function CineStudioReferencePackV3Panel(props: {
               <span>
                 {v.totalVolumes > 1
                   ? `ZIP Vol. ${v.volumeNumber}/${v.totalVolumes}`
-                  : 'Descargar Pack .ZIP'}{' '}
+                  : t('Descargar Pack .ZIP', 'Download .ZIP Pack')}{' '}
                 ({(v.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
               </span>
             </button>
@@ -1124,7 +1136,7 @@ export function CineStudioReferencePackV3Panel(props: {
             ) : (
               <ChevronDown className="w-3.5 h-3.5" />
             )}
-            <span>Archivos sueltos ({individualFiles.length})</span>
+            <span>{t(`Archivos sueltos (${individualFiles.length})`, `Individual files (${individualFiles.length})`)}</span>
           </button>
         )}
       </div>
@@ -1138,7 +1150,7 @@ export function CineStudioReferencePackV3Panel(props: {
             <div className="flex items-center gap-1.5 min-w-0">
               <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 font-mono text-[10px] font-bold text-emerald-200 shrink-0">
-                {getRefPackPhaseLabel(liveMetrics.phase)}
+                {getRefPackPhaseLabel(liveMetrics.phase, t)}
               </span>
               {cacheBadge && (
                 <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 font-mono text-[10px] text-sky-200 shrink-0">
@@ -1162,7 +1174,7 @@ export function CineStudioReferencePackV3Panel(props: {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5 text-[10px] font-mono text-zinc-300 tabular-nums">
             <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
-              <span className="text-zinc-500 block">Tiempo vídeo</span>
+              <span className="text-zinc-500 block">{t('Tiempo vídeo', 'Video time')}</span>
               <span>
                 {typeof liveMetrics.processedUpToMs === 'number'
                   ? formatClockFromMs(liveMetrics.processedUpToMs)
@@ -1173,7 +1185,7 @@ export function CineStudioReferencePackV3Panel(props: {
               </span>
             </div>
             <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
-              <span className="text-zinc-500 block">Fotogramas</span>
+              <span className="text-zinc-500 block">{t('Fotogramas', 'Frames')}</span>
               <span>
                 {typeof liveMetrics.validFramesCount === 'number' ? liveMetrics.validFramesCount : 0}
                 {typeof liveMetrics.failedBlocksCount === 'number' && liveMetrics.failedBlocksCount > 0
@@ -1182,7 +1194,7 @@ export function CineStudioReferencePackV3Panel(props: {
               </span>
             </div>
             <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
-              <span className="text-zinc-500 block">Cobertura</span>
+              <span className="text-zinc-500 block">{t('Cobertura', 'Coverage')}</span>
               <span>
                 {typeof liveMetrics.provisionalCoveragePct === 'number'
                   ? `${liveMetrics.provisionalCoveragePct.toFixed(1)}%`
@@ -1190,7 +1202,7 @@ export function CineStudioReferencePackV3Panel(props: {
               </span>
             </div>
             <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
-              <span className="text-zinc-500 block">Ritmo / ETA</span>
+              <span className="text-zinc-500 block">{t('Ritmo / ETA', 'Pace / ETA')}</span>
               <span>
                 {typeof liveMetrics.elapsedMs === 'number'
                   ? formatDurationShort(liveMetrics.elapsedMs / 1000)
@@ -1216,7 +1228,10 @@ export function CineStudioReferencePackV3Panel(props: {
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <div className="space-y-1 min-w-0">
               <p className="text-xs font-bold text-rose-100">
-                Paquete bloqueado por Quality Gate (no apto para IA externa)
+                {t(
+                  'Paquete bloqueado por Quality Gate (no apto para IA externa)',
+                  'Pack blocked by Quality Gate (not ready for external AI)'
+                )}
               </p>
               <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-rose-200">
                 {effectiveGateReasons.slice(0, 5).map((reason, idx) => (
@@ -1244,10 +1259,13 @@ export function CineStudioReferencePackV3Panel(props: {
                 ) : (
                   <Download className="w-3.5 h-3.5 text-amber-300" />
                 )}
-                <span>Descargar diagnóstico incompleto (.ZIP)</span>
+                <span>{t('Descargar diagnóstico incompleto (.ZIP)', 'Download incomplete diagnostics (.ZIP)')}</span>
               </button>
               <span className="text-[10px] text-zinc-400">
-                Solo para depuración técnica; no adjuntar como paquete válido.
+                {t(
+                  'Solo para depuración técnica; no adjuntar como paquete válido.',
+                  'For technical debugging only; do not attach as a valid pack.'
+                )}
               </span>
             </div>
           )}
@@ -1256,11 +1274,17 @@ export function CineStudioReferencePackV3Panel(props: {
 
       {!busy && existingInfo && !effectiveGateBlocked && (
         <p className="text-[11px] font-mono text-zinc-300">
-          Pack V3 verificado ({existingInfo.profile}): {existingInfo.scenesCount} escenas ·{' '}
-          {existingInfo.framesCount} frames · {existingInfo.sheetsCount} mosaicos
-          {typeof existingInfo.coveragePct === 'number' ? ` · cobertura ${existingInfo.coveragePct}%` : ''}
-          {typeof existingInfo.maxGapSec === 'number' ? ` (brecha máx. ${existingInfo.maxGapSec}s)` : ''} ·{' '}
-          {(existingInfo.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB
+          {t(
+            `Pack V3 verificado (${existingInfo.profile}): ${existingInfo.scenesCount} escenas · ${existingInfo.framesCount} frames · ${existingInfo.sheetsCount} mosaicos`,
+            `Verified V3 pack (${existingInfo.profile}): ${existingInfo.scenesCount} scenes · ${existingInfo.framesCount} frames · ${existingInfo.sheetsCount} contact sheets`
+          )}
+          {typeof existingInfo.coveragePct === 'number'
+            ? t(` · cobertura ${existingInfo.coveragePct}%`, ` · coverage ${existingInfo.coveragePct}%`)
+            : ''}
+          {typeof existingInfo.maxGapSec === 'number'
+            ? t(` (brecha máx. ${existingInfo.maxGapSec}s)`, ` (max gap ${existingInfo.maxGapSec}s)`)
+            : ''}{' '}
+          · {(existingInfo.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB
         </p>
       )}
 
@@ -1327,6 +1351,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
     adaptingVoiceAccent,
     notify,
   } = props;
+  const { t } = useCineStudioLang();
   const report = project.errorReport;
   const [showDetails, setShowDetails] = useState(false);
   const [showReimport, setShowReimport] = useState(false);
@@ -1358,7 +1383,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
     if (ok) {
       setReportCopied(true);
       window.setTimeout(() => setReportCopied(false), 2200);
-      notify('Informe QA JSON copiado.');
+      notify(t('Informe QA JSON copiado.', 'QA JSON report copied.'));
     }
   };
 
@@ -1372,17 +1397,22 @@ export function CineStudioQaAndRepairV3Panel(props: {
       );
       const data = (await res.json().catch(() => ({}))) as { prompt?: string; error?: string };
       if (!res.ok || !data.prompt) {
-        notify(data.error || 'No se pudo construir el Prompt de Reparación.');
+        notify(data.error || t('No se pudo construir el Prompt de Reparación.', 'Could not build the Repair Prompt.'));
         return;
       }
       const ok = await onCopyText(data.prompt);
       if (ok) {
         setRepairCopied(true);
         window.setTimeout(() => setRepairCopied(false), 2400);
-        notify('Prompt de Reparación V3 copiado. Pégalo en tu IA externa para corregir los errores.');
+        notify(
+          t(
+            'Prompt de Reparación V3 copiado. Pégalo en tu IA externa para corregir los errores.',
+            'V3 Repair Prompt copied. Paste it into your external AI to fix the errors.'
+          )
+        );
       }
     } catch {
-      notify('Error obteniendo el Prompt de Reparación.');
+      notify(t('Error obteniendo el Prompt de Reparación.', 'Error fetching the Repair Prompt.'));
     } finally {
       setRepairBusy(false);
     }
@@ -1395,11 +1425,16 @@ export function CineStudioQaAndRepairV3Panel(props: {
     if (ok) {
       setShowReimport(false);
       setReimportText('');
-      notify('JSON corregido aplicado (voces válidas reutilizadas).');
+      notify(
+        t(
+          'JSON corregido aplicado (voces válidas reutilizadas).',
+          'Corrected JSON applied (valid voices reused).'
+        )
+      );
     }
   };
 
-  const safeBase = project.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24) || 'proyecto';
+  const safeBase = project.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24) || t('proyecto', 'project');
 
   return (
     <div className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 space-y-3">
@@ -1417,15 +1452,19 @@ export function CineStudioQaAndRepairV3Panel(props: {
             {report.status === 'ok'
               ? 'QA OK'
               : report.status === 'warnings'
-                ? 'Avisos'
-                : 'Bloqueado QA'}
+                ? t('Avisos', 'Warnings')
+                : t('Bloqueado QA', 'QA Blocked')}
           </span>
           <h4 className="text-xs sm:text-sm font-bold text-white truncate">
-            Quality Gate V{report.reportVersion} (Esquema V{report.schemaVersion})
+            {t(
+              `Quality Gate V${report.reportVersion} (Esquema V${report.schemaVersion})`,
+              `Quality Gate V${report.reportVersion} (Schema V${report.schemaVersion})`
+            )}
           </h4>
         </div>
         <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-          {report.summary.errorsCount} err · {report.summary.warningsCount} avisos
+          {report.summary.errorsCount} err · {report.summary.warningsCount}{' '}
+          {t('avisos', 'warnings')}
           {typeof report.summary.infoCount === 'number' ? ` · ${report.summary.infoCount} info` : ''}
         </span>
       </div>
@@ -1434,8 +1473,10 @@ export function CineStudioQaAndRepairV3Panel(props: {
         <div className="px-3 py-2 rounded-xl bg-amber-950/35 border border-amber-500/35 text-[11px] text-amber-100 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <span>
-            Modo limitado sin paquete visual: las tomas no tienen verificación de fotogramas
-            (unverified). Genera el Paquete Visual V3 arriba para máxima precisión.
+            {t(
+              'Modo limitado sin paquete visual: las tomas no tienen verificación de fotogramas (unverified). Genera el Paquete Visual V3 arriba para máxima precisión.',
+              'Limited mode without visual pack: shots have no frame verification (unverified). Generate the V3 Visual Pack above for maximum precision.'
+            )}
           </span>
         </div>
       )}
@@ -1443,8 +1484,10 @@ export function CineStudioQaAndRepairV3Panel(props: {
       {report.storyCoverage && (
         <div className="px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.08] text-[11px] text-zinc-300 space-y-0.5">
           <p className="font-semibold text-zinc-200">
-            Cobertura declarada ({report.storyCoverage.declaredBeatsCount} storyBeats ·{' '}
-            {report.storyCoverage.hasResolutionInLastPart ? 'resolución declarada' : 'sin resolución final'}):
+            {t(
+              `Cobertura declarada (${report.storyCoverage.declaredBeatsCount} storyBeats · ${report.storyCoverage.hasResolutionInLastPart ? 'resolución declarada' : 'sin resolución final'}):`,
+              `Declared coverage (${report.storyCoverage.declaredBeatsCount} storyBeats · ${report.storyCoverage.hasResolutionInLastPart ? 'resolution declared' : 'no final resolution'}):`
+            )}
           </p>
           <p className="text-[10px] text-zinc-400">{report.storyCoverage.note}</p>
         </div>
@@ -1453,13 +1496,13 @@ export function CineStudioQaAndRepairV3Panel(props: {
       {report.reframingMetrics && report.reframingMetrics.totalShots > 0 && (
         <div className="flex flex-wrap gap-1.5 text-[10px] font-mono text-zinc-300">
           <span className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08]">
-            Focus explícito: {report.reframingMetrics.explicitFocusCount}/{report.reframingMetrics.totalShots}
+            {t('Focus explícito', 'Explicit focus')}: {report.reframingMetrics.explicitFocusCount}/{report.reframingMetrics.totalShots}
           </span>
           <span className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08]">
-            Fallback híbrido: {report.reframingMetrics.hybridFallbackCount}
+            {t('Fallback híbrido', 'Hybrid fallback')}: {report.reframingMetrics.hybridFallbackCount}
           </span>
           <span className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08]">
-            Ocupación media: {Math.round(report.reframingMetrics.averageImageOccupancyRatio * 100)}%
+            {t('Ocupación media', 'Avg occupancy')}: {Math.round(report.reframingMetrics.averageImageOccupancyRatio * 100)}%
           </span>
         </div>
       )}
@@ -1491,9 +1534,9 @@ export function CineStudioQaAndRepairV3Panel(props: {
                 P{qc.partNumber}: {qc.width}×{qc.height} · {Math.round(qc.durationSec)}s
                 {mbLabel ? ` · ${mbLabel}` : ''} · {lufsLabel}
                 {tpLabel}
-                {qc.blackFrameDetected ? ' · Negro' : ''}
+                {qc.blackFrameDetected ? t(' · Negro', ' · Black') : ''}
                 {qc.freezeDetected ? ' · Freeze' : ''}
-                {qc.silenceDetected ? ' · Silencio' : ''}
+                {qc.silenceDetected ? t(' · Silencio', ' · Silence') : ''}
               </span>
             );
           })}
@@ -1518,7 +1561,11 @@ export function CineStudioQaAndRepairV3Panel(props: {
           ) : (
             <Wrench className="w-3.5 h-3.5" />
           )}
-          <span>{repairCopied ? 'Prompt reparación copiado' : 'Copiar Prompt de Reparación'}</span>
+          <span>
+            {repairCopied
+              ? t('Prompt reparación copiado', 'Repair prompt copied')
+              : t('Copiar Prompt de Reparación', 'Copy Repair Prompt')}
+          </span>
         </button>
 
         <button
@@ -1533,7 +1580,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
           className="min-h-9 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>Reparación (.md)</span>
+          <span>{t('Reparación (.md)', 'Repair (.md)')}</span>
         </button>
 
         <button
@@ -1542,7 +1589,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
           className="min-h-9 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
         >
           {reportCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-          <span>{reportCopied ? 'QA copiado' : 'QA JSON'}</span>
+          <span>{reportCopied ? t('QA copiado', 'QA copied') : 'QA JSON'}</span>
         </button>
 
         <button
@@ -1551,7 +1598,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
           className="min-h-9 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/40 text-xs font-bold text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Upload className="w-3.5 h-3.5" />
-          <span>Reimportar JSON</span>
+          <span>{t('Reimportar JSON', 'Reimport JSON')}</span>
         </button>
 
         {hasVoiceMismatch && onAdaptVoiceAccent && (
@@ -1560,14 +1607,14 @@ export function CineStudioQaAndRepairV3Panel(props: {
             disabled={adaptingVoiceAccent}
             onClick={() =>
               void onAdaptVoiceAccent(project.dubbingVariant).then((res) => {
-                if (res.ok) notify('Voz adaptada al acento y locuciones actualizadas.');
+                if (res.ok) notify(t('Voz adaptada al acento y locuciones actualizadas.', 'Voice adapted to accent and voiceovers updated.'));
                 else if (res.error) notify(res.error);
               })
             }
             className="min-h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             {adaptingVoiceAccent && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>Adaptar voz al acento</span>
+            <span>{t('Adaptar voz al acento', 'Adapt voice accent')}</span>
           </button>
         )}
 
@@ -1577,14 +1624,14 @@ export function CineStudioQaAndRepairV3Panel(props: {
             disabled={normalizingFraming}
             onClick={() =>
               void onNormalizeFraming(project.reframeMode).then((res) => {
-                if (res.ok) notify('Encuadre global normalizado en todas las escenas.');
+                if (res.ok) notify(t('Encuadre global normalizado en todas las escenas.', 'Global framing normalized across all scenes.'));
                 else if (res.error) notify(res.error);
               })
             }
             className="min-h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             {normalizingFraming && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>Normalizar encuadre global</span>
+            <span>{t('Normalizar encuadre global', 'Normalize global framing')}</span>
           </button>
         )}
 
@@ -1595,7 +1642,11 @@ export function CineStudioQaAndRepairV3Panel(props: {
             className="min-h-9 px-2.5 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
           >
             {showDetails ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            <span>{showDetails ? 'Ocultar' : `Ver ${report.issues.length} incidencias`}</span>
+            <span>
+              {showDetails
+                ? t('Ocultar', 'Hide')
+                : t(`Ver ${report.issues.length} incidencias`, `View ${report.issues.length} issues`)}
+            </span>
           </button>
         )}
       </div>
@@ -1606,7 +1657,10 @@ export function CineStudioQaAndRepairV3Panel(props: {
           data-testid="qa-blocking-errors"
         >
           <p className="text-[11px] font-bold uppercase tracking-wider text-rose-200">
-            Errores bloqueantes ({blockingIssues.length}) — impiden exportar hasta corregirse
+            {t(
+              `Errores bloqueantes (${blockingIssues.length}) — impiden exportar hasta corregirse`,
+              `Blocking errors (${blockingIssues.length}) — block export until fixed`
+            )}
           </p>
           <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
             {blockingIssues.map((issue, idx) => (
@@ -1619,7 +1673,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
                   {issue.timestamp ? ` · ${issue.timestamp}` : ''}
                 </p>
                 <p>{issue.message}</p>
-                <p className="text-rose-200/80">Sugerencia: {issue.suggestedAction}</p>
+                <p className="text-rose-200/80">{t('Sugerencia', 'Suggestion')}: {issue.suggestedAction}</p>
               </div>
             ))}
           </div>
@@ -1629,7 +1683,10 @@ export function CineStudioQaAndRepairV3Panel(props: {
       {showDetails && advisoryIssues.length > 0 && (
         <div className="space-y-1.5" data-testid="qa-advisory-warnings">
           <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            Avisos y recomendaciones ({advisoryIssues.length}) — no bloquean exportación
+            {t(
+              `Avisos y recomendaciones (${advisoryIssues.length}) — no bloquean exportación`,
+              `Warnings and recommendations (${advisoryIssues.length}) — do not block export`
+            )}
           </p>
           <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
             {advisoryIssues.map((issue, idx) => (
@@ -1652,13 +1709,13 @@ export function CineStudioQaAndRepairV3Panel(props: {
                       disabled={adaptingVoiceAccent}
                       onClick={() =>
                         void onAdaptVoiceAccent(project.dubbingVariant).then((res) => {
-                          if (res.ok) notify('Voz adaptada al acento.');
+                          if (res.ok) notify(t('Voz adaptada al acento.', 'Voice adapted to accent.'));
                           else if (res.error) notify(res.error);
                         })
                       }
                       className="min-h-7 px-2 rounded bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/45 text-[10px] font-bold text-amber-100 cursor-pointer"
                     >
-                      Adaptar voz al acento
+                      {t('Adaptar voz al acento', 'Adapt voice accent')}
                     </button>
                   )}
                   {issue.code === 'MIXED_FRAMING_MODES' && onNormalizeFraming && (
@@ -1667,18 +1724,18 @@ export function CineStudioQaAndRepairV3Panel(props: {
                       disabled={normalizingFraming}
                       onClick={() =>
                         void onNormalizeFraming(project.reframeMode).then((res) => {
-                          if (res.ok) notify('Encuadre global normalizado.');
+                          if (res.ok) notify(t('Encuadre global normalizado.', 'Global framing normalized.'));
                           else if (res.error) notify(res.error);
                         })
                       }
                       className="min-h-7 px-2 rounded bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/45 text-[10px] font-bold text-amber-100 cursor-pointer"
                     >
-                      Normalizar encuadre global
+                      {t('Normalizar encuadre global', 'Normalize global framing')}
                     </button>
                   )}
                 </div>
                 <p>{issue.message}</p>
-                <p className="text-zinc-300">Sugerencia: {issue.suggestedAction}</p>
+                <p className="text-zinc-300">{t('Sugerencia', 'Suggestion')}: {issue.suggestedAction}</p>
               </div>
             ))}
           </div>
@@ -1689,16 +1746,16 @@ export function CineStudioQaAndRepairV3Panel(props: {
         <div className="pt-2 border-t border-white/[0.08] space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-zinc-200 inline-flex items-center gap-2">
-              <span>Pega o sube JSON V1/V2/V3 corregido</span>
+              <span>{t('Pega o sube JSON V1/V2/V3 corregido', 'Paste or upload corrected V1/V2/V3 JSON')}</span>
               {detectedReimportVersion && (
                 <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 font-mono text-[10px] text-sky-200">
-                  Detectado V{detectedReimportVersion}
+                  {t(`Detectado V${detectedReimportVersion}`, `Detected V${detectedReimportVersion}`)}
                 </span>
               )}
             </span>
             <label className="min-h-8 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer">
               <Upload className="w-3.5 h-3.5" />
-              <span>Cargar .json</span>
+              <span>{t('Cargar .json', 'Load .json')}</span>
               <input
                 type="file"
                 accept=".json,.txt,application/json"
@@ -1707,7 +1764,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
                   const file = e.target.files?.[0];
                   if (file) {
                     if (file.size > 520_000) {
-                      notify('Archivo JSON demasiado grande (máximo 520 KB).');
+                      notify(t('Archivo JSON demasiado grande (máximo 520 KB).', 'JSON file is too large (max 520 KB).'));
                     } else {
                       void file.text().then((txt) => setReimportText(txt));
                     }
@@ -1721,7 +1778,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
             value={reimportText}
             onChange={(e) => setReimportText(e.target.value)}
             rows={5}
-            placeholder='Pega aquí el JSON V3 (o V1/V2) corregido...'
+            placeholder={t('Pega aquí el JSON V3 (o V1/V2) corregido...', 'Paste the corrected V3 (or V1/V2) JSON here...')}
             className="w-full rounded-xl bg-black/50 border border-white/[0.12] focus:border-emerald-400/60 p-3 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
           <div className="flex items-center justify-end gap-2">
@@ -1730,7 +1787,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
               onClick={() => setShowReimport(false)}
               className="min-h-9 px-3 rounded-lg bg-white/[0.05] text-xs font-semibold text-zinc-300 cursor-pointer"
             >
-              Cancelar
+              {t('Cancelar', 'Cancel')}
             </button>
             <button
               type="button"
@@ -1739,7 +1796,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
               className="min-h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               {reimportingJson && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>{reimportingJson ? 'Aplicando…' : 'Aplicar JSON corregido'}</span>
+              <span>{reimportingJson ? t('Aplicando…', 'Applying…') : t('Aplicar JSON corregido', 'Apply corrected JSON')}</span>
             </button>
           </div>
         </div>
@@ -1803,6 +1860,7 @@ export function CineStudioSelectivePreviewPanel(props: {
   onProjectUpdated: (project: CineStudioProject) => void;
 }) {
   const { project, activePartIndex, notify, onProjectUpdated } = props;
+  const { t } = useCineStudioLang();
   const [expanded, setExpanded] = useState(false);
   const [busyBatch, setBusyBatch] = useState(false);
   const [busySceneId, setBusySceneId] = useState<string | null>(null);
@@ -1853,7 +1911,12 @@ export function CineStudioSelectivePreviewPanel(props: {
         error?: string;
       };
       if (!res.ok || !data.project) {
-        const msg = data.error || 'No se pudieron previsualizar los segmentos seleccionados.';
+        const msg =
+          data.error ||
+          t(
+            'No se pudieron previsualizar los segmentos seleccionados.',
+            'Could not preview the selected segments.'
+          );
         setErrMsg(msg);
         notify(msg);
         return;
@@ -1861,11 +1924,14 @@ export function CineStudioSelectivePreviewPanel(props: {
       onProjectUpdated(data.project);
       setExpanded(true);
       notify(
-        `Vista selectiva lista: ${data.succeededCount ?? 0} fotogramas extraídos sin analizar toda la película.`
+        t(
+          `Vista selectiva lista: ${data.succeededCount ?? 0} fotogramas extraídos sin analizar toda la película.`,
+          `Selective preview ready: ${data.succeededCount ?? 0} frames extracted without analyzing the whole movie.`
+        )
       );
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
-        setErrMsg('Error extrayendo fotogramas selectivos.');
+        setErrMsg(t('Error extrayendo fotogramas selectivos.', 'Error extracting selective frames.'));
       }
     } finally {
       setBusyBatch(false);
@@ -1894,23 +1960,29 @@ export function CineStudioSelectivePreviewPanel(props: {
         error?: string;
       };
       if (!res.ok || !data.project) {
-        notify(data.error || 'No se pudo actualizar la verificación del segmento.');
+        notify(
+          data.error ||
+            t(
+              'No se pudo actualizar la verificación del segmento.',
+              'Could not update segment verification.'
+            )
+        );
         return;
       }
       onProjectUpdated(data.project);
     } catch {
-      notify('Error guardando la verificación selectiva.');
+      notify(t('Error guardando la verificación selectiva.', 'Error saving selective verification.'));
     } finally {
       setVerifyingSceneId(null);
     }
   };
 
   const renderStatusLabel = (status?: string) => {
-    if (status === 'frame_verified') return { label: 'Frame verificado', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' };
-    if (status === 'selective_verified') return { label: 'Verificado selectivo', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' };
-    if (status === 'research_inferred') return { label: 'Investigación IA (sin verificar)', cls: 'bg-sky-500/15 text-sky-200 border-sky-400/35' };
-    if (status === 'srt_inferred') return { label: 'Basado en SRT (sin verificar)', cls: 'bg-amber-500/15 text-amber-200 border-amber-400/35' };
-    return { label: 'Sin verificar', cls: 'bg-zinc-500/15 text-zinc-300 border-white/15' };
+    if (status === 'frame_verified') return { label: t('Frame verificado', 'Frame verified'), cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' };
+    if (status === 'selective_verified') return { label: t('Verificado selectivo', 'Selectively verified'), cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' };
+    if (status === 'research_inferred') return { label: t('Investigación IA (sin verificar)', 'AI research (unverified)'), cls: 'bg-sky-500/15 text-sky-200 border-sky-400/35' };
+    if (status === 'srt_inferred') return { label: t('Basado en SRT (sin verificar)', 'SRT-based (unverified)'), cls: 'bg-amber-500/15 text-amber-200 border-amber-400/35' };
+    return { label: t('Sin verificar', 'Unverified'), cls: 'bg-zinc-500/15 text-zinc-300 border-white/15' };
   };
 
   return (
@@ -1923,13 +1995,25 @@ export function CineStudioSelectivePreviewPanel(props: {
           <div className="flex flex-wrap items-center gap-2">
             <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
             <h4 className="text-xs sm:text-sm font-bold text-white">
-              Previsualización y verificación selectiva (opcional)
+              {t(
+                'Previsualización y verificación selectiva (opcional)',
+                'Selective preview & verification (optional)'
+              )}
             </h4>
           </div>
           <p className="text-[11px] text-zinc-400 mt-0.5">
-            Inspecciona solo los segmentos que elijas sin descargar ni analizar toda la película.{' '}
-            <span className="text-emerald-300 font-semibold">{verifiedCount} verificados</span> ·{' '}
-            <span className="text-amber-200 font-semibold">{unverifiedCount} sin verificar</span>.
+            {t(
+              'Inspecciona solo los segmentos que elijas sin descargar ni analizar toda la película.',
+              'Inspect only the segments you pick without downloading or analyzing the whole movie.'
+            )}{' '}
+            <span className="text-emerald-300 font-semibold">
+              {t(`${verifiedCount} verificados`, `${verifiedCount} verified`)}
+            </span>{' '}
+            ·{' '}
+            <span className="text-amber-200 font-semibold">
+              {t(`${unverifiedCount} sin verificar`, `${unverifiedCount} unverified`)}
+            </span>
+            .
           </p>
         </div>
 
@@ -1943,8 +2027,11 @@ export function CineStudioSelectivePreviewPanel(props: {
             {busyBatch ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
             <span>
               {busyBatch
-                ? 'Extrayendo fotogramas…'
-                : `Previsualizar ${visibleScenes.length} segmentos de esta parte`}
+                ? t('Extrayendo fotogramas…', 'Extracting frames…')
+                : t(
+                    `Previsualizar ${visibleScenes.length} segmentos de esta parte`,
+                    `Preview ${visibleScenes.length} segments in this part`
+                  )}
             </span>
           </button>
 
@@ -1953,7 +2040,7 @@ export function CineStudioSelectivePreviewPanel(props: {
             onClick={() => setExpanded((v) => !v)}
             className="min-h-9 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
           >
-            <span>{expanded ? 'Ocultar lista' : 'Ver segmentos'}</span>
+            <span>{expanded ? t('Ocultar lista', 'Hide list') : t('Ver segmentos', 'View segments')}</span>
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
@@ -1983,12 +2070,14 @@ export function CineStudioSelectivePreviewPanel(props: {
                     {thumb ? (
                       <img
                         src={thumb}
-                        alt={`Fotograma ${sc.id}`}
+                        alt={t(`Fotograma ${sc.id}`, `Frame ${sc.id}`)}
                         loading="lazy"
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <span className="text-[10px] text-zinc-500 px-1 text-center">Sin vista previa</span>
+                      <span className="text-[10px] text-zinc-500 px-1 text-center">
+                        {t('Sin vista previa', 'No preview')}
+                      </span>
                     )}
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
@@ -2010,15 +2099,15 @@ export function CineStudioSelectivePreviewPanel(props: {
                   <div className="flex items-center gap-1">
                     {(
                       [
-                        { label: 'Izq', ratio: 0.25 },
-                        { label: 'Centro', ratio: 0.5 },
-                        { label: 'Der', ratio: 0.75 },
+                        { label: t('Izq', 'Left'), ratio: 0.25 },
+                        { label: t('Centro', 'Center'), ratio: 0.5 },
+                        { label: t('Der', 'Right'), ratio: 0.75 },
                       ] as const
                     ).map((pos) => {
                       const activePos = Math.abs((sc.focalPanRatio ?? 0.5) - pos.ratio) < 0.14;
                       return (
                         <button
-                          key={pos.label}
+                          key={pos.ratio}
                           type="button"
                           disabled={isVerifying}
                           onClick={() =>
@@ -2047,7 +2136,7 @@ export function CineStudioSelectivePreviewPanel(props: {
                       className="min-h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                     >
                       {isBusyOne ? <Loader2 className="w-3 h-3 animate-spin" /> : <Eye className="w-3 h-3" />}
-                      <span>Fotograma</span>
+                      <span>{t('Fotograma', 'Frame')}</span>
                     </button>
 
                     <button
@@ -2065,7 +2154,7 @@ export function CineStudioSelectivePreviewPanel(props: {
                       ) : (
                         <Check className="w-3 h-3" />
                       )}
-                      <span>{isVerified ? 'Verificado' : 'Marcar verificado'}</span>
+                      <span>{isVerified ? t('Verificado', 'Verified') : t('Marcar verificado', 'Mark verified')}</span>
                     </button>
                   </div>
                 </div>

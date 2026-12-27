@@ -18,6 +18,7 @@ import {
   filterVerifiedCandidates,
 } from '../../../shared/cineStudioEditorialAudit';
 import { RiffanSubBrandLockup } from '../ui/RiffanIcons';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 export type StudioStep = 'create' | 'pack' | 'import' | 'parts' | 'edit';
 export type StudioViewMode = 'wizard' | 'viral_studio';
@@ -34,11 +35,11 @@ interface Props {
   dirty: boolean;
 }
 
-const steps = [
-  { id: 'create', icon: Film, title: 'Plan y Película', description: 'Resumen, clips y SRT' },
-  { id: 'pack', icon: Package, title: 'Paquete IA', description: '.MD o .ZIP + Viral Pack' },
-  { id: 'import', icon: FileJson, title: 'Importar guion', description: 'Pegar o subir JSON V3' },
-  { id: 'parts', icon: PlayCircle, title: 'Revisar y exportar', description: 'Vista previa y MP4' },
+const stepDefs = [
+  { id: 'create', icon: Film, titleEs: 'Plan y Película', titleEn: 'Plan & Movie', descEs: 'Resumen, clips y SRT', descEn: 'Recap, clips & SRT' },
+  { id: 'pack', icon: Package, titleEs: 'Paquete IA', titleEn: 'AI Pack', descEs: '.MD o .ZIP + Viral Pack', descEn: '.MD or .ZIP + Viral Pack' },
+  { id: 'import', icon: FileJson, titleEs: 'Importar guion', titleEn: 'Import script', descEs: 'Pegar o subir JSON V3', descEn: 'Paste or upload V3 JSON' },
+  { id: 'parts', icon: PlayCircle, titleEs: 'Revisar y exportar', titleEn: 'Review & export', descEs: 'Vista previa y MP4', descEn: 'Preview & MP4' },
 ] as const;
 
 const clock = (value: number) => {
@@ -57,11 +58,12 @@ export function StudioWorkspaceHeader({
   onDelete,
   dirty,
 }: Props) {
+  const { t } = useCineStudioLang();
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const target = projects.find((p) => p.id === confirmId);
   const currentStepForNav: StudioStep = step === 'edit' ? 'parts' : step;
-  const currentIdx = steps.findIndex((s) => s.id === currentStepForNav);
-  const progressPct = currentIdx >= 0 ? Math.round(((currentIdx + 1) / steps.length) * 100) : 25;
+  const currentIdx = stepDefs.findIndex((s) => s.id === currentStepForNav);
+  const progressPct = currentIdx >= 0 ? Math.round(((currentIdx + 1) / stepDefs.length) * 100) : 25;
 
   return (
     <header className="rtv-studio-header rounded-2xl bg-[#101018] border border-white/[0.06] p-4 sm:p-5 space-y-4">
@@ -69,7 +71,10 @@ export function StudioWorkspaceHeader({
         <div className="min-w-0 space-y-1.5">
           <RiffanSubBrandLockup brand="cinestudio" size="md" />
           <p className="text-xs sm:text-sm text-[#A8ACBC]">
-            Flujo de 4 pasos · Resumen por partes y clips virales · Vertical 9:16
+            {t(
+              'Flujo de 4 pasos · Resumen por partes y clips virales · Vertical 9:16',
+              '4-step workflow · Multi-part recap & viral clips · Vertical 9:16'
+            )}
           </p>
         </div>
 
@@ -77,7 +82,7 @@ export function StudioWorkspaceHeader({
           {onViewMode && (
             <div
               role="tablist"
-              aria-label="Modo de CineStudio Pro"
+              aria-label={t('Modo de CineStudio Pro', 'CineStudio Pro mode')}
               className="inline-flex rounded-xl bg-[#090A10] border border-white/[0.08] p-1 self-start sm:self-end shrink-0"
             >
               <button
@@ -92,7 +97,7 @@ export function StudioWorkspaceHeader({
                 }`}
               >
                 <Film size={14} className="shrink-0" />
-                <span>Crear (4 pasos)</span>
+                <span>{t('Crear (4 pasos)', 'Create (4 steps)')}</span>
               </button>
               <button
                 type="button"
@@ -114,7 +119,7 @@ export function StudioWorkspaceHeader({
           {projects.length > 0 && (
             <div className="flex items-end gap-2 sm:min-w-[260px]">
               <label className="min-w-0 flex-1 text-xs font-medium text-[#A4A8B8]">
-                Proyecto activo
+                {t('Proyecto activo', 'Active project')}
                 <select
                   value={project?.id || ''}
                   onChange={(e) => {
@@ -124,7 +129,7 @@ export function StudioWorkspaceHeader({
                   className="block w-full min-h-[44px] mt-1 rounded-xl bg-[#181824] border border-white/[0.08] px-3 text-sm text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70"
                 >
                   <option value="" disabled>
-                    Selecciona un proyecto
+                    {t('Selecciona un proyecto', 'Select a project')}
                   </option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -137,7 +142,7 @@ export function StudioWorkspaceHeader({
               {project && (
                 <button
                   type="button"
-                  aria-label="Eliminar proyecto"
+                  aria-label={t('Eliminar proyecto', 'Delete project')}
                   className="min-w-[44px] min-h-[44px] rounded-xl bg-[#181824] border border-white/[0.08] hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 inline-flex items-center justify-center cursor-pointer transition-colors"
                   onClick={() => setConfirmId(project.id)}
                 >
@@ -156,9 +161,14 @@ export function StudioWorkspaceHeader({
         >
           <AlertTriangle size={20} className="text-rose-400 shrink-0 mt-0.5" />
           <div className="flex-1">
-            <strong className="text-sm text-white">¿Eliminar {target.title}?</strong>
+            <strong className="text-sm text-white">
+              {t(`¿Eliminar ${target.title}?`, `Delete ${target.title}?`)}
+            </strong>
             <p className="text-xs text-zinc-300 mt-0.5">
-              Se eliminará este proyecto. Esta acción no se puede deshacer desde esta pantalla.
+              {t(
+                'Se eliminará este proyecto. Esta acción no se puede deshacer desde esta pantalla.',
+                'This project will be deleted. This action cannot be undone from this screen.'
+              )}
             </p>
             <div className="flex flex-wrap gap-2 mt-3">
               <button
@@ -166,7 +176,7 @@ export function StudioWorkspaceHeader({
                 className="min-h-[44px] px-4 rounded-xl bg-[#222230] hover:bg-[#2A2A3B] text-xs font-semibold text-white cursor-pointer"
                 onClick={() => setConfirmId(null)}
               >
-                Cancelar
+                {t('Cancelar', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -176,7 +186,7 @@ export function StudioWorkspaceHeader({
                   setConfirmId(null);
                 }}
               >
-                Eliminar
+                {t('Eliminar', 'Delete')}
               </button>
             </div>
           </div>
@@ -185,8 +195,8 @@ export function StudioWorkspaceHeader({
 
       {viewMode === 'wizard' && (
         <div className="space-y-2">
-          <nav className="grid grid-cols-2 lg:grid-cols-4 gap-2" aria-label="Flujo de edición">
-            {steps.map(({ id, icon: Icon, title, description }, i) => {
+          <nav className="grid grid-cols-2 lg:grid-cols-4 gap-2" aria-label={t('Flujo de edición', 'Editing workflow')}>
+            {stepDefs.map(({ id, icon: Icon, titleEs, titleEn, descEs, descEn }, i) => {
               const isCurrent = currentStepForNav === id;
               const isCompleted = currentIdx > i;
               const isDisabled = id === 'parts' && !project;
@@ -219,14 +229,14 @@ export function StudioWorkspaceHeader({
                   </span>
                   <span className="min-w-0">
                     <strong className="block text-xs font-bold leading-tight whitespace-nowrap truncate">
-                      {i + 1}. {title}
+                      {i + 1}. {t(titleEs, titleEn)}
                     </strong>
                     <small
                       className={`block text-[11px] leading-tight truncate mt-0.5 ${
                         isCurrent ? 'text-emerald-100/80' : 'text-zinc-400'
                       }`}
                     >
-                      {description}
+                      {t(descEs, descEn)}
                     </small>
                   </span>
                 </button>
@@ -255,7 +265,10 @@ export function StudioWorkspaceHeader({
         )}
       {project && dirty && (
         <p role="status" className="text-xs font-medium text-amber-300">
-          Hay cambios sin renderizar. Revisa y exporta la versión actual antes de compartir.
+          {t(
+            'Hay cambios sin renderizar. Revisa y exporta la versión actual antes de compartir.',
+            'There are unrendered changes. Review and export the current version before sharing.'
+          )}
         </p>
       )}
     </header>
@@ -269,6 +282,7 @@ export function StudioEditorialReview({
   project: CineStudioProject;
   dirty: boolean;
 }) {
+  const { t } = useCineStudioLang();
   const [visionBusy, setVisionBusy] = useState(false);
   const [visionReview, setVisionReview] = useState<{ id: string; updatedAt: number; text: string } | null>(null);
   const reviewFrames = async () => {
@@ -283,7 +297,11 @@ export function StudioEditorialReview({
       const data = await response.json();
       setVisionReview({ id: project.id, updatedAt: project.updatedAt, text: response.ok ? data.review : data.error });
     } catch {
-      setVisionReview({ id: project.id, updatedAt: project.updatedAt, text: 'No se pudo completar la revisión visual.' });
+      setVisionReview({
+        id: project.id,
+        updatedAt: project.updatedAt,
+        text: t('No se pudo completar la revisión visual.', 'Could not complete the visual review.'),
+      });
     } finally { setVisionBusy(false); }
   };
   const gate = evaluateExportReadiness(project, { hasUnrenderedChanges: dirty });
@@ -313,11 +331,11 @@ export function StudioEditorialReview({
             <AlertTriangle className="text-amber-400 shrink-0" size={22} />
           )}
           <div>
-            <strong>Revisión editorial</strong>
+            <strong>{t('Revisión editorial', 'Editorial review')}</strong>
             <p className="text-xs text-[var(--text-secondary)]">
               {gate.readyForExport
-                ? 'Comprobaciones técnicas superadas'
-                : 'Hay comprobaciones pendientes'}
+                ? t('Comprobaciones técnicas superadas', 'Technical checks passed')
+                : t('Hay comprobaciones pendientes', 'Checks pending')}
             </p>
           </div>
         </div>
@@ -327,21 +345,27 @@ export function StudioEditorialReview({
       <div className="rtv-studio-review-body">
         <p className="text-sm text-[var(--text-secondary)]">
           {project.editorialEvidence
-            ? 'Montaje basado en muestras reales. Verifica los cortes y el audio antes de publicar.'
-            : 'Proyecto del editor clásico. Crea un proyecto nuevo para utilizar el análisis de tomas verificadas.'}
+            ? t(
+                'Montaje basado en muestras reales. Verifica los cortes y el audio antes de publicar.',
+                'Edit based on real samples. Verify cuts and audio before publishing.'
+              )
+            : t(
+                'Proyecto del editor clásico. Crea un proyecto nuevo para utilizar el análisis de tomas verificadas.',
+                'Classic editor project. Create a new project to use verified shot analysis.'
+              )}
         </p>
         {project.analysis && (
           <p className="text-sm">
-            {project.analysis.visualSamplesAnalyzed} fotogramas ·{' '}
-            {project.analysis.extractedSubtitleCuesCount} líneas de subtítulos ·{' '}
+            {project.analysis.visualSamplesAnalyzed} {t('fotogramas', 'frames')} ·{' '}
+            {project.analysis.extractedSubtitleCuesCount} {t('líneas de subtítulos', 'subtitle lines')} ·{' '}
             {project.analysis.strategyUsed === 'heuristic_scene_detect'
-              ? 'Análisis local'
-              : 'Análisis multimodal'}
+              ? t('Análisis local', 'Local analysis')
+              : t('Análisis multimodal', 'Multimodal analysis')}
           </p>
         )}
         {project.scenes.some(scene => scene.thumbnailDataUrl?.startsWith('data:image/')) && (
           <button type="button" className="cs-btn cs-btn-sm" disabled={visionBusy || dirty} onClick={() => void reviewFrames()}>
-            {visionBusy ? 'Revisando tomas…' : 'Revisar encuadres con AMD'}
+            {visionBusy ? t('Revisando tomas…', 'Reviewing shots…') : t('Revisar encuadres con AMD', 'Review framing with AMD')}
           </button>
         )}
         {visionReview?.id === project.id && visionReview.updatedAt === project.updatedAt &&
@@ -357,7 +381,7 @@ export function StudioEditorialReview({
         {beats.length > 0 && (
           <section>
             <h3 className="font-semibold mb-3">
-              Arco narrativo · {candidates.length} tomas válidas
+              {t('Arco narrativo', 'Narrative arc')} · {candidates.length} {t('tomas válidas', 'valid shots')}
             </h3>
             <div className="rtv-studio-beats">
               {beats.map((beat) => (

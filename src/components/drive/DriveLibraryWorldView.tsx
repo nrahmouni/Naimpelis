@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
+import { pickLang } from '../../utils/i18n';
 import type {
   DriveLibraryItem,
   RiffanDriveFolderKind,
@@ -65,6 +66,7 @@ function formatShortDate(iso?: string): string {
 }
 
 export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
+  lang,
   externalSearchQuery = '',
   roomId,
   hasConnectedSmartTv = false,
@@ -327,10 +329,18 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-white truncate">
-                CineStudio Pro · Editor de Pelis y Resúmenes
+                {pickLang(lang, {
+                  es: 'CineStudio Pro · Editor de Pelis y Resúmenes',
+                  ca: 'CineStudio Pro · Editor de Pel·lícules i Resums',
+                  en: 'CineStudio Pro · Movie & Recap Editor',
+                })}
               </h3>
               <p className="text-xs text-zinc-300 truncate">
-                Timeline multipista, locución neural, karaoke .ass y descarga MP4/ZIP
+                {pickLang(lang, {
+                  es: 'Timeline multipista, locución neural, karaoke .ass y descarga MP4/ZIP',
+                  ca: 'Timeline multipista, locució neural, karaoke .ass i descàrrega MP4/ZIP',
+                  en: 'Multi-track timeline, neural narration, karaoke .ass & MP4/ZIP download',
+                })}
               </p>
             </div>
           </div>
@@ -440,10 +450,18 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
             <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] p-8 text-center space-y-2">
               <FolderOpen className="w-8 h-8 text-zinc-500 mx-auto" />
               <p className="text-sm font-bold text-zinc-200">
-                Aún no hay vídeos en esta sección de tu Google Drive
+                {pickLang(lang, {
+                  es: 'Aún no hay vídeos en esta sección de tu Google Drive',
+                  ca: 'Encara no hi ha vídeos en aquesta secció del teu Google Drive',
+                  en: 'No videos in this section of your Google Drive yet',
+                })}
               </p>
               <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                Cuando marques un gol, compiles un resumen de partido o exportes un proyecto desde CineStudio Pro, podrás guardarlo aquí en un clic.
+                {pickLang(lang, {
+                  es: 'Cuando marques un gol, compiles un resumen de partido o exportes un proyecto desde CineStudio Pro, podrás guardarlo aquí en un clic.',
+                  ca: 'Quan marquis un gol, compilis un resum de partit o exportis un projecte des de CineStudio Pro, podràs desar-lo aquí en un clic.',
+                  en: 'When you clip a goal, compile a match recap, or export a project from CineStudio Pro, you can save it here in one click.',
+                })}
               </p>
             </div>
           ) : (

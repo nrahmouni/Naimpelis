@@ -53,13 +53,13 @@ export interface GlobalCommandPaletteProps {
   placeholder?: string;
 }
 
-const FILTER_TABS: ReadonlyArray<{ id: CommandItemKind | 'all'; label: string }> = [
-  { id: 'all', label: 'Todo' },
-  { id: 'channel', label: 'TV Directo' },
-  { id: 'match', label: 'Fútbol' },
-  { id: 'movie', label: 'Cine' },
-  { id: 'game', label: 'Juegos' },
-  { id: 'cinestudio', label: 'CineStudio' },
+const FILTER_TABS: ReadonlyArray<{ id: CommandItemKind | 'all'; label: string; labelEn: string }> = [
+  { id: 'all', label: 'Todo', labelEn: 'All' },
+  { id: 'channel', label: 'TV Directo', labelEn: 'Live TV' },
+  { id: 'match', label: 'Fútbol', labelEn: 'Sports' },
+  { id: 'movie', label: 'Cine', labelEn: 'Movies' },
+  { id: 'game', label: 'Juegos', labelEn: 'Games' },
+  { id: 'cinestudio', label: 'CineStudio', labelEn: 'CineStudio' },
 ];
 
 function KindIcon({ kind }: { kind: CommandItemKind }) {
@@ -90,6 +90,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   placeholder: placeholderProp,
 }) => {
   const isOwner = useIsOwnerFullAccess();
+  const isEn = typeof document !== 'undefined' && document.documentElement.lang === 'en';
   const items = useMemo(
     () => (isOwner ? allItems : allItems.filter((it) => it.kind !== 'game' && it.kind !== 'cinestudio')),
     [allItems, isOwner]
@@ -97,8 +98,12 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   const placeholder =
     placeholderProp ??
     (isOwner
-      ? 'Marca un dial (ej. 54) o busca canales, fútbol, cine, juegos o CineStudio...'
-      : 'Marca un dial (ej. 54) o busca canales, fútbol, cine o música...');
+      ? isEn
+        ? 'Dial a channel (e.g. 54) or search TV, sports, movies, games or CineStudio...'
+        : 'Marca un dial (ej. 54) o busca canales, fútbol, cine, juegos o CineStudio...'
+      : isEn
+        ? 'Dial a channel (e.g. 54) or search TV, sports, movies or music...'
+        : 'Marca un dial (ej. 54) o busca canales, fútbol, cine o música...');
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<CommandItemKind | 'all'>('all');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -212,7 +217,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
                     : 'text-[#C2C6D4] hover:text-white hover:bg-white/[0.06]'
                 }`}
               >
-                {tab.label}
+                {isEn ? tab.labelEn : tab.label}
               </button>
             );
           })}

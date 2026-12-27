@@ -7,6 +7,7 @@ import type {
   CineStudioWordTimestamp,
 } from '../../../shared/cineStudioTypes';
 import { StudioTranscriberStatusCard } from './StudioTranscriberStatusCard';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 interface WhisperJobRecord {
   id: string;
@@ -48,16 +49,6 @@ interface StudioSubtitleWorkbenchProps {
   notify: (msg: string) => void;
 }
 
-const JOB_STATUS_LABEL: Record<WhisperJobRecord['status'], string> = {
-  queued: 'En cola',
-  extracting_audio: 'Extrayendo WAV 16kHz',
-  transcribing: 'Transcribiendo en Whisper HTTP',
-  completed: 'Completado',
-  fallback_srt: 'Fallback SRT usado',
-  failed: 'Error',
-  cancelled: 'Cancelado',
-};
-
 export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = ({
   project,
   selectedScene,
@@ -65,6 +56,16 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
   onProjectReplaced,
   notify,
 }) => {
+  const { t } = useCineStudioLang();
+  const jobStatusLabel: Record<WhisperJobRecord['status'], string> = {
+    queued: t('En cola', 'Queued'),
+    extracting_audio: t('Extrayendo WAV 16kHz', 'Extracting 16kHz WAV'),
+    transcribing: t('Transcribiendo en Whisper HTTP', 'Transcribing on Whisper HTTP'),
+    completed: t('Completado', 'Completed'),
+    fallback_srt: t('Fallback SRT usado', 'SRT fallback used'),
+    failed: t('Error', 'Failed'),
+    cancelled: t('Cancelado', 'Cancelled'),
+  };
   const [whisperMode, setWhisperMode] = useState<CineStudioWhisperMode>(project.whisperMode || 'hybrid');
   const [whisperLang, setWhisperLang] = useState<string>(project.whisperLanguage || 'auto');
   const [regenerating, setRegenerating] = useState<'scene' | 'all' | null>(null);
@@ -177,7 +178,7 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
       };
       if (!mountedRef.current) return;
       if (!res.ok || !data.ok || !data.project) {
-        notify(data.error || 'No se pudieron regenerar los subtítulos.');
+        notify(data.error || t('No se pudieron regenerar los subtítulos.', 'Could not regenerate subtitles.'));
         return;
       }
       onProjectReplaced(data.project);
@@ -185,12 +186,18 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
       const fb = data.fallbackCount ?? 0;
       notify(
         fb > 0
-          ? `Subtítulos actualizados (${data.updatedCount || 0} toma(s), ${fb} con fallback SRT).`
-          : `Subtítulos regenerados (${data.updatedCount || 0} toma(s)) sin re-renderizar vídeo.`
+          ? t(
+              `Subtítulos actualizados (${data.updatedCount || 0} toma(s), ${fb} con fallback SRT).`,
+              `Subtitles updated (${data.updatedCount || 0} shot(s), ${fb} using SRT fallback).`
+            )
+          : t(
+              `Subtítulos regenerados (${data.updatedCount || 0} toma(s)) sin re-renderizar vídeo.`,
+              `Subtitles regenerated (${data.updatedCount || 0} shot(s)) without re-rendering video.`
+            )
       );
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
-      if (mountedRef.current) notify('Error de red regenerando subtítulos.');
+      if (mountedRef.current) notify(t('Error de red regenerando subtítulos.', 'Network error while regenerating subtitles.'));
     } finally {
       if (mountedRef.current && abortRef.current === ac) {
         setRegenerating(null);
@@ -217,13 +224,13 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
       };
       if (!mountedRef.current) return;
       if (!res.ok || !data.ok || !data.project) {
-        notify(data.error || 'No se pudieron guardar los timestamps.');
+        notify(data.error || t('No se pudieron guardar los timestamps.', 'Could not save timestamps.'));
         return;
       }
       onProjectReplaced(data.project);
-      notify('Palabras y timestamps guardados.');
+      notify(t('Palabras y timestamps guardados.', 'Words and timestamps saved.'));
     } catch {
-      if (mountedRef.current) notify('Error de red guardando palabras.');
+      if (mountedRef.current) notify(t('Error de red guardando palabras.', 'Network error while saving words.'));
     } finally {
       if (mountedRef.current) setSavingWords(false);
     }
@@ -235,12 +242,12 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
     <div className="space-y-3 pt-3 border-t border-white/[0.08]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-200">
-          Sincronización Whisper &amp; Subtítulos
+          {t('Sincronización Whisper & Subtítulos', 'Whisper & Subtitle Sync')}
         </h3>
         {selectedScene?.captionFallbackUsed && (
           <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-400/35 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
             <AlertTriangle className="w-3 h-3" />
-            Fallback SRT activo
+            {t('Fallback SRT activo', 'SRT fallback active')}
           </span>
         )}
       </div>
@@ -250,7 +257,7 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         <div>
           <label htmlFor="whisper-mode-select" className="text-[11px] text-zinc-400 block mb-1">
-            Modo de subtítulos
+            {t('Modo de subtítulos', 'Subtitle mode')}
           </label>
           <select
             id="whisper-mode-select"
@@ -258,15 +265,15 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
             onChange={(e) => handleModeChange(e.target.value as CineStudioWhisperMode)}
             className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#07080D] border border-white/[0.12] text-xs text-white"
           >
-            <option value="hybrid">Híbrido (Whisper → SRT)</option>
-            <option value="whisper">Solo Whisper HTTP</option>
-            <option value="srt">Solo SRT calibrado</option>
+            <option value="hybrid">{t('Híbrido (Whisper → SRT)', 'Hybrid (Whisper → SRT)')}</option>
+            <option value="whisper">{t('Solo Whisper HTTP', 'Whisper HTTP only')}</option>
+            <option value="srt">{t('Solo SRT calibrado', 'Calibrated SRT only')}</option>
           </select>
         </div>
 
         <div>
           <label htmlFor="whisper-lang-select" className="text-[11px] text-zinc-400 block mb-1">
-            Idioma de audio
+            {t('Idioma de audio', 'Audio language')}
           </label>
           <select
             id="whisper-lang-select"
@@ -274,7 +281,7 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
             onChange={(e) => handleLangChange(e.target.value)}
             className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#07080D] border border-white/[0.12] text-xs text-white"
           >
-            <option value="auto">Automático (detectar)</option>
+            <option value="auto">{t('Automático (detectar)', 'Auto-detect')}</option>
             <option value="es">Español (es)</option>
             <option value="en">English (en)</option>
             <option value="fr">Français (fr)</option>
@@ -295,7 +302,7 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
           ) : (
             <RefreshCw className="w-3.5 h-3.5" />
           )}
-          <span>{regenerating === 'scene' ? 'Procesando toma…' : 'Regenerar toma'}</span>
+          <span>{regenerating === 'scene' ? t('Procesando toma…', 'Processing shot…') : t('Regenerar toma', 'Regenerate shot')}</span>
         </button>
 
         <button
@@ -309,13 +316,13 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
           ) : (
             <RefreshCw className="w-3.5 h-3.5" />
           )}
-          <span>{regenerating === 'all' ? 'Sincronizando…' : 'Regenerar todo'}</span>
+          <span>{regenerating === 'all' ? t('Sincronizando…', 'Syncing…') : t('Regenerar todo', 'Regenerate all')}</span>
         </button>
       </div>
 
       {selectedScene?.captionFallbackReason && (
         <p className="text-[11px] text-amber-200/90 bg-amber-950/20 border border-amber-400/20 rounded-lg px-3 py-1.5">
-          Motivo del fallback en esta toma: {selectedScene.captionFallbackReason}
+          {t('Motivo del fallback en esta toma:', 'Fallback reason for this shot:')} {selectedScene.captionFallbackReason}
         </p>
       )}
 
@@ -323,15 +330,15 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
         <div className="rounded-xl bg-[#07080D] border border-white/[0.08] p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[11px] font-semibold text-zinc-300">
-              Editor de palabras y timestamps ({draftWords.length})
+              {t('Editor de palabras y timestamps', 'Words & timestamps editor')} ({draftWords.length})
               {selectedScene.captionSource && (
                 <span className="ml-2 font-mono text-[10px] text-emerald-300">
-                  fuente: {selectedScene.captionSource}
+                  {t('fuente:', 'source:')} {selectedScene.captionSource}
                 </span>
               )}
               {selectedScene.detectedLanguage && (
                 <span className="ml-2 font-mono text-[10px] text-sky-300">
-                  idioma: {selectedScene.detectedLanguage}
+                  {t('idioma:', 'language:')} {selectedScene.detectedLanguage}
                   {typeof selectedScene.detectedLanguageProbability === 'number'
                     ? ` (${Math.round(selectedScene.detectedLanguageProbability * 100)}%)`
                     : ''}
@@ -345,13 +352,16 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
               className="min-h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
             >
               {savingWords ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
-              <span>Guardar cambios</span>
+              <span>{t('Guardar cambios', 'Save changes')}</span>
             </button>
           </div>
 
           {draftWords.length === 0 ? (
             <p className="text-[11px] text-zinc-500">
-              Esta toma aún no tiene timestamps por palabra. Pulsa «Regenerar toma» para transcribir con Whisper o alinear con SRT.
+              {t(
+                'Esta toma aún no tiene timestamps por palabra. Pulsa «Regenerar toma» para transcribir con Whisper o alinear con SRT.',
+                'This shot has no word-level timestamps yet. Click "Regenerate shot" to transcribe with Whisper or align with SRT.'
+              )}
             </p>
           ) : (
             <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
@@ -366,7 +376,7 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
                 >
                   <input
                     type="text"
-                    aria-label={`Palabra ${idx + 1}`}
+                    aria-label={t(`Palabra ${idx + 1}`, `Word ${idx + 1}`)}
                     value={w.text}
                     onChange={(e) => {
                       const next = [...draftWords];
@@ -379,7 +389,7 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
                     type="number"
                     step="0.05"
                     min="0"
-                    aria-label={`Inicio palabra ${idx + 1} en segundos`}
+                    aria-label={t(`Inicio palabra ${idx + 1} en segundos`, `Word ${idx + 1} start in seconds`)}
                     value={w.startSec}
                     onChange={(e) => {
                       const next = [...draftWords];
@@ -392,7 +402,7 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
                     type="number"
                     step="0.05"
                     min="0"
-                    aria-label={`Fin palabra ${idx + 1} en segundos`}
+                    aria-label={t(`Fin palabra ${idx + 1} en segundos`, `Word ${idx + 1} end in seconds`)}
                     value={w.endSec}
                     onChange={(e) => {
                       const next = [...draftWords];
@@ -405,13 +415,13 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
                     className={`font-mono text-[10px] tabular-nums w-9 text-right ${
                       w.lowConfidence ? 'text-amber-300' : 'text-zinc-500'
                     }`}
-                    title={w.lowConfidence ? 'Probabilidad baja — revisar' : 'Confianza Whisper'}
+                    title={w.lowConfidence ? t('Probabilidad baja — revisar', 'Low probability — review') : t('Confianza Whisper', 'Whisper confidence')}
                   >
                     {typeof w.probability === 'number' ? `${Math.round(w.probability * 100)}%` : '—'}
                   </span>
                   <button
                     type="button"
-                    aria-label={`Eliminar palabra ${w.text}`}
+                    aria-label={t(`Eliminar palabra ${w.text}`, `Delete word ${w.text}`)}
                     onClick={() => setDraftWords((curr) => curr.filter((_, i) => i !== idx))}
                     className="p-1 text-zinc-500 hover:text-rose-300 cursor-pointer"
                   >
@@ -427,8 +437,8 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
       {recentJobs.length > 0 && (
         <div className="rounded-xl bg-[#07080D] border border-white/[0.08] p-2.5 space-y-1.5">
           <p className="text-[11px] font-semibold text-zinc-400">
-            Cola y trabajos recientes de Whisper ({jobsSnapshot?.activeCount || 0} activo ·{' '}
-            {jobsSnapshot?.queuedCount || 0} en espera)
+            {t('Cola y trabajos recientes de Whisper', 'Whisper queue & recent jobs')} ({jobsSnapshot?.activeCount || 0} {t('activo', 'active')} ·{' '}
+            {jobsSnapshot?.queuedCount || 0} {t('en espera', 'queued')})
           </p>
           <div className="space-y-1">
             {recentJobs.map((job) => (
@@ -445,9 +455,9 @@ export const StudioSubtitleWorkbench: React.FC<StudioSubtitleWorkbenchProps> = (
                   ) : job.status === 'fallback_srt' || job.status === 'failed' ? (
                     <AlertTriangle className="w-3 h-3 text-amber-300" />
                   ) : null}
-                  <span>{JOB_STATUS_LABEL[job.status]}</span>
-                  {job.cacheHit && <span className="text-emerald-300">caché</span>}
-                  {typeof job.wordCount === 'number' && <span>{job.wordCount} pal.</span>}
+                  <span>{jobStatusLabel[job.status]}</span>
+                  {job.cacheHit && <span className="text-emerald-300">{t('caché', 'cache')}</span>}
+                  {typeof job.wordCount === 'number' && <span>{job.wordCount} {t('pal.', 'w')}</span>}
                 </span>
               </div>
             ))}

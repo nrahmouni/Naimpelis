@@ -30,6 +30,7 @@ import {
   type ScreenplaySourceQualityReport,
   type ScreenplaySummaryView,
 } from '../../../shared/screenplayTypes';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 export interface ScreenplaySelectionState {
   doc: ScreenplaySummaryView | null;
@@ -87,39 +88,39 @@ const PROVIDER_STATUS_STYLES: Record<ScreenplayProviderStatus['status'], string>
   cancelled: 'bg-zinc-500/15 border-zinc-400/30 text-zinc-300',
 };
 
-const PROVIDER_STATUS_LABELS: Record<ScreenplayProviderStatus['status'], string> = {
-  ok: 'OK',
-  empty: 'Sin resultados',
-  blocked: 'Restringido',
-  timeout: 'Timeout',
-  error: 'Error',
-  skipped: 'Omitido',
-  cancelled: 'Cancelado',
+const PROVIDER_STATUS_LABELS: Record<ScreenplayProviderStatus['status'], { es: string; en: string }> = {
+  ok: { es: 'OK', en: 'OK' },
+  empty: { es: 'Sin resultados', en: 'No results' },
+  blocked: { es: 'Restringido', en: 'Restricted' },
+  timeout: { es: 'Timeout', en: 'Timeout' },
+  error: { es: 'Error', en: 'Error' },
+  skipped: { es: 'Omitido', en: 'Skipped' },
+  cancelled: { es: 'Cancelado', en: 'Cancelled' },
 };
 
-const QUALITY_LABELS: Record<ScreenplaySourceQualityReport['narrativeContextQuality'], string> = {
-  high: 'Alta',
-  medium: 'Media',
-  basic: 'Básica',
-  limited: 'Limitada',
+const QUALITY_LABELS: Record<ScreenplaySourceQualityReport['narrativeContextQuality'], { es: string; en: string }> = {
+  high: { es: 'Alta', en: 'High' },
+  medium: { es: 'Media', en: 'Medium' },
+  basic: { es: 'Básica', en: 'Basic' },
+  limited: { es: 'Limitada', en: 'Limited' },
 };
 
-const ACTION_ORIGIN_LABELS: Record<SceneContextEntry['actionOrigin'], string> = {
-  script_described: 'Descrito en guion',
-  script_inferred: 'Inferido del guion',
-  srt_dialogue: 'Diálogo SRT',
-  frame_verified: 'Verificado en fotograma',
-  unverified: 'Sin verificar',
+const ACTION_ORIGIN_LABELS: Record<SceneContextEntry['actionOrigin'], { es: string; en: string }> = {
+  script_described: { es: 'Descrito en guion', en: 'Described in script' },
+  script_inferred: { es: 'Inferido del guion', en: 'Inferred from script' },
+  srt_dialogue: { es: 'Diálogo SRT', en: 'SRT dialogue' },
+  frame_verified: { es: 'Verificado en fotograma', en: 'Frame verified' },
+  unverified: { es: 'Sin verificar', en: 'Unverified' },
 };
 
-const DIFF_TYPE_LABELS: Record<string, string> = {
-  deleted_scene: 'Escena eliminada',
-  modified_dialogue: 'Diálogo modificado',
-  reordered_scene: 'Escena reordenada',
-  added_sequence: 'Secuencia añadida',
+const DIFF_TYPE_LABELS: Record<string, { es: string; en: string }> = {
+  deleted_scene: { es: 'Escena eliminada', en: 'Deleted scene' },
+  modified_dialogue: { es: 'Diálogo modificado', en: 'Modified dialogue' },
+  reordered_scene: { es: 'Escena reordenada', en: 'Reordered scene' },
+  added_sequence: { es: 'Secuencia añadida', en: 'Added sequence' },
 };
 
-function readFileAsBase64(file: File): Promise<string> {
+function readFileAsBase64(file: File, errText: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -127,7 +128,7 @@ function readFileAsBase64(file: File): Promise<string> {
       const commaIdx = result.indexOf(',');
       resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
     };
-    reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado.'));
+    reader.onerror = () => reject(new Error(errText));
     reader.readAsDataURL(file);
   });
 }
@@ -162,6 +163,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
   hideFooterActions = false,
   notify,
 }) => {
+  const { isEn, t } = useCineStudioLang();
   const [searching, setSearching] = useState(false);
   const [activeSearchId, setActiveSearchId] = useState<string | null>(null);
   const [searchResult, setSearchResult] = useState<ScreenplaySearchResult | null>(null);
@@ -343,19 +345,19 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         };
         if (ctrl.signal.aborted) return;
         if (!res.ok || !data.result) {
-          setErrorMsg(data.error || 'No se pudo completar la búsqueda de guiones.');
+          setErrorMsg(data.error || t('No se pudo completar la búsqueda de guiones.', 'Could not complete the screenplay search.'));
           return;
         }
         setSearchResult(data.result);
         if (data.cachedDocs) setCachedDocs(data.cachedDocs);
         if (data.result.candidates.length === 0) {
-          notify('No se encontraron guiones públicos. Puedes importar uno o continuar en Modo C.');
+          notify(t('No se encontraron guiones públicos. Puedes importar uno o continuar en Modo C.', 'No public screenplays found. You can import one or continue in Mode C.'));
         } else {
-          notify(`${data.result.candidates.length} candidato(s) encontrados en proveedores públicos.`);
+          notify(t(`${data.result.candidates.length} candidato(s) encontrados en proveedores públicos.`, `${data.result.candidates.length} candidate(s) found across public providers.`));
         }
       } catch (err) {
         if (!ctrl.signal.aborted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Error de red buscando guiones.');
+          setErrorMsg(err instanceof Error ? err.message : t('Error de red buscando guiones.', 'Network error while searching screenplays.'));
         }
       } finally {
         if (!ctrl.signal.aborted) {
@@ -364,7 +366,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         }
       }
     },
-    [title, buildQueryPayload, notify]
+    [title, buildQueryPayload, notify, t]
   );
 
   const handleCancelSearch = useCallback(async () => {
@@ -377,15 +379,15 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         method: 'POST',
       }).catch(() => {});
     }
-    notify('Búsqueda de guiones cancelada.');
-  }, [activeSearchId, notify]);
+    notify(t('Búsqueda de guiones cancelada.', 'Screenplay search cancelled.'));
+  }, [activeSearchId, notify, t]);
 
   const handleSyncWithSrt = useCallback(
     async (docIdOverride?: string, force = false) => {
       const targetDocId = docIdOverride || selectedDoc?.docId;
       if (!targetDocId) return;
       if (!srtText.trim()) {
-        notify('Carga primero un archivo .SRT para sincronizar con el guion.');
+        notify(t('Carga primero un archivo .SRT para sincronizar con el guion.', 'Load an .SRT file first to sync with the screenplay.'));
         return;
       }
       actionAbortRef.current?.abort();
@@ -417,22 +419,25 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         };
         if (ctrl.signal.aborted) return;
         if (!res.ok || !data.alignment) {
-          setErrorMsg(data.error || 'No se pudo alinear el guion con los subtítulos.');
+          setErrorMsg(data.error || t('No se pudo alinear el guion con los subtítulos.', 'Could not align the screenplay with the subtitles.'));
           return;
         }
         setAlignment(data.alignment);
         setSceneContext(data.sceneContext || []);
         setQualityReport(data.qualityReport || null);
-        notify(`Alineación completada: ${data.alignment.alignmentPercent}% (${data.alignment.alignedScenes}/${data.alignment.totalScenes} escenas).`);
+        notify(t(
+          `Alineación completada: ${data.alignment.alignmentPercent}% (${data.alignment.alignedScenes}/${data.alignment.totalScenes} escenas).`,
+          `Alignment complete: ${data.alignment.alignmentPercent}% (${data.alignment.alignedScenes}/${data.alignment.totalScenes} scenes).`
+        ));
       } catch (err) {
         if (!ctrl.signal.aborted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Error sincronizando guion y SRT.');
+          setErrorMsg(err instanceof Error ? err.message : t('Error sincronizando guion y SRT.', 'Error syncing screenplay and SRT.'));
         }
       } finally {
         if (!ctrl.signal.aborted) setAligning(false);
       }
     },
-    [selectedDoc, srtText, bridgeSrtText, preferredLang, durationMs, includeVisualRefs, notify]
+    [selectedDoc, srtText, bridgeSrtText, preferredLang, durationMs, includeVisualRefs, notify, t]
   );
 
   const handleSelectCandidate = useCallback(
@@ -460,7 +465,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         };
         if (ctrl.signal.aborted) return;
         if (!res.ok || !data.doc) {
-          setErrorMsg(data.error || 'No se pudo procesar el guion seleccionado.');
+          setErrorMsg(data.error || t('No se pudo procesar el guion seleccionado.', 'Could not process the selected screenplay.'));
           return;
         }
         setSelectedDoc(data.doc);
@@ -470,29 +475,32 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         setCachedDocs((prev) => [data.doc as ScreenplaySummaryView, ...prev.filter((d) => d.docId !== data.doc?.docId)]);
         onChangeIncludeScreenplay(true);
         if (data.doc.referenceOnly) {
-          notify('Guardado solo como referencia (el proveedor no permite descarga directa).');
+          notify(t('Guardado solo como referencia (el proveedor no permite descarga directa).', 'Saved as reference only (provider does not allow direct download).'));
         } else {
-          notify(`Guion cargado: ${data.doc.documentTypeLabel} (${data.doc.sceneCount} escenas).`);
+          notify(t(
+            `Guion cargado: ${data.doc.documentTypeLabel} (${data.doc.sceneCount} escenas).`,
+            `Screenplay loaded: ${data.doc.documentTypeLabel} (${data.doc.sceneCount} scenes).`
+          ));
           if (srtText.trim()) {
             void handleSyncWithSrt(data.doc.docId, false);
           }
         }
       } catch (err) {
         if (!ctrl.signal.aborted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Error descargando el candidato.');
+          setErrorMsg(err instanceof Error ? err.message : t('Error descargando el candidato.', 'Error downloading candidate.'));
         }
       } finally {
         if (!ctrl.signal.aborted) setSelectingCandidateId(null);
       }
     },
-    [buildQueryPayload, onChangeIncludeScreenplay, notify, srtText, handleSyncWithSrt]
+    [buildQueryPayload, onChangeIncludeScreenplay, notify, srtText, handleSyncWithSrt, t]
   );
 
   const handleImportFile = useCallback(
     async (file: File | undefined) => {
       if (!file) return;
       if (file.size > 18 * 1024 * 1024) {
-        setErrorMsg('El archivo excede el límite máximo de 18 MB.');
+        setErrorMsg(t('El archivo excede el límite máximo de 18 MB.', 'File exceeds the 18 MB maximum limit.'));
         return;
       }
       actionAbortRef.current?.abort();
@@ -501,7 +509,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
       setImportingFile(true);
       setErrorMsg(null);
       try {
-        const contentBase64 = await readFileAsBase64(file);
+        const contentBase64 = await readFileAsBase64(file, t('No se pudo leer el archivo seleccionado.', 'Could not read the selected file.'));
         const res = await fetch('/api/cinestudio/screenplay/import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -522,7 +530,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         };
         if (ctrl.signal.aborted) return;
         if (!res.ok || !data.doc) {
-          setErrorMsg(data.error || 'No se pudo procesar el archivo importado.');
+          setErrorMsg(data.error || t('No se pudo procesar el archivo importado.', 'Could not process the imported file.'));
           return;
         }
         setSelectedDoc(data.doc);
@@ -531,19 +539,22 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         setSceneContext([]);
         setCachedDocs((prev) => [data.doc as ScreenplaySummaryView, ...prev.filter((d) => d.docId !== data.doc?.docId)]);
         onChangeIncludeScreenplay(true);
-        notify(`Guion importado: ${data.doc.documentTypeLabel} (${data.doc.sceneCount} escenas, puntuación ${data.doc.relevanceScore}/100).`);
+        notify(t(
+          `Guion importado: ${data.doc.documentTypeLabel} (${data.doc.sceneCount} escenas, puntuación ${data.doc.relevanceScore}/100).`,
+          `Screenplay imported: ${data.doc.documentTypeLabel} (${data.doc.sceneCount} scenes, score ${data.doc.relevanceScore}/100).`
+        ));
         if (srtText.trim() && !data.doc.referenceOnly) {
           void handleSyncWithSrt(data.doc.docId, false);
         }
       } catch (err) {
         if (!ctrl.signal.aborted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Error importando el guion.');
+          setErrorMsg(err instanceof Error ? err.message : t('Error importando el guion.', 'Error importing screenplay.'));
         }
       } finally {
         if (!ctrl.signal.aborted) setImportingFile(false);
       }
     },
-    [buildQueryPayload, writer, onChangeIncludeScreenplay, notify, srtText, handleSyncWithSrt]
+    [buildQueryPayload, writer, onChangeIncludeScreenplay, notify, srtText, handleSyncWithSrt, t]
   );
 
   const handleLoadPreview = useCallback(async () => {
@@ -559,50 +570,50 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         scenes?: ScreenplayPreviewScene[];
       };
       if (!res.ok) {
-        setErrorMsg(data.error || 'No se pudo cargar la previsualización.');
+        setErrorMsg(data.error || t('No se pudo cargar la previsualización.', 'Could not load preview.'));
         return;
       }
       setPreviewMarkdown(data.previewMarkdown || '');
       setPreviewScenes(data.scenes || []);
       setShowPreviewModal(true);
     } catch {
-      setErrorMsg('Error cargando la previsualización del guion.');
+      setErrorMsg(t('Error cargando la previsualización del guion.', 'Error loading screenplay preview.'));
     } finally {
       setLoadingPreview(false);
     }
-  }, [selectedDoc]);
+  }, [selectedDoc, t]);
 
   const handleLoadBridgeSrt = useCallback(async (file: File | undefined) => {
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      setErrorMsg('El SRT puente excede el límite de 2 MB.');
+      setErrorMsg(t('El SRT puente excede el límite de 2 MB.', 'Bridge SRT exceeds the 2 MB limit.'));
       return;
     }
     const text = await file.text();
     setBridgeSrtText(text);
     setBridgeSrtName(file.name);
-    notify(`SRT puente cargado: ${file.name}`);
-  }, [notify]);
+    notify(t(`SRT puente cargado: ${file.name}`, `Bridge SRT loaded: ${file.name}`));
+  }, [notify, t]);
 
   const statusText = searching
-    ? 'Buscando en proveedores públicos…'
+    ? t('Buscando en proveedores públicos…', 'Searching public providers…')
     : importingFile
-      ? 'Procesando archivo importado…'
+      ? t('Procesando archivo importado…', 'Processing imported file…')
       : aligning
-        ? 'Sincronizando guion con subtítulos…'
+        ? t('Sincronizando guion con subtítulos…', 'Syncing screenplay with subtitles…')
         : selectedDoc
           ? selectedDoc.referenceOnly
-            ? 'Referencia guardada (sin descarga directa)'
-            : 'Guion activo y listo'
+            ? t('Referencia guardada (sin descarga directa)', 'Reference saved (no direct download)')
+            : t('Guion activo y listo', 'Screenplay active and ready')
           : searchResult
             ? searchResult.candidates.length > 0
-              ? `${searchResult.candidates.length} candidato(s) listos para seleccionar`
-              : 'Sin coincidencias públicas (respaldo activo)'
-            : 'Sin guion seleccionado (funciona en Modo C/D)';
+              ? t(`${searchResult.candidates.length} candidato(s) listos para seleccionar`, `${searchResult.candidates.length} candidate(s) ready to select`)
+              : t('Sin coincidencias públicas (respaldo activo)', 'No public matches (fallback active)')
+            : t('Sin guion seleccionado (funciona en Modo C/D)', 'No screenplay selected (runs in Mode C/D)');
 
   return (
     <section
-      aria-label="Guion y contexto cinematográfico"
+      aria-label={t('Guion y contexto cinematográfico', 'Screenplay and film context')}
       className="rounded-xl bg-[#07080D]/95 backdrop-blur-md border border-white/[0.1] p-4 space-y-4"
     >
       {/* Header */}
@@ -611,14 +622,14 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <BookOpen className="w-4 h-4 text-emerald-300 shrink-0" />
             <h3 className="text-sm sm:text-base font-bold text-white">
-              Guion y contexto cinematográfico
+              {t('Guion y contexto cinematográfico', 'Screenplay and film context')}
             </h3>
             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border bg-indigo-500/15 border-indigo-400/35 text-indigo-200">
-              Modo {effectiveContextMode}
+              {t(`Modo ${effectiveContextMode}`, `Mode ${effectiveContextMode}`)}
             </span>
           </div>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            {getContextModeLabel(effectiveContextMode)} · Sin IA interna ni APIs de pago.
+            {getContextModeLabel(effectiveContextMode)} · {t('Sin IA interna ni APIs de pago.', 'No internal AI or paid APIs.')}
           </p>
         </div>
         <span className="text-[11px] font-semibold text-zinc-300 bg-white/[0.05] border border-white/[0.1] rounded-lg px-2.5 py-1.5 shrink-0">
@@ -629,31 +640,31 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
       {/* Metrics summary strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-zinc-500">Escenas guion</p>
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">{t('Escenas guion', 'Script scenes')}</p>
           <p className="text-sm font-bold text-white mt-0.5">
             {selectedDoc ? selectedDoc.sceneCount : 0}
           </p>
         </div>
         <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-zinc-500">Alineación SRT</p>
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">{t('Alineación SRT', 'SRT alignment')}</p>
           <p className="text-sm font-bold text-white mt-0.5">
-            {alignment ? `${alignment.alignmentPercent}%` : srtText.trim() ? 'Pendiente' : 'Sin SRT'}
+            {alignment ? `${alignment.alignmentPercent}%` : srtText.trim() ? t('Pendiente', 'Pending') : t('Sin SRT', 'No SRT')}
           </p>
         </div>
         <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-zinc-500">Calidad contexto</p>
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">{t('Calidad contexto', 'Context quality')}</p>
           <p className="text-sm font-bold text-white mt-0.5">
             {qualityReport
-              ? QUALITY_LABELS[qualityReport.narrativeContextQuality]
+              ? t(QUALITY_LABELS[qualityReport.narrativeContextQuality].es, QUALITY_LABELS[qualityReport.narrativeContextQuality].en)
               : effectiveContextMode === 'A' || effectiveContextMode === 'B'
-                ? 'Media'
+                ? t('Media', 'Medium')
                 : effectiveContextMode === 'C'
-                  ? 'Básica'
-                  : 'Limitada'}
+                  ? t('Básica', 'Basic')
+                  : t('Limitada', 'Limited')}
           </p>
         </div>
         <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-2.5">
-          <p className="text-[10px] uppercase tracking-wider text-zinc-500">Tamaño / Tokens</p>
+          <p className="text-[10px] uppercase tracking-wider text-zinc-500">{t('Tamaño / Tokens', 'Size / Tokens')}</p>
           <p className="text-sm font-bold text-white mt-0.5">
             {formatBytesCompact(estimatedPackStats.totalBytes)} · ~{Math.round(estimatedPackStats.estTokens / 1000)}k
           </p>
@@ -669,7 +680,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
           className="min-h-[42px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-          <span>Buscar guion automáticamente</span>
+          <span>{t('Buscar guion automáticamente', 'Auto-search screenplay')}</span>
         </button>
 
         <button
@@ -679,7 +690,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
           className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Buscar en todas las fuentes</span>
+          <span>{t('Buscar en todas las fuentes', 'Search all sources')}</span>
         </button>
 
         {searching && (
@@ -689,7 +700,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
             className="min-h-[42px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
             <XCircle className="w-3.5 h-3.5" />
-            <span>Cancelar</span>
+            <span>{t('Cancelar', 'Cancel')}</span>
           </button>
         )}
 
@@ -700,7 +711,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
           className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         >
           {importingFile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-          <span>Importar guion manualmente</span>
+          <span>{t('Importar guion manualmente', 'Import screenplay manually')}</span>
         </button>
         <input
           ref={fileInputRef}
@@ -717,27 +728,27 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
       {/* Optional director / writer & bridge SRT for better scoring/alignment */}
       <details className="rounded-lg bg-white/[0.02] border border-white/[0.08] p-2.5">
         <summary className="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 cursor-pointer">
-          Ajustes opcionales de búsqueda y alineación (director, guionista, SRT puente)
+          {t('Ajustes opcionales de búsqueda y alineación (director, guionista, SRT puente)', 'Optional search & alignment settings (director, writer, bridge SRT)')}
         </summary>
         <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2">
           <input
             type="text"
             value={director}
             onChange={(e) => setDirector(e.target.value)}
-            placeholder="Director (opcional)"
-            aria-label="Director de la película"
+            placeholder={t('Director (opcional)', 'Director (optional)')}
+            aria-label={t('Director de la película', 'Movie director')}
             className="w-full min-h-[38px] px-3 rounded-lg bg-[#04050A] border border-white/[0.1] text-xs text-white placeholder:text-zinc-500"
           />
           <input
             type="text"
             value={writer}
             onChange={(e) => setWriter(e.target.value)}
-            placeholder="Guionista (opcional)"
-            aria-label="Guionista de la película"
+            placeholder={t('Guionista (opcional)', 'Writer (optional)')}
+            aria-label={t('Guionista de la película', 'Movie writer')}
             className="w-full min-h-[38px] px-3 rounded-lg bg-[#04050A] border border-white/[0.1] text-xs text-white placeholder:text-zinc-500"
           />
           <label className="min-h-[38px] px-3 rounded-lg bg-[#04050A] border border-white/[0.1] text-xs text-zinc-300 flex items-center justify-between gap-2 cursor-pointer hover:border-white/[0.2]">
-            <span className="truncate">{bridgeSrtName || 'SRT puente (otro idioma)'}</span>
+            <span className="truncate">{bridgeSrtName || t('SRT puente (otro idioma)', 'Bridge SRT (other language)')}</span>
             <Upload className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
             <input
               type="file"
@@ -759,7 +770,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
           <span className="flex-1">{errorMsg}</span>
           <button
             type="button"
-            aria-label="Cerrar error"
+            aria-label={t('Cerrar error', 'Dismiss error')}
             onClick={() => setErrorMsg(null)}
             className="text-rose-200/80 hover:text-white cursor-pointer"
           >
@@ -772,8 +783,8 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
       {searchResult && searchResult.providers.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Proveedores consultados ({searchResult.providers.length})
-            {searchResult.fromCache ? ' · caché' : ''}
+            {t(`Proveedores consultados (${searchResult.providers.length})`, `Providers queried (${searchResult.providers.length})`)}
+            {searchResult.fromCache ? t(' · caché', ' · cached') : ''}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
             {searchResult.providers.map((p) => (
@@ -784,13 +795,13 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-zinc-200 truncate">{p.name}</p>
                   <p className="text-[10px] text-zinc-500 truncate">
-                    {p.resultsCount} hallados · {p.latencyMs}ms{p.message ? ` · ${p.message}` : ''}
+                    {p.resultsCount} {t('hallados', 'found')} · {p.latencyMs}ms{p.message ? ` · ${p.message}` : ''}
                   </p>
                 </div>
                 <span
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${PROVIDER_STATUS_STYLES[p.status]}`}
                 >
-                  {PROVIDER_STATUS_LABELS[p.status]}
+                  {t(PROVIDER_STATUS_LABELS[p.status].es, PROVIDER_STATUS_LABELS[p.status].en)}
                 </span>
               </div>
             ))}
@@ -802,7 +813,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
       {searchResult && searchResult.candidates.length > 0 && (
         <div className="space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Guiones encontrados ({searchResult.candidates.length})
+            {t(`Guiones encontrados (${searchResult.candidates.length})`, `Screenplays found (${searchResult.candidates.length})`)}
           </p>
           <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
             {searchResult.candidates.map((cand) => {
@@ -832,7 +843,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                       {cand.providerName} · {cand.language.toUpperCase()} · {cand.format.toUpperCase()}
                       {cand.author ? ` · ${cand.author}` : ''}
                       {' · '}
-                      {cand.downloadAllowed ? 'Descarga permitida' : 'Solo referencia'}
+                      {cand.downloadAllowed ? t('Descarga permitida', 'Download allowed') : t('Solo referencia', 'Reference only')}
                     </p>
                   </div>
                   <button
@@ -852,7 +863,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                     ) : (
                       <Sparkles className="w-3.5 h-3.5" />
                     )}
-                    <span>{isSelected ? 'Seleccionado' : 'Seleccionar guion'}</span>
+                    <span>{isSelected ? t('Seleccionado', 'Selected') : t('Seleccionar guion', 'Select screenplay')}</span>
                   </button>
                 </div>
               );
@@ -865,7 +876,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
       {cachedDocs.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Guiones guardados en caché ({cachedDocs.length})
+            {t(`Guiones guardados en caché (${cachedDocs.length})`, `Cached screenplays (${cachedDocs.length})`)}
           </p>
           <div className="flex flex-wrap gap-1.5">
             {cachedDocs.map((doc) => {
@@ -908,11 +919,11 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                 {selectedDoc.year ? ` (${selectedDoc.year})` : ''}
               </p>
               <p className="text-[11px] text-zinc-400">
-                Fuente: {selectedDoc.providerName} · Idioma: {selectedDoc.language.toUpperCase()} ·
-                Puntuación: {selectedDoc.relevanceScore}/100 · {selectedDoc.sceneCount} escenas ·{' '}
-                {selectedDoc.dialogueCount} diálogos · {selectedDoc.characterCount} personajes
-                {selectedDoc.author ? ` · Autor: ${selectedDoc.author}` : ''}
-                {selectedDoc.ocrUsed ? ' · OCR local' : ''}
+                {t('Fuente:', 'Source:')} {selectedDoc.providerName} · {t('Idioma:', 'Language:')} {selectedDoc.language.toUpperCase()} ·{' '}
+                {t('Puntuación:', 'Score:')} {selectedDoc.relevanceScore}/100 · {selectedDoc.sceneCount} {t('escenas', 'scenes')} ·{' '}
+                {selectedDoc.dialogueCount} {t('diálogos', 'dialogues')} · {selectedDoc.characterCount} {t('personajes', 'characters')}
+                {selectedDoc.author ? ` · ${t('Autor:', 'Author:')} ${selectedDoc.author}` : ''}
+                {selectedDoc.ocrUsed ? t(' · OCR local', ' · Local OCR') : ''}
               </p>
               {selectedDoc.licenseNote && (
                 <p className="text-[10px] text-zinc-500">{selectedDoc.licenseNote}</p>
@@ -927,7 +938,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               }}
               className="text-[11px] text-zinc-400 hover:text-white underline shrink-0 cursor-pointer"
             >
-              Quitar
+              {t('Quitar', 'Remove')}
             </button>
           </div>
 
@@ -939,7 +950,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               className="min-h-[38px] px-3 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               {loadingPreview ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>Previsualizar guion</span>
+              <span>{t('Previsualizar guion', 'Preview screenplay')}</span>
             </button>
 
             <button
@@ -949,7 +960,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               className="min-h-[38px] px-3 rounded-lg bg-emerald-600/80 hover:bg-emerald-600 disabled:opacity-45 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               {aligning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Layers className="w-3.5 h-3.5" />}
-              <span>Sincronizar con subtítulos</span>
+              <span>{t('Sincronizar con subtítulos', 'Sync with subtitles')}</span>
             </button>
 
             {alignment && (
@@ -960,7 +971,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                   className="min-h-[38px] px-3 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>{showScenesDrawer ? 'Ocultar escenas' : 'Revisar escenas'}</span>
+                  <span>{showScenesDrawer ? t('Ocultar escenas', 'Hide scenes') : t('Revisar escenas', 'Review scenes')}</span>
                 </button>
                 <button
                   type="button"
@@ -969,7 +980,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                   className="min-h-[38px] px-3 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Regenerar alineación</span>
+                  <span>{t('Regenerar alineación', 'Rebuild alignment')}</span>
                 </button>
               </>
             )}
@@ -977,14 +988,14 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
 
           {alignment && (
             <div className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-2.5 text-[11px] text-zinc-300 flex flex-wrap gap-x-4 gap-y-1">
-              <span>Escenas alineadas: <strong>{alignment.alignedScenes}/{alignment.totalScenes}</strong> ({alignment.alignmentPercent}%)</span>
-              <span>Diálogos emparejados: <strong>{alignment.matchedDialogues}/{alignment.totalScriptDialogues}</strong></span>
-              <span>Confianza media: <strong>{Math.round(alignment.averageConfidence * 100)}%</strong></span>
-              <span>Eliminadas: <strong>{alignment.deletedScenesCount}</strong></span>
-              <span>Modificados: <strong>{alignment.modifiedDialoguesCount}</strong></span>
-              <span>Reordenadas: <strong>{alignment.reorderedScenesCount}</strong></span>
-              <span>Añadidas: <strong>{alignment.addedSequencesCount}</strong></span>
-              {alignment.usedBridgeSrt && <span className="text-emerald-300">Con SRT puente</span>}
+              <span>{t('Escenas alineadas:', 'Aligned scenes:')} <strong>{alignment.alignedScenes}/{alignment.totalScenes}</strong> ({alignment.alignmentPercent}%)</span>
+              <span>{t('Diálogos emparejados:', 'Matched dialogues:')} <strong>{alignment.matchedDialogues}/{alignment.totalScriptDialogues}</strong></span>
+              <span>{t('Confianza media:', 'Avg. confidence:')} <strong>{Math.round(alignment.averageConfidence * 100)}%</strong></span>
+              <span>{t('Eliminadas:', 'Deleted:')} <strong>{alignment.deletedScenesCount}</strong></span>
+              <span>{t('Modificados:', 'Modified:')} <strong>{alignment.modifiedDialoguesCount}</strong></span>
+              <span>{t('Reordenadas:', 'Reordered:')} <strong>{alignment.reorderedScenesCount}</strong></span>
+              <span>{t('Añadidas:', 'Added:')} <strong>{alignment.addedSequencesCount}</strong></span>
+              {alignment.usedBridgeSrt && <span className="text-emerald-300">{t('Con SRT puente', 'Using bridge SRT')}</span>}
             </div>
           )}
 
@@ -993,20 +1004,20 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               {alignment.diffs.length > 0 && (
                 <div className="space-y-1">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                    Diferencias detectadas (guion vs corte final)
+                    {t('Diferencias detectadas (guion vs corte final)', 'Detected differences (script vs final cut)')}
                   </p>
                   {alignment.diffs.slice(0, 12).map((d) => (
                     <div
                       key={d.diffId}
                       className="rounded-lg bg-amber-500/10 border border-amber-400/25 px-2.5 py-1.5 text-[11px] text-amber-100"
                     >
-                      <strong>{DIFF_TYPE_LABELS[d.type] || d.type}:</strong> {d.explanation}
+                      <strong>{DIFF_TYPE_LABELS[d.type] ? t(DIFF_TYPE_LABELS[d.type].es, DIFF_TYPE_LABELS[d.type].en) : d.type}:</strong> {d.explanation}
                     </div>
                   ))}
                 </div>
               )}
               <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                Contexto por escena ({sceneContext.length})
+                {t(`Contexto por escena (${sceneContext.length})`, `Scene context (${sceneContext.length})`)}
               </p>
               {sceneContext.slice(0, 30).map((sc) => (
                 <div
@@ -1019,10 +1030,10 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                     </span>
                     <span className="text-zinc-400 shrink-0">{sc.timestampRangeLabel}</span>
                   </div>
-                  <p className="text-[11px] text-zinc-300 line-clamp-2">{sc.describedAction || 'Sin descripción de acción.'}</p>
+                  <p className="text-[11px] text-zinc-300 line-clamp-2">{sc.describedAction || t('Sin descripción de acción.', 'No action description.')}</p>
                   <p className="text-[10px] text-zinc-500">
-                    Origen: {ACTION_ORIGIN_LABELS[sc.actionOrigin]} ·{' '}
-                    {sc.visuallyVerified ? 'Verificado visualmente' : 'Timestamp estimado (no verificado visualmente)'}
+                    {t('Origen:', 'Origin:')} {t(ACTION_ORIGIN_LABELS[sc.actionOrigin].es, ACTION_ORIGIN_LABELS[sc.actionOrigin].en)} ·{' '}
+                    {sc.visuallyVerified ? t('Verificado visualmente', 'Visually verified') : t('Timestamp estimado (no verificado visualmente)', 'Estimated timestamp (not visually verified)')}
                   </p>
                 </div>
               ))}
@@ -1053,7 +1064,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               onChange={(e) => onChangeIncludeScreenplay(e.target.checked)}
               className="rounded border-white/20 bg-black/40 accent-emerald-500"
             />
-            <span>Incluir guion y contexto en LightPack</span>
+            <span>{t('Incluir guion y contexto en LightPack', 'Include screenplay and context in LightPack')}</span>
           </label>
           <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
@@ -1062,7 +1073,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               onChange={(e) => onChangeIncludeVisualRefs(e.target.checked)}
               className="rounded border-white/20 bg-black/40 accent-emerald-500"
             />
-            <span>Marcar referencias visuales (Modo A)</span>
+            <span>{t('Marcar referencias visuales (Modo A)', 'Include visual references (Mode A)')}</span>
           </label>
           {srtFileName && (
             <span className="text-[11px] text-zinc-500 truncate max-w-[220px]">
@@ -1084,7 +1095,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               ) : (
                 <FileText className="w-3.5 h-3.5" />
               )}
-              <span>Descargar LightPack enriquecido (.MD)</span>
+              <span>{t('Descargar LightPack enriquecido (.MD)', 'Download enriched LightPack (.MD)')}</span>
             </button>
 
             <button
@@ -1098,7 +1109,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               ) : (
                 <FileArchive className="w-3.5 h-3.5" />
               )}
-              <span>Descargar LightPack (.ZIP)</span>
+              <span>{t('Descargar LightPack (.ZIP)', 'Download LightPack (.ZIP)')}</span>
             </button>
 
             <button
@@ -1107,7 +1118,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               className="min-h-[40px] px-3.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               {promptCopied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{promptCopied ? 'Prompt copiado' : 'Copiar prompt para IA externa'}</span>
+              <span>{promptCopied ? t('Prompt copiado', 'Prompt copied') : t('Copiar prompt para IA externa', 'Copy prompt for external AI')}</span>
             </button>
 
             <button
@@ -1116,7 +1127,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               className="min-h-[40px] px-3.5 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <FileJson className="w-3.5 h-3.5" />
-              <span>Importar JSON V3</span>
+              <span>{t('Importar JSON V3', 'Import JSON V3')}</span>
             </button>
           </div>
         )}
@@ -1127,7 +1138,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Previsualización de guion"
+          aria-label={t('Previsualización de guion', 'Screenplay preview')}
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-[#090B12] border border-white/[0.14] flex flex-col overflow-hidden">
@@ -1137,12 +1148,12 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                   {selectedDoc.documentTypeLabel} — {selectedDoc.title}
                 </p>
                 <p className="text-[11px] text-zinc-400">
-                  {selectedDoc.sceneCount} escenas · {selectedDoc.wordCount.toLocaleString('es-ES')} palabras · {selectedDoc.relevanceScore}/100
+                  {selectedDoc.sceneCount} {t('escenas', 'scenes')} · {selectedDoc.wordCount.toLocaleString(isEn ? 'en-US' : 'es-ES')} {t('palabras', 'words')} · {selectedDoc.relevanceScore}/100
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Cerrar previsualización"
+                aria-label={t('Cerrar previsualización', 'Close preview')}
                 onClick={() => setShowPreviewModal(false)}
                 className="min-h-[36px] min-w-[36px] rounded-lg bg-white/[0.06] hover:bg-white/[0.12] inline-flex items-center justify-center text-white cursor-pointer"
               >
@@ -1153,14 +1164,14 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
               {previewScenes.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                    Escenas estructuradas ({previewScenes.length})
+                    {t(`Escenas estructuradas (${previewScenes.length})`, `Structured scenes (${previewScenes.length})`)}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                     {previewScenes.slice(0, 12).map((sc) => (
                       <div key={sc.sceneId} className="rounded-lg bg-white/[0.03] border border-white/[0.08] p-2">
                         <p className="font-semibold text-white truncate">#{sc.sceneNumber} {sc.heading}</p>
                         <p className="text-[10px] text-zinc-400 truncate">
-                          {sc.characters.join(', ') || 'Sin personajes'} · {sc.dialogueCount} diálogos
+                          {sc.characters.join(', ') || t('Sin personajes', 'No characters')} · {sc.dialogueCount} {t('diálogos', 'dialogues')}
                         </p>
                       </div>
                     ))}
@@ -1168,7 +1179,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
                 </div>
               )}
               <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-zinc-300 bg-black/50 rounded-xl p-3 border border-white/[0.08]">
-                {previewMarkdown || 'Este documento está guardado solo como referencia (sin texto completo descargable).'}
+                {previewMarkdown || t('Este documento está guardado solo como referencia (sin texto completo descargable).', 'This document is saved as reference only (no downloadable full text).')}
               </pre>
             </div>
           </div>

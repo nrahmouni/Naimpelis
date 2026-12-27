@@ -42,6 +42,7 @@ import type {
 } from '../../../shared/cineStudioTypes';
 import { DEFAULT_HOOK_SOUND_ID } from '../../../shared/cineStudioHookSounds';
 import { StudioHookSoundPicker } from './StudioHookSoundPicker';
+import { useCineStudioLang } from './cineStudioLangContext';
 import {
   AUDITED_REFERENCE_REPOS,
   buildSeoStudioPackage,
@@ -94,30 +95,30 @@ export interface ViralStudioWorkspaceProps {
   onNotify: (msg: string) => void;
 }
 
-const TABS: Array<{ id: ViralTabId; label: string; icon: React.FC<{ size?: number; className?: string }> }> = [
-  { id: 'trends', label: 'Tendencias', icon: TrendingUp },
-  { id: 'analyzer', label: 'Analizador', icon: Activity },
-  { id: 'captions', label: 'Subtítulos', icon: Subtitles },
-  { id: 'retention', label: 'Gancho y Ritmo', icon: Gauge },
-  { id: 'seo', label: 'SEO Studio', icon: Search },
-  { id: 'audio', label: 'Audio Studio', icon: Volume2 },
-  { id: 'qa', label: 'Safe Zone y QA', icon: ShieldCheck },
-  { id: 'performance', label: 'Rendimiento', icon: BarChart3 },
+const TABS: Array<{ id: ViralTabId; es: string; en: string; icon: React.FC<{ size?: number; className?: string }> }> = [
+  { id: 'trends', es: 'Tendencias', en: 'Trends', icon: TrendingUp },
+  { id: 'analyzer', es: 'Analizador', en: 'Analyzer', icon: Activity },
+  { id: 'captions', es: 'Subtítulos', en: 'Captions', icon: Subtitles },
+  { id: 'retention', es: 'Gancho y Ritmo', en: 'Hook & Pacing', icon: Gauge },
+  { id: 'seo', es: 'SEO Studio', en: 'SEO Studio', icon: Search },
+  { id: 'audio', es: 'Audio Studio', en: 'Audio Studio', icon: Volume2 },
+  { id: 'qa', es: 'Safe Zone y QA', en: 'Safe Zone & QA', icon: ShieldCheck },
+  { id: 'performance', es: 'Rendimiento', en: 'Performance', icon: BarChart3 },
 ];
 
-const REGIONS: Array<{ id: ViralTrendRegion; label: string }> = [
-  { id: 'ES', label: 'España (ES)' },
-  { id: 'MX', label: 'México (MX)' },
-  { id: 'AR', label: 'Argentina (AR)' },
-  { id: 'CO', label: 'Colombia (CO)' },
-  { id: 'US', label: 'EE. UU. (US)' },
+const REGIONS: Array<{ id: ViralTrendRegion; es: string; en: string }> = [
+  { id: 'ES', es: 'España (ES)', en: 'Spain (ES)' },
+  { id: 'MX', es: 'México (MX)', en: 'Mexico (MX)' },
+  { id: 'AR', es: 'Argentina (AR)', en: 'Argentina (AR)' },
+  { id: 'CO', es: 'Colombia (CO)', en: 'Colombia (CO)' },
+  { id: 'US', es: 'EE. UU. (US)', en: 'USA (US)' },
 ];
 
-const AUDIO_MOOD_OPTIONS: Array<{ id: CineStudioMusicMood; label: string; desc: string }> = [
-  { id: 'none', label: 'Sin música adicional', desc: 'Solo voz neuronal + audio original con ducking' },
-  { id: 'epic_tension', label: 'Tensión Épica', desc: 'Atmósfera rítmica sutil para giros y acción' },
-  { id: 'dark_thriller', label: 'Thriller Oscuro', desc: 'Subgraves contenidos para suspense y misterio' },
-  { id: 'emotional_drama', label: 'Drama Emocional', desc: 'Fondo cálido y mínimo que deja respirar el diálogo' },
+const AUDIO_MOOD_OPTIONS: Array<{ id: CineStudioMusicMood; es: string; en: string; descEs: string; descEn: string }> = [
+  { id: 'none', es: 'Sin música adicional', en: 'No extra music', descEs: 'Solo voz neuronal + audio original con ducking', descEn: 'Neural voice + original audio with ducking only' },
+  { id: 'epic_tension', es: 'Tensión Épica', en: 'Epic Tension', descEs: 'Atmósfera rítmica sutil para giros y acción', descEn: 'Subtle rhythmic bed for twists and action' },
+  { id: 'dark_thriller', es: 'Thriller Oscuro', en: 'Dark Thriller', descEs: 'Subgraves contenidos para suspense y misterio', descEn: 'Restrained sub-bass for suspense and mystery' },
+  { id: 'emotional_drama', es: 'Drama Emocional', en: 'Emotional Drama', descEs: 'Fondo cálido y mínimo que deja respirar el diálogo', descEn: 'Warm, minimal bed that lets dialogue breathe' },
 ];
 
 export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
@@ -141,6 +142,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
   onSelectTrendingMovie,
   onNotify,
 }) => {
+  const { isEn, t } = useCineStudioLang();
   const [activeTab, setActiveTab] = useState<ViralTabId>('trends');
   const [localHookSoundId, setLocalHookSoundId] = useState<CineStudioHookSoundId>(
     selectedHookSoundId ?? activeProject?.hookSoundId ?? DEFAULT_HOOK_SOUND_ID,
@@ -220,19 +222,19 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
       );
       const data = (await res.json()) as { ok?: boolean; snapshot?: ViralTrendSnapshot; error?: string };
       if (!res.ok || !data.ok || !data.snapshot) {
-        throw new Error(data.error || 'No se pudieron consultar las tendencias.');
+        throw new Error(data.error || t('No se pudieron consultar las tendencias.', 'Could not fetch trends.'));
       }
       setTrends(data.snapshot);
     } catch (err) {
       if ((err as Error).name !== 'AbortError') {
-        setTrendsError((err as Error).message || 'Error cargando tendencias reales.');
+        setTrendsError((err as Error).message || t('Error cargando tendencias reales.', 'Error loading live trends.'));
       }
     } finally {
       if (trendsAbortRef.current === ctrl) {
         setTrendsLoading(false);
       }
     }
-  }, []);
+  }, [t]);
 
   const loadProfiles = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -294,13 +296,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
       try {
         await navigator.clipboard.writeText(value);
         setCopiedKey(key);
-        onNotify(`${label} copiado.`);
+        onNotify(t(`${label} copiado.`, `${label} copied.`));
         window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1600);
       } catch {
-        onNotify('No se pudo copiar automáticamente.');
+        onNotify(t('No se pudo copiar automáticamente.', 'Could not copy automatically.'));
       }
     },
-    [onNotify]
+    [onNotify, t]
   );
 
   const handleSaveManualTrends = async (e: React.FormEvent) => {
@@ -318,13 +320,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         }),
       });
       const data = (await res.json()) as { ok?: boolean; snapshot?: ViralTrendSnapshot; error?: string };
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Error guardando tendencias manuales');
+      if (!res.ok || !data.ok) throw new Error(data.error || t('Error guardando tendencias manuales', 'Error saving manual trends'));
       if (data.snapshot) setTrends(data.snapshot);
       setManualHashtags('');
       setManualAudios('');
-      onNotify('Tendencias de Creative Center añadidas.');
+      onNotify(t('Tendencias de Creative Center añadidas.', 'Creative Center trends added.'));
     } catch (err) {
-      onNotify((err as Error).message || 'Error al guardar.');
+      onNotify((err as Error).message || t('Error al guardar.', 'Failed to save.'));
     } finally {
       setManualSaving(false);
     }
@@ -351,14 +353,17 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         error?: string;
       };
       if (!res.ok || !data.ok || !data.profile) {
-        throw new Error(data.error || 'FFmpeg no pudo analizar este vídeo.');
+        throw new Error(data.error || t('FFmpeg no pudo analizar este vídeo.', 'FFmpeg could not analyze this video.'));
       }
       setSelectedRefProfile(data.profile);
       if (data.savedProfiles) setSavedProfiles(data.savedProfiles);
       setAnalyzerName('');
-      onNotify(`Perfil técnico "${data.profile.name}" creado. Archivo temporal eliminado.`);
+      onNotify(t(
+        `Perfil técnico "${data.profile.name}" creado. Archivo temporal eliminado.`,
+        `Technical profile "${data.profile.name}" created. Temp file deleted.`
+      ));
     } catch (err) {
-      setAnalyzerError((err as Error).message || 'Error analizando el vídeo.');
+      setAnalyzerError((err as Error).message || t('Error analizando el vídeo.', 'Error analyzing video.'));
     } finally {
       setAnalyzerBusy(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -386,13 +391,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         error?: string;
       };
       if (!res.ok || !data.ok || !data.profile) {
-        throw new Error(data.error || 'No se pudo analizar el MP4 del proyecto.');
+        throw new Error(data.error || t('No se pudo analizar el MP4 del proyecto.', 'Could not analyze project MP4.'));
       }
       setSelectedRefProfile(data.profile);
       if (data.savedProfiles) setSavedProfiles(data.savedProfiles);
-      onNotify(`Perfil "${data.profile.name}" extraído del proyecto.`);
+      onNotify(t(`Perfil "${data.profile.name}" extraído del proyecto.`, `Profile "${data.profile.name}" extracted from project.`));
     } catch (err) {
-      setAnalyzerError((err as Error).message || 'Error al analizar.');
+      setAnalyzerError((err as Error).message || t('Error al analizar.', 'Analysis failed.'));
     } finally {
       setAnalyzerBusy(false);
     }
@@ -407,7 +412,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
       const next = data.savedProfiles || [];
       setSavedProfiles(next);
       setSelectedRefProfile((cur) => (cur?.id === id ? next[0] || null : cur));
-      onNotify('Perfil eliminado.');
+      onNotify(t('Perfil eliminado.', 'Profile deleted.'));
     }
   };
 
@@ -453,7 +458,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         insights?: PerformanceInsightsReport;
         error?: string;
       };
-      if (!res.ok || !data.ok) throw new Error(data.error || 'Error guardando estadística.');
+      if (!res.ok || !data.ok) throw new Error(data.error || t('Error guardando estadística.', 'Error saving metric.'));
       setPerfEntries(data.entries || []);
       setPerfInsights(data.insights || null);
       setPerfForm((prev) => ({
@@ -470,9 +475,9 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         completionRatePct: '',
         followersGained: '',
       }));
-      onNotify('Estadística real guardada.');
+      onNotify(t('Estadística real guardada.', 'Live metric saved.'));
     } catch (err) {
-      onNotify((err as Error).message || 'Error al guardar.');
+      onNotify((err as Error).message || t('Error al guardar.', 'Failed to save.'));
     }
   };
 
@@ -491,13 +496,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         insights?: PerformanceInsightsReport;
         error?: string;
       };
-      if (!res.ok || !data.ok) throw new Error(data.error || 'CSV inválido.');
+      if (!res.ok || !data.ok) throw new Error(data.error || t('CSV inválido.', 'Invalid CSV.'));
       setPerfEntries(data.entries || []);
       setPerfInsights(data.insights || null);
       setImportCsvText('');
-      onNotify(`${data.importedCount || 0} registros importados.`);
+      onNotify(t(`${data.importedCount || 0} registros importados.`, `${data.importedCount || 0} entries imported.`));
     } catch (err) {
-      onNotify((err as Error).message || 'Error importando CSV.');
+      onNotify((err as Error).message || t('Error importando CSV.', 'Error importing CSV.'));
     }
   };
 
@@ -513,7 +518,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
     if (res.ok && data.ok) {
       setPerfEntries(data.entries || []);
       setPerfInsights(data.insights || null);
-      onNotify('Registro eliminado.');
+      onNotify(t('Registro eliminado.', 'Entry deleted.'));
     }
   };
 
@@ -575,7 +580,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
 
   const seoTargets = useMemo(() => {
     const parts = (activeProject?.partMeta || []).map((pm, idx) => ({
-      label: `Parte ${pm.partNumber || idx + 1}`,
+      label: t(`Parte ${pm.partNumber || idx + 1}`, `Part ${pm.partNumber || idx + 1}`),
       isViralClip: false,
       partNumber: pm.partNumber || idx + 1,
       hookTitle: pm.hookTitle,
@@ -585,7 +590,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
       revealComment: pm.tiktokRevealComment,
     }));
     const clips = (activeProject?.viralClips || []).map((vc, idx) => ({
-      label: `Clip Viral #${vc.rank || idx + 1}`,
+      label: t(`Clip Viral #${vc.rank || idx + 1}`, `Viral Clip #${vc.rank || idx + 1}`),
       isViralClip: true,
       partNumber: vc.rank || idx + 1,
       hookTitle: vc.hookTitle || vc.title,
@@ -597,7 +602,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
     if (parts.length === 0 && clips.length === 0) {
       return [
         {
-          label: 'Plantilla Parte 1',
+          label: t('Plantilla Parte 1', 'Part 1 Template'),
           isViralClip: false,
           partNumber: 1,
           hookTitle: '',
@@ -609,12 +614,12 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
       ];
     }
     return [...parts, ...clips];
-  }, [activeProject]);
+  }, [activeProject, t]);
 
   const seoPackage = useMemo(() => {
     const chosen = seoTargets[Math.min(seoTargetPartIdx, seoTargets.length - 1)];
     return buildSeoStudioPackage({
-      movieTitle: activeProject?.title || 'Tu película',
+      movieTitle: activeProject?.title || t('Tu película', 'Your movie'),
       year: activeProject?.year,
       partNumber: chosen.partNumber,
       totalParts: activeProject?.partCount || 4,
@@ -627,9 +632,11 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
       hideMovieTitleInSeo,
       trends,
     });
-  }, [seoTargets, seoTargetPartIdx, activeProject, hideMovieTitleInSeo, trends]);
+  }, [seoTargets, seoTargetPartIdx, activeProject, hideMovieTitleInSeo, trends, t]);
 
-  const sampleWords = ['Nadie', 'esperaba', 'este', 'giro', 'al', 'final'];
+  const sampleWords = isEn
+    ? ['Nobody', 'expected', 'this', 'plot', 'twist', 'here']
+    : ['Nadie', 'esperaba', 'este', 'giro', 'al', 'final'];
   const groupLen = Math.min(activeCaptionSpec.maxWordsPerBlock, 4);
   const startIdx = Math.floor(previewWordIdx / groupLen) * groupLen;
   const visiblePreviewWords = sampleWords.slice(startIdx, startIdx + groupLen);
@@ -644,21 +651,24 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
             <span>Viral Studio</span>
           </h2>
           <p className="text-xs sm:text-sm text-zinc-400">
-            Herramientas técnicas reales para TikTok, Reels y Shorts. Cero IA generativa interna, cero métricas inventadas.
+            {t(
+              'Herramientas técnicas reales para TikTok, Reels y Shorts. Cero IA generativa interna, cero métricas inventadas.',
+              'Real technical tools for TikTok, Reels & Shorts. Zero internal generative AI, zero fake metrics.'
+            )}
           </p>
         </div>
         <div className="text-xs text-zinc-400 tabular-nums shrink-0">
-          Perfil activo: <strong className="text-white">{activeProfileSpec.name}</strong> · Subtítulos:{' '}
+          {t('Perfil activo:', 'Active profile:')} <strong className="text-white">{activeProfileSpec.name}</strong> · {t('Subtítulos:', 'Captions:')}{' '}
           <strong className="text-white">{activeCaptionSpec.name}</strong>
         </div>
       </div>
 
       {/* Scrollable clean tab bar */}
       <nav
-        aria-label="Secciones de Viral Studio"
+        aria-label={t('Secciones de Viral Studio', 'Viral Studio sections')}
         className="flex gap-1.5 overflow-x-auto pb-1 border-b border-white/[0.08]"
       >
-        {TABS.map(({ id, label, icon: Icon }) => {
+        {TABS.map(({ id, es, en, icon: Icon }) => {
           const active = activeTab === id;
           return (
             <button
@@ -672,7 +682,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               }`}
             >
               <Icon size={15} className="shrink-0" />
-              <span>{label}</span>
+              <span>{t(es, en)}</span>
             </button>
           );
         })}
@@ -684,7 +694,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs font-medium text-zinc-400 flex items-center gap-2">
-                Región
+                {t('Región', 'Region')}
                 <select
                   value={trendRegion}
                   onChange={(e) => onChangeTrendRegion(e.target.value as ViralTrendRegion)}
@@ -692,14 +702,14 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 >
                   {REGIONS.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.label}
+                      {t(r.es, r.en)}
                     </option>
                   ))}
                 </select>
               </label>
               {trends && (
                 <span className="text-[11px] text-zinc-400 tabular-nums">
-                  {trends.fromCache ? 'En caché' : 'Actualizado'} · {trends.fetchedAt.slice(11, 16)} UTC
+                  {trends.fromCache ? t('En caché', 'Cached') : t('Actualizado', 'Updated')} · {trends.fetchedAt.slice(11, 16)} UTC
                 </span>
               )}
             </div>
@@ -710,7 +720,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               className="min-h-[42px] px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-xs font-semibold text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {trendsLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-              <span>Actualizar tendencias</span>
+              <span>{t('Actualizar tendencias', 'Refresh trends')}</span>
             </button>
           </div>
 
@@ -739,10 +749,10 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                       }`}
                     >
                       {src.mode === 'live'
-                        ? `${src.itemCount} reales`
+                        ? t(`${src.itemCount} reales`, `${src.itemCount} live`)
                         : src.mode === 'protected_portal'
-                          ? 'Manual'
-                          : 'No disp.'}
+                          ? t('Manual', 'Manual')
+                          : t('No disp.', 'Unavail.')}
                     </span>
                   </div>
                   <p className="text-[11px] text-zinc-400 leading-snug">{src.note}</p>
@@ -753,7 +763,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:underline pt-0.5"
                     >
-                      <span>Abrir fuente oficial</span>
+                      <span>{t('Abrir fuente oficial', 'Open official source')}</span>
                       <ExternalLink size={11} />
                     </a>
                   )}
@@ -769,10 +779,10 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     <Film size={15} className="text-rose-400" />
-                    <span>Películas y series en tendencia ({trendRegion})</span>
+                    <span>{t(`Películas y series en tendencia (${trendRegion})`, `Trending movies & series (${trendRegion})`)}</span>
                   </h3>
                   <span className="text-[11px] text-zinc-400 tabular-nums">
-                    {trends.moviesAndSeries.length} títulos
+                    {trends.moviesAndSeries.length} {t('títulos', 'titles')}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
@@ -793,7 +803,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <p className="text-xs font-bold text-white truncate">{item.title}</p>
                         <p className="text-[11px] text-zinc-400 tabular-nums truncate">
-                          {item.mediaType === 'tv' ? 'Serie' : 'Película'}
+                          {item.mediaType === 'tv' ? t('Serie', 'Series') : t('Película', 'Movie')}
                           {item.year ? ` · ${item.year}` : ''} · Pop. {Math.round(item.popularity)}
                         </p>
                         {item.genres.length > 0 && (
@@ -804,14 +814,14 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                           onClick={() => onSelectTrendingMovie(item)}
                           className="mt-1 min-h-[30px] px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-[11px] font-semibold text-emerald-100 cursor-pointer"
                         >
-                          Usar en Paso 1
+                          {t('Usar en Paso 1', 'Use in Step 1')}
                         </button>
                       </div>
                     </div>
                   ))}
                   {trends.moviesAndSeries.length === 0 && (
                     <p className="text-xs text-zinc-400 col-span-2 py-6 text-center">
-                      Sin títulos disponibles desde TMDB en este momento.
+                      {t('Sin títulos disponibles desde TMDB en este momento.', 'No titles available from TMDB right now.')}
                     </p>
                   )}
                 </div>
@@ -820,7 +830,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               {/* Keywords, Hashtags & Audio Reference */}
               <div className="space-y-4">
                 <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-3">
-                  <h3 className="text-sm font-bold text-white">Hashtags y keywords reales</h3>
+                  <h3 className="text-sm font-bold text-white">{t('Hashtags y keywords reales', 'Live hashtags & keywords')}</h3>
                   <div className="flex flex-wrap gap-1.5">
                     {trends.hashtags.slice(0, 14).map((h) => (
                       <button
@@ -828,7 +838,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                         type="button"
                         onClick={() => void copyText(h.tag, h.tag, h.tag)}
                         className="px-2.5 py-1 rounded-lg bg-[#0A0B11] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] text-zinc-200 cursor-pointer"
-                        title={`Fuente: ${h.source}`}
+                        title={t(`Fuente: ${h.source}`, `Source: ${h.source}`)}
                       >
                         {h.tag}
                       </button>
@@ -849,10 +859,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-2.5">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     <Music size={14} className="text-sky-400" />
-                    <span>Audios en tendencia (referencia)</span>
+                    <span>{t('Audios en tendencia (referencia)', 'Trending sounds (reference)')}</span>
                   </h3>
                   <p className="text-[10px] text-amber-200/80 leading-snug">
-                    Informativo únicamente. No se descarga música protegida; usa pistas libres o la biblioteca comercial de TikTok.
+                    {t(
+                      'Informativo únicamente. No se descarga música protegida; usa pistas libres o la biblioteca comercial de TikTok.',
+                      'Informational only. No copyrighted music is downloaded; use royalty-free tracks or TikTok’s commercial library.'
+                    )}
                   </p>
                   <div className="space-y-1.5 max-h-[170px] overflow-y-auto">
                     {trends.audios.slice(0, 10).map((a) => (
@@ -878,10 +891,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-white">
-                  Importación manual desde TikTok Creative Center ({trendRegion})
+                  {t(`Importación manual desde TikTok Creative Center (${trendRegion})`, `Manual import from TikTok Creative Center (${trendRegion})`)}
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  Pega hashtags o audios reales copiados del portal oficial para incluirlos automáticamente en el Prompt Maestro y SEO Studio.
+                  {t(
+                    'Pega hashtags o audios reales copiados del portal oficial para incluirlos automáticamente en el Prompt Maestro y SEO Studio.',
+                    'Paste real hashtags or sounds copied from the official portal to include them automatically in the Master Prompt and SEO Studio.'
+                  )}
                 </p>
               </div>
               <a
@@ -890,7 +906,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 rel="noreferrer"
                 className="min-h-[38px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5"
               >
-                <span>Abrir Creative Center</span>
+                <span>{t('Abrir Creative Center', 'Open Creative Center')}</span>
                 <ExternalLink size={12} />
               </a>
             </div>
@@ -899,14 +915,14 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 rows={2}
                 value={manualHashtags}
                 onChange={(e) => setManualHashtags(e.target.value)}
-                placeholder="#cine #peliculas2026 #suspense (separados por comas o líneas)"
+                placeholder={t('#cine #peliculas2026 #suspense (separados por comas o líneas)', '#movies #films2026 #thriller (comma or line separated)')}
                 className="w-full rounded-xl bg-[#090A10] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-zinc-500"
               />
               <textarea
                 rows={2}
                 value={manualAudios}
                 onChange={(e) => setManualAudios(e.target.value)}
-                placeholder="Título del audio - Artista (uno por línea, opcional)"
+                placeholder={t('Título del audio - Artista (uno por línea, opcional)', 'Sound title - Artist (one per line, optional)')}
                 className="w-full rounded-xl bg-[#090A10] border border-white/[0.1] px-3 py-2 text-xs text-white placeholder:text-zinc-500"
               />
             </div>
@@ -915,7 +931,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               disabled={manualSaving || (!manualHashtags.trim() && !manualAudios.trim())}
               className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-xs font-semibold text-white cursor-pointer"
             >
-              {manualSaving ? 'Guardando...' : 'Guardar en Trend Radar'}
+              {manualSaving ? t('Guardando...', 'Saving...') : t('Guardar en Trend Radar', 'Save to Trend Radar')}
             </button>
           </form>
         </div>
@@ -926,17 +942,20 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         <div className="space-y-4">
           <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-3">
             <h3 className="text-sm font-bold text-white">
-              Ingeniería inversa técnica de vídeos autorizados (FFmpeg)
+              {t('Ingeniería inversa técnica de vídeos autorizados (FFmpeg)', 'Technical reverse engineering for authorized videos (FFmpeg)')}
             </h3>
             <p className="text-xs text-zinc-400">
-              Extrae únicamente patrones numéricos de montaje (cortes/min, planos en 0–3s, silencios, fotogramas negros, LUFS y True Peak). El archivo subido se elimina automáticamente al terminar.
+              {t(
+                'Extrae únicamente patrones numéricos de montaje (cortes/min, planos en 0–3s, silencios, fotogramas negros, LUFS y True Peak). El archivo subido se elimina automáticamente al terminar.',
+                'Extracts only numerical editing patterns (cuts/min, 0–3s shots, silences, black frames, LUFS & True Peak). Uploaded files are deleted automatically when done.'
+              )}
             </p>
             <div className="flex flex-col sm:flex-row gap-2.5">
               <input
                 type="text"
                 value={analyzerName}
                 onChange={(e) => setAnalyzerName(e.target.value)}
-                placeholder="Nombre del perfil (ej. Thriller rápido 55s)"
+                placeholder={t('Nombre del perfil (ej. Thriller rápido 55s)', 'Profile name (e.g. Fast Thriller 55s)')}
                 className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white placeholder:text-zinc-500"
               />
               <input
@@ -956,13 +975,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
               >
                 {analyzerBusy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
-                <span>{analyzerBusy ? 'Analizando con FFmpeg...' : 'Subir vídeo autorizado (≤80 MB)'}</span>
+                <span>{analyzerBusy ? t('Analizando con FFmpeg...', 'Analyzing with FFmpeg...') : t('Subir vídeo autorizado (≤80 MB)', 'Upload authorized video (≤80 MB)')}</span>
               </button>
             </div>
 
             {activeProject && (activeProject.outputs?.parts?.length || 0) > 0 && (
               <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-zinc-400">O analiza una parte ya renderizada:</span>
+                <span className="text-[11px] text-zinc-400">{t('O analiza una parte ya renderizada:', 'Or analyze a rendered part:')}</span>
                 {activeProject.outputs.parts.map((part) => {
                   const fileKey = part.partKey.endsWith('.mp4') ? part.partKey : `${part.partKey}.mp4`;
                   return (
@@ -973,7 +992,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                       onClick={() => void handleAnalyzeActiveProjectPart(fileKey)}
                       className="min-h-[34px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs text-zinc-200 cursor-pointer disabled:opacity-45"
                     >
-                      Parte {part.partIndex + 1}
+                      {t('Parte', 'Part')} {part.partIndex + 1}
                     </button>
                   );
                 })}
@@ -990,10 +1009,10 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                Perfiles guardados ({savedProfiles.length})
+                {t(`Perfiles guardados (${savedProfiles.length})`, `Saved profiles (${savedProfiles.length})`)}
               </h4>
               {savedProfiles.length === 0 && (
-                <p className="text-xs text-zinc-500 py-4">Aún no has analizado ningún vídeo.</p>
+                <p className="text-xs text-zinc-500 py-4">{t('Aún no has analizado ningún vídeo.', 'No videos analyzed yet.')}</p>
               )}
               <div className="space-y-2 max-h-[320px] overflow-y-auto">
                 {savedProfiles.map((prof) => {
@@ -1017,12 +1036,12 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-white truncate">{prof.name}</p>
                           <p className="text-[11px] text-zinc-400 tabular-nums">
-                            {prof.metrics.cutsPerMinute} cortes/min · {prof.metrics.avgShotDurationSec}s/plano
+                            {prof.metrics.cutsPerMinute} {t('cortes/min', 'cuts/min')} · {prof.metrics.avgShotDurationSec}{t('s/plano', 's/shot')}
                           </p>
                         </div>
                         <button
                           type="button"
-                          aria-label={`Eliminar perfil ${prof.name}`}
+                          aria-label={t(`Eliminar perfil ${prof.name}`, `Delete profile ${prof.name}`)}
                           onClick={(e) => {
                             e.stopPropagation();
                             void handleDeleteProfile(prof.id);
@@ -1064,49 +1083,52 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                         onClick={() => {
                           onApplyEditingProfile(selectedRefProfile.recommendedProfileId);
                           onApplyCaptionPreset(selectedRefProfile.recommendedSettings.recommendedCaptionPreset);
-                          onNotify(`Perfil recomendado "${getViralEditingProfile(selectedRefProfile.recommendedProfileId).name}" aplicado.`);
+                          onNotify(t(
+                            `Perfil recomendado "${getViralEditingProfile(selectedRefProfile.recommendedProfileId).name}" aplicado.`,
+                            `Recommended profile "${getViralEditingProfile(selectedRefProfile.recommendedProfileId).name}" applied.`
+                          ));
                         }}
                         className="min-h-[38px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
                       >
-                        Aplicar en CineStudio
+                        {t('Aplicar en CineStudio', 'Apply in CineStudio')}
                       </button>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {[
-                      { k: 'Cortes / min', v: String(selectedRefProfile.metrics.cutsPerMinute) },
-                      { k: 'Plano medio', v: `${selectedRefProfile.metrics.avgShotDurationSec} s` },
-                      { k: 'Cortes en 0–3 s', v: String(selectedRefProfile.metrics.first3SecCutCount) },
-                      { k: 'Silencio inicial', v: `${selectedRefProfile.metrics.initialSilenceSec} s` },
-                      { k: 'Silencio total', v: `${selectedRefProfile.metrics.silenceRatioPct}%` },
-                      { k: 'Fotogramas negros', v: String(selectedRefProfile.metrics.blackFrameCount) },
+                      { k: t('Cortes / min', 'Cuts / min'), v: String(selectedRefProfile.metrics.cutsPerMinute) },
+                      { k: t('Plano medio', 'Avg. shot'), v: `${selectedRefProfile.metrics.avgShotDurationSec} s` },
+                      { k: t('Cortes en 0–3 s', 'Cuts in 0–3 s'), v: String(selectedRefProfile.metrics.first3SecCutCount) },
+                      { k: t('Silencio inicial', 'Initial silence'), v: `${selectedRefProfile.metrics.initialSilenceSec} s` },
+                      { k: t('Silencio total', 'Total silence'), v: `${selectedRefProfile.metrics.silenceRatioPct}%` },
+                      { k: t('Fotogramas negros', 'Black frames'), v: String(selectedRefProfile.metrics.blackFrameCount) },
                       {
-                        k: 'Sonoridad',
+                        k: t('Sonoridad', 'Loudness'),
                         v:
                           selectedRefProfile.metrics.integratedLufs !== null
                             ? `${selectedRefProfile.metrics.integratedLufs} LUFS`
-                            : 'N/D',
+                            : t('N/D', 'N/A'),
                       },
                       {
                         k: 'True Peak',
                         v:
                           selectedRefProfile.metrics.truePeakDb !== null
                             ? `${selectedRefProfile.metrics.truePeakDb} dBTP`
-                            : 'N/D',
+                            : t('N/D', 'N/A'),
                       },
                       {
-                        k: 'BPM estimado',
+                        k: t('BPM estimado', 'Est. BPM'),
                         v:
                           typeof selectedRefProfile.metrics.estimatedBpm === 'number'
                             ? `${selectedRefProfile.metrics.estimatedBpm} BPM`
-                            : 'N/D',
+                            : t('N/D', 'N/A'),
                       },
                       {
-                        k: 'Ahorro jump-cut',
+                        k: t('Ahorro jump-cut', 'Jump-cut savings'),
                         v: selectedRefProfile.metrics.silenceTrimPlan
                           ? `-${selectedRefProfile.metrics.silenceTrimPlan.removedSilenceSec}s (${selectedRefProfile.metrics.silenceTrimPlan.savedPct}%)`
-                          : 'N/D',
+                          : t('N/D', 'N/A'),
                       },
                     ].map((stat) => (
                       <div key={stat.k} className="rounded-lg bg-[#090A10] border border-white/[0.06] p-2.5">
@@ -1127,7 +1149,10 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 </>
               ) : (
                 <div className="py-10 text-center text-xs text-zinc-500">
-                  Sube un vídeo de referencia autorizado o analiza una parte renderizada para generar un perfil reutilizable en JSON.
+                  {t(
+                    'Sube un vídeo de referencia autorizado o analiza una parte renderizada para generar un perfil reutilizable en JSON.',
+                    'Upload an authorized reference video or analyze a rendered part to generate a reusable JSON profile.'
+                  )}
                 </div>
               )}
             </div>
@@ -1147,7 +1172,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   type="button"
                   onClick={() => {
                     onApplyCaptionPreset(preset.id);
-                    onNotify(`Estilo "${preset.name}" seleccionado.`);
+                    onNotify(t(`Estilo "${preset.name}" seleccionado.`, `Style "${preset.name}" selected.`));
                   }}
                   className={`rounded-xl border p-3.5 text-left space-y-1.5 transition-colors cursor-pointer ${
                     selected
@@ -1163,7 +1188,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   </div>
                   <p className="text-xs text-zinc-400 leading-snug">{preset.description}</p>
                   <div className="flex items-center justify-between pt-1 text-[10px] text-zinc-500">
-                    <span>{preset.maxWordsPerBlock} pal./bloque · {preset.animation}</span>
+                    <span>{preset.maxWordsPerBlock} {t('pal./bloque', 'wds/block')} · {preset.animation}</span>
                     <span className="inline-flex items-center gap-1.5">
                       <span
                         className="w-3 h-3 rounded-full border border-white/20"
@@ -1180,13 +1205,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
           {/* Live 9:16 preview */}
           <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 flex flex-col items-center gap-3">
             <div className="w-full flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-white">Vista previa 9:16</span>
+              <span className="text-xs font-bold text-white">{t('Vista previa 9:16', '9:16 Preview')}</span>
               <button
                 type="button"
                 onClick={() => setCaptionAnimating((v) => !v)}
                 className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.07] text-[11px] font-semibold text-zinc-200 cursor-pointer"
               >
-                {captionAnimating ? 'Pausar' : 'Animar'}
+                {captionAnimating ? t('Pausar', 'Pause') : t('Animar', 'Animate')}
               </button>
             </div>
             <div className="relative w-full max-w-[230px] aspect-[9/16] rounded-2xl overflow-hidden border border-white/[0.12] bg-gradient-to-b from-[#1A1C2A] via-[#0F111A] to-[#08090D]">
@@ -1244,7 +1269,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               </div>
             </div>
             <p className="text-[11px] text-zinc-400 text-center">
-              Inspirado en {activeCaptionSpec.inspiration}. Render nativo FFmpeg ASS.
+              {t(`Inspirado en ${activeCaptionSpec.inspiration}. Render nativo FFmpeg ASS.`, `Inspired by ${activeCaptionSpec.inspiration}. Native FFmpeg ASS render.`)}
             </p>
           </div>
         </div>
@@ -1254,7 +1279,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
       {activeTab === 'retention' && (
         <div className="space-y-5">
           <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-3">
-            <h3 className="text-sm font-bold text-white">7 Perfiles de edición y retención</h3>
+            <h3 className="text-sm font-bold text-white">{t('7 Perfiles de edición y retención', '7 Editing & retention profiles')}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {VIRAL_EDITING_PROFILES.map((prof) => {
                 const selected = selectedEditingProfileId === prof.id;
@@ -1264,7 +1289,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                     type="button"
                     onClick={() => {
                       onApplyEditingProfile(prof.id);
-                      onNotify(`Perfil "${prof.name}" aplicado.`);
+                      onNotify(t(`Perfil "${prof.name}" aplicado.`, `Profile "${prof.name}" applied.`));
                     }}
                     className={`rounded-xl border p-3 text-left space-y-1 transition-colors cursor-pointer ${
                       selected
@@ -1274,7 +1299,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   >
                     <p className="text-xs font-bold text-white">{prof.name}</p>
                     <p className="text-[11px] text-zinc-400 tabular-nums">
-                      ~{prof.targetPartDurationSec}s · {prof.cutsPerMinuteTarget} cortes/min ·{' '}
+                      ~{prof.targetPartDurationSec}s · {prof.cutsPerMinuteTarget} {t('cortes/min', 'cuts/min')} ·{' '}
                       {Math.round(prof.targetNarrationRatio * 100)}/{Math.round(prof.targetClipRatio * 100)}
                     </p>
                     <p className="text-[11px] text-zinc-500 line-clamp-2">{prof.summary}</p>
@@ -1288,9 +1313,9 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
             {/* Hook Checker */}
             <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-white">Hook Checker (0–3 s técnicos)</h3>
+                <h3 className="text-sm font-bold text-white">{t('Hook Checker (0–3 s técnicos)', 'Hook Checker (0–3 s technical)')}</h3>
                 <span className="text-xs text-zinc-400 tabular-nums">
-                  {hookAudit.passedCount} OK · {hookAudit.warnCount} avisos · {hookAudit.failCount} fallos
+                  {hookAudit.passedCount} OK · {hookAudit.warnCount} {t('avisos', 'warns')} · {hookAudit.failCount} {t('fallos', 'fails')}
                 </span>
               </div>
               <div className="space-y-2">
@@ -1325,22 +1350,22 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-white">Retention Engine ({retentionAudit.profileName})</h3>
                 <span className="text-xs text-zinc-400 tabular-nums">
-                  {retentionAudit.cutsPerMinute} cortes/min
+                  {retentionAudit.cutsPerMinute} {t('cortes/min', 'cuts/min')}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div className="rounded-lg bg-[#090A10] border border-white/[0.06] p-2.5">
-                  <p className="text-[10px] text-zinc-500">Plano medio</p>
+                  <p className="text-[10px] text-zinc-500">{t('Plano medio', 'Avg. shot')}</p>
                   <p className="text-sm font-bold text-white tabular-nums">{retentionAudit.avgShotDurationSec} s</p>
                 </div>
                 <div className="rounded-lg bg-[#090A10] border border-white/[0.06] p-2.5">
-                  <p className="text-[10px] text-zinc-500">Narr. / Clip</p>
+                  <p className="text-[10px] text-zinc-500">{t('Narr. / Clip', 'Narr. / Clip')}</p>
                   <p className="text-sm font-bold text-white tabular-nums">
                     {retentionAudit.narrationRatioPct}/{retentionAudit.clipRatioPct}%
                   </p>
                 </div>
                 <div className="rounded-lg bg-[#090A10] border border-white/[0.06] p-2.5">
-                  <p className="text-[10px] text-zinc-500">Planos estáticos</p>
+                  <p className="text-[10px] text-zinc-500">{t('Planos estáticos', 'Static shots')}</p>
                   <p className="text-sm font-bold text-white tabular-nums">{retentionAudit.staticShotsCount}</p>
                 </div>
               </div>
@@ -1350,8 +1375,8 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                     <Check size={15} />
                     <span>
                       {activeProject
-                        ? 'Sin alertas técnicas de ritmo en este proyecto.'
-                        : 'Importa un JSON V3 para auditar escena por escena.'}
+                        ? t('Sin alertas técnicas de ritmo en este proyecto.', 'No technical pacing alerts in this project.')
+                        : t('Importa un JSON V3 para auditar escena por escena.', 'Import a V3 JSON to audit scene by scene.')}
                     </span>
                   </p>
                 ) : (
@@ -1377,35 +1402,35 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="text-xs font-medium text-zinc-400 flex items-center gap-2">
-              Elemento
+              {t('Elemento', 'Item')}
               <select
                 value={seoTargetPartIdx}
                 onChange={(e) => setSeoTargetPartIdx(Number(e.target.value))}
                 className="min-h-[42px] px-3 rounded-xl bg-[#101018] border border-white/[0.1] text-xs font-semibold text-white"
               >
-                {seoTargets.map((t, i) => (
-                  <option key={`${t.label}-${i}`} value={i}>
-                    {t.label}
+                {seoTargets.map((item, i) => (
+                  <option key={`${item.label}-${i}`} value={i}>
+                    {item.label}
                   </option>
                 ))}
               </select>
             </label>
             <span className="text-xs text-zinc-400">
-              {hideMovieTitleInSeo ? 'Modo título oculto (comentarios)' : 'Modo SEO directo'}
+              {hideMovieTitleInSeo ? t('Modo título oculto (comentarios)', 'Hidden title mode (comments)') : t('Modo SEO directo', 'Direct SEO mode')}
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[
-              { key: 'title', label: 'Título / Gancho', value: seoPackage.title },
-              { key: 'cover', label: 'Texto para portada', value: seoPackage.coverText },
-              { key: 'part', label: 'Número de parte', value: seoPackage.partNumberLabel },
-              { key: 'desc', label: 'Descripción optimizada', value: seoPackage.description },
-              { key: 'tags', label: 'Hashtags relevantes', value: seoPackage.hashtags.join(' ') },
-              { key: 'kw', label: 'Palabras clave', value: seoPackage.keywords.join(', ') },
-              { key: 'pin', label: 'Comentario fijado', value: seoPackage.pinnedComment },
+              { key: 'title', label: t('Título / Gancho', 'Title / Hook'), value: seoPackage.title },
+              { key: 'cover', label: t('Texto para portada', 'Cover text'), value: seoPackage.coverText },
+              { key: 'part', label: t('Número de parte', 'Part number'), value: seoPackage.partNumberLabel },
+              { key: 'desc', label: t('Descripción optimizada', 'Optimized description'), value: seoPackage.description },
+              { key: 'tags', label: t('Hashtags relevantes', 'Relevant hashtags'), value: seoPackage.hashtags.join(' ') },
+              { key: 'kw', label: t('Palabras clave', 'Keywords'), value: seoPackage.keywords.join(', ') },
+              { key: 'pin', label: t('Comentario fijado', 'Pinned comment'), value: seoPackage.pinnedComment },
               ...(seoPackage.revealComment
-                ? [{ key: 'rev', label: 'Comentario de revelación', value: seoPackage.revealComment }]
+                ? [{ key: 'rev', label: t('Comentario de revelación', 'Reveal comment'), value: seoPackage.revealComment }]
                 : []),
             ].map((field) => (
               <div
@@ -1422,7 +1447,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                     className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
                   >
                     {copiedKey === field.key ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                    <span>{copiedKey === field.key ? 'Copiado' : 'Copiar'}</span>
+                    <span>{copiedKey === field.key ? t('Copiado', 'Copied') : t('Copiar', 'Copy')}</span>
                   </button>
                 </div>
                 <p className="text-xs text-white leading-relaxed break-words">{field.value}</p>
@@ -1432,7 +1457,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
 
           <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-              Sugerencias basadas en datos disponibles
+              {t('Sugerencias basadas en datos disponibles', 'Suggestions based on available data')}
             </h4>
             {seoPackage.publishSuggestions.map((s, idx) => (
               <p key={idx} className="text-xs text-zinc-300 flex items-start gap-2">
@@ -1450,13 +1475,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
           <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-4">
             <div className="flex items-center gap-2">
               <SlidersHorizontal size={16} className="text-emerald-400" />
-              <h3 className="text-sm font-bold text-white">Pipeline de masterización FFmpeg</h3>
+              <h3 className="text-sm font-bold text-white">{t('Pipeline de masterización FFmpeg', 'FFmpeg mastering pipeline')}</h3>
             </div>
             <div className="grid grid-cols-3 gap-2">
               {[
-                { k: 'Normalización', v: '-14 LUFS' },
-                { k: 'True Peak máx.', v: '-1.0 dBTP' },
-                { k: 'Compresión', v: 'Moderada' },
+                { k: t('Normalización', 'Normalization'), v: '-14 LUFS' },
+                { k: t('True Peak máx.', 'Max True Peak'), v: '-1.0 dBTP' },
+                { k: t('Compresión', 'Compression'), v: t('Moderada', 'Moderate') },
               ].map((m) => (
                 <div key={m.k} className="rounded-lg bg-[#090A10] border border-white/[0.06] p-2.5">
                   <p className="text-[10px] text-zinc-500">{m.k}</p>
@@ -1466,10 +1491,10 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
             </div>
             <div className="space-y-2">
               {[
-                { label: 'Ducking automático (narrador sobre película)', value: audioDucking, toggle: () => setAudioDucking((v) => !v) },
-                { label: 'Recorte de silencios muertos', value: audioTrimSilences, toggle: () => setAudioTrimSilences((v) => !v) },
-                { label: 'Transiciones y fundidos suaves', value: audioSmoothFades, toggle: () => setAudioSmoothFades((v) => !v) },
-                { label: 'Sincronía opcional de cortes con beat', value: audioBeatSync, toggle: () => setAudioBeatSync((v) => !v) },
+                { label: t('Ducking automático (narrador sobre película)', 'Auto ducking (narrator over movie)'), value: audioDucking, toggle: () => setAudioDucking((v) => !v) },
+                { label: t('Recorte de silencios muertos', 'Dead silence trimming'), value: audioTrimSilences, toggle: () => setAudioTrimSilences((v) => !v) },
+                { label: t('Transiciones y fundidos suaves', 'Smooth transitions & fades'), value: audioSmoothFades, toggle: () => setAudioSmoothFades((v) => !v) },
+                { label: t('Sincronía opcional de cortes con beat', 'Optional beat-synced cuts'), value: audioBeatSync, toggle: () => setAudioBeatSync((v) => !v) },
               ].map((opt) => (
                 <button
                   key={opt.label}
@@ -1483,12 +1508,12 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   }`}
                 >
                   <span>{opt.label}</span>
-                  <span>{opt.value ? 'Activo' : 'Inactivo'}</span>
+                  <span>{opt.value ? t('Activo', 'On') : t('Inactivo', 'Off')}</span>
                 </button>
               ))}
             </div>
             <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-              <p className="text-xs font-semibold text-white">Música ambiental autorizada</p>
+              <p className="text-xs font-semibold text-white">{t('Música ambiental autorizada', 'Authorized background music')}</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {AUDIO_MOOD_OPTIONS.map((m) => (
                   <button
@@ -1496,7 +1521,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                     type="button"
                     onClick={() => {
                       onApplyMusicMood(m.id);
-                      onNotify(`Música ambiental: ${m.label}.`);
+                      onNotify(t(`Música ambiental: ${m.es}.`, `Background music: ${m.en}.`));
                     }}
                     className={`rounded-xl border p-2.5 text-left cursor-pointer ${
                       selectedMusicMood === m.id
@@ -1504,8 +1529,8 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                         : 'bg-[#090A10] border-white/[0.07] text-zinc-300'
                     }`}
                   >
-                    <p className="text-xs font-bold">{m.label}</p>
-                    <p className="text-[10px] text-zinc-400 mt-0.5">{m.desc}</p>
+                    <p className="text-xs font-bold">{t(m.es, m.en)}</p>
+                    <p className="text-[10px] text-zinc-400 mt-0.5">{t(m.descEs, m.descEn)}</p>
                   </button>
                 ))}
               </div>
@@ -1531,10 +1556,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
           <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-3">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Music size={15} className="text-sky-400" />
-              <span>Referencia de audios en tendencia ({trendRegion})</span>
+              <span>{t(`Referencia de audios en tendencia (${trendRegion})`, `Trending sounds reference (${trendRegion})`)}</span>
             </h3>
             <p className="text-xs text-amber-200/85">
-              Cumplimiento de derechos: no descargamos música protegida. Añade estos sonidos manualmente desde el selector oficial de TikTok/Reels al publicar.
+              {t(
+                'Cumplimiento de derechos: no descargamos música protegida. Añade estos sonidos manualmente desde el selector oficial de TikTok/Reels al publicar.',
+                'Rights compliance: we do not download copyrighted music. Add these sounds manually from the official TikTok/Reels picker when posting.'
+              )}
             </p>
             <div className="space-y-2 max-h-[340px] overflow-y-auto">
               {(trends?.audios || []).map((a) => (
@@ -1555,13 +1583,16 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                     onClick={() => void copyText(a.id, `${a.title} ${a.artist}`, 'Audio')}
                     className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] text-zinc-200 cursor-pointer shrink-0"
                   >
-                    Copiar
+                    {t('Copiar', 'Copy')}
                   </button>
                 </div>
               ))}
               {(!trends || trends.audios.length === 0) && (
                 <p className="text-xs text-zinc-500 py-6 text-center">
-                  Pulsa Actualizar en la pestaña Tendencias para cargar la lista de referencia.
+                  {t(
+                    'Pulsa Actualizar en la pestaña Tendencias para cargar la lista de referencia.',
+                    'Press Refresh on the Trends tab to load the reference list.'
+                  )}
                 </p>
               )}
             </div>
@@ -1576,7 +1607,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
             <div className="w-full flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Eye size={14} className="text-emerald-400" />
-                <span>Zona Segura 9:16</span>
+                <span>{t('Zona Segura 9:16', '9:16 Safe Zone')}</span>
               </span>
               <select
                 value={previewSafeZone}
@@ -1591,17 +1622,17 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
             </div>
             <div className="relative w-full max-w-[220px] aspect-[9/16] rounded-2xl border border-white/[0.12] bg-[#07080D] overflow-hidden">
               <div className="absolute inset-x-0 top-0 h-[10%] bg-rose-500/18 border-b border-dashed border-rose-400/50 flex items-center justify-center text-[9px] text-rose-200">
-                Barra superior UI
+                {t('Barra superior UI', 'Top UI bar')}
               </div>
               <div className="absolute right-0 top-[25%] bottom-[22%] w-[16%] bg-rose-500/18 border-l border-dashed border-rose-400/50 flex items-center justify-center text-[8px] text-rose-200 [writing-mode:vertical-rl]">
-                Iconos
+                {t('Iconos', 'Icons')}
               </div>
               <div className="absolute inset-x-0 bottom-0 h-[22%] bg-rose-500/18 border-t border-dashed border-rose-400/50 flex items-center justify-center text-[9px] text-rose-200">
-                Descripción y título
+                {t('Descripción y título', 'Caption & title')}
               </div>
               <div className="absolute left-[6%] right-[18%] top-[12%] bottom-[24%] rounded-lg border border-emerald-400/50 bg-emerald-500/8 flex items-center justify-center text-center p-2">
                 <span className="text-[10px] font-semibold text-emerald-200">
-                  Área segura para subtítulos y rostro principal
+                  {t('Área segura para subtítulos y rostro principal', 'Safe area for captions and main face')}
                 </span>
               </div>
             </div>
@@ -1612,13 +1643,13 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
 
           <div className="lg:col-span-2 rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-white">Informe de calidad antes de publicar</h3>
+              <h3 className="text-sm font-bold text-white">{t('Informe de calidad antes de publicar', 'Pre-publish quality report')}</h3>
               <span
                 className={`text-xs font-bold ${
                   qaAudit.readyToPublish ? 'text-emerald-300' : 'text-rose-300'
                 }`}
               >
-                {qaAudit.readyToPublish ? 'Listo para publicar' : `${qaAudit.failCount} bloqueo(s) técnico(s)`}
+                {qaAudit.readyToPublish ? t('Listo para publicar', 'Ready to publish') : t(`${qaAudit.failCount} bloqueo(s) técnico(s)`, `${qaAudit.failCount} technical blocker(s)`)}
               </span>
             </div>
             <div className="space-y-2">
@@ -1655,10 +1686,10 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
           {perfInsights && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
               {[
-                { k: 'Vídeos registrados', v: String(perfInsights.totalVideos) },
-                { k: 'Vistas reales', v: perfInsights.totals.views.toLocaleString('es-ES') },
-                { k: 'Finalización media', v: `${perfInsights.totals.avgCompletionRatePct}%` },
-                { k: 'Seguidores ganados', v: perfInsights.totals.followersGained.toLocaleString('es-ES') },
+                { k: t('Vídeos registrados', 'Logged videos'), v: String(perfInsights.totalVideos) },
+                { k: t('Vistas reales', 'Real views'), v: perfInsights.totals.views.toLocaleString(isEn ? 'en-US' : 'es-ES') },
+                { k: t('Finalización media', 'Avg. completion'), v: `${perfInsights.totals.avgCompletionRatePct}%` },
+                { k: t('Seguidores ganados', 'Followers gained'), v: perfInsights.totals.followersGained.toLocaleString(isEn ? 'en-US' : 'es-ES') },
               ].map((s) => (
                 <div key={s.k} className="rounded-xl bg-[#101018] border border-white/[0.07] p-3.5">
                   <p className="text-[11px] text-zinc-400">{s.k}</p>
@@ -1671,7 +1702,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
           {perfInsights && perfInsights.topWinningPatterns.length > 0 && (
             <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-1.5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                Conclusiones con datos reales de tu cuenta
+                {t('Conclusiones con datos reales de tu cuenta', 'Insights from your real account data')}
               </h3>
               {perfInsights.topWinningPatterns.map((p, idx) => (
                 <p key={idx} className="text-xs text-zinc-200">
@@ -1686,14 +1717,14 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               onSubmit={handleAddPerformance}
               className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-3"
             >
-              <h3 className="text-sm font-bold text-white">Registrar rendimiento real</h3>
+              <h3 className="text-sm font-bold text-white">{t('Registrar rendimiento real', 'Log real performance')}</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
                   required
                   type="text"
                   value={perfForm.movieTitle}
                   onChange={(e) => setPerfForm((p) => ({ ...p, movieTitle: e.target.value }))}
-                  placeholder="Película / Vídeo"
+                  placeholder={t('Película / Vídeo', 'Movie / Video')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white"
                 />
                 <select
@@ -1714,21 +1745,21 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   }
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white"
                 >
-                  <option value="recap_part">Resumen por partes</option>
-                  <option value="viral_clip">Clip viral corto</option>
+                  <option value="recap_part">{t('Resumen por partes', 'Multi-part recap')}</option>
+                  <option value="viral_clip">{t('Clip viral corto', 'Short viral clip')}</option>
                 </select>
                 <input
                   type="number"
                   value={perfForm.durationSec}
                   onChange={(e) => setPerfForm((p) => ({ ...p, durationSec: e.target.value }))}
-                  placeholder="Duración (s)"
+                  placeholder={t('Duración (s)', 'Duration (s)')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
                 <input
                   type="number"
                   value={perfForm.views}
                   onChange={(e) => setPerfForm((p) => ({ ...p, views: e.target.value }))}
-                  placeholder="Visualizaciones"
+                  placeholder={t('Visualizaciones', 'Views')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
                 <input
@@ -1742,21 +1773,21 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   type="number"
                   value={perfForm.comments}
                   onChange={(e) => setPerfForm((p) => ({ ...p, comments: e.target.value }))}
-                  placeholder="Comentarios"
+                  placeholder={t('Comentarios', 'Comments')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
                 <input
                   type="number"
                   value={perfForm.shares}
                   onChange={(e) => setPerfForm((p) => ({ ...p, shares: e.target.value }))}
-                  placeholder="Compartidos"
+                  placeholder={t('Compartidos', 'Shares')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
                 <input
                   type="number"
                   value={perfForm.saves}
                   onChange={(e) => setPerfForm((p) => ({ ...p, saves: e.target.value }))}
-                  placeholder="Guardados"
+                  placeholder={t('Guardados', 'Saves')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
                 <input
@@ -1764,7 +1795,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   step="0.1"
                   value={perfForm.completionRatePct}
                   onChange={(e) => setPerfForm((p) => ({ ...p, completionRatePct: e.target.value }))}
-                  placeholder="% Finalización"
+                  placeholder={t('% Finalización', 'Completion %')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
                 <input
@@ -1772,14 +1803,14 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   step="0.1"
                   value={perfForm.avgWatchTimeSec}
                   onChange={(e) => setPerfForm((p) => ({ ...p, avgWatchTimeSec: e.target.value }))}
-                  placeholder="Tiempo medio (s)"
+                  placeholder={t('Tiempo medio (s)', 'Avg. watch time (s)')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
                 <input
                   type="number"
                   value={perfForm.followersGained}
                   onChange={(e) => setPerfForm((p) => ({ ...p, followersGained: e.target.value }))}
-                  placeholder="Seguidores ganados"
+                  placeholder={t('Seguidores ganados', 'Followers gained')}
                   className="min-h-[42px] px-3 rounded-xl bg-[#090A10] border border-white/[0.1] text-xs text-white tabular-nums"
                 />
               </div>
@@ -1787,15 +1818,15 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                 type="submit"
                 className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
               >
-                Guardar estadística
+                {t('Guardar estadística', 'Save metric')}
               </button>
             </form>
 
             <div className="space-y-4">
               <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-2.5">
-                <h3 className="text-sm font-bold text-white">Importación masiva CSV</h3>
+                <h3 className="text-sm font-bold text-white">{t('Importación masiva CSV', 'Bulk CSV import')}</h3>
                 <p className="text-[11px] text-zinc-400">
-                  Encabezados: movieTitle, platform, durationSec, views, likes, comments, shares, saves, completionRatePct, followersGained
+                  {t('Encabezados:', 'Headers:')} movieTitle, platform, durationSec, views, likes, comments, shares, saves, completionRatePct, followersGained
                 </p>
                 <textarea
                   rows={4}
@@ -1810,14 +1841,14 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   onClick={() => void handleImportCsv()}
                   className="min-h-[40px] px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-40 text-xs font-semibold text-white cursor-pointer"
                 >
-                  Importar CSV
+                  {t('Importar CSV', 'Import CSV')}
                 </button>
               </div>
 
               <div className="rounded-xl bg-[#101018] border border-white/[0.07] p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                    Histórico real ({perfEntries.length})
+                    {t(`Histórico real (${perfEntries.length})`, `Live history (${perfEntries.length})`)}
                   </h4>
                   {perfLoading && <Loader2 size={14} className="animate-spin text-zinc-400" />}
                 </div>
@@ -1832,12 +1863,12 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                           {entry.movieTitle} · {entry.platform.toUpperCase()}
                         </p>
                         <p className="text-[11px] text-zinc-400 tabular-nums">
-                          {entry.views.toLocaleString('es-ES')} vistas · {entry.completionRatePct}% fin. · +{entry.followersGained} seg.
+                          {entry.views.toLocaleString(isEn ? 'en-US' : 'es-ES')} {t('vistas', 'views')} · {entry.completionRatePct}% {t('fin.', 'comp.')} · +{entry.followersGained} {t('seg.', 'fol.')}
                         </p>
                       </div>
                       <button
                         type="button"
-                        aria-label={`Eliminar ${entry.movieTitle}`}
+                        aria-label={t(`Eliminar ${entry.movieTitle}`, `Delete ${entry.movieTitle}`)}
                         onClick={() => void handleDeletePerfEntry(entry.id)}
                         className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-300 cursor-pointer"
                       >
@@ -1846,7 +1877,7 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                     </div>
                   ))}
                   {perfEntries.length === 0 && (
-                    <p className="text-xs text-zinc-500 py-4 text-center">Sin publicaciones registradas aún.</p>
+                    <p className="text-xs text-zinc-500 py-4 text-center">{t('Sin publicaciones registradas aún.', 'No published videos logged yet.')}</p>
                   )}
                 </div>
               </div>
@@ -1861,9 +1892,12 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
               className="w-full flex items-center justify-between text-left cursor-pointer"
             >
               <span className="text-xs font-bold text-white">
-                Auditoría de repositorios de referencia ({AUDITED_REFERENCE_REPOS.length} verificados)
+                {t(
+                  `Auditoría de repositorios de referencia (${AUDITED_REFERENCE_REPOS.length} verificados)`,
+                  `Reference repository audit (${AUDITED_REFERENCE_REPOS.length} verified)`
+                )}
               </span>
-              <span className="text-[11px] text-zinc-400">{showRepoAudit ? 'Ocultar' : 'Ver detalle'}</span>
+              <span className="text-[11px] text-zinc-400">{showRepoAudit ? t('Ocultar', 'Hide') : t('Ver detalle', 'View details')}</span>
             </button>
             {showRepoAudit && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 mt-3 pt-3 border-t border-white/[0.06]">

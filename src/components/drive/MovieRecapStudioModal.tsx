@@ -19,7 +19,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { CatalogMovie } from '../../types';
+import type { AppLanguage, CatalogMovie } from '../../types';
+import { pickLang } from '../../utils/i18n';
 import {
   buildMp4DownloadUrl,
   useDriveStore,
@@ -42,6 +43,7 @@ import {
 } from '../../utils/videoPlaybackStateMachine';
 
 interface MovieRecapStudioModalProps {
+  lang?: AppLanguage;
   roomId?: string;
   hasConnectedSmartTv?: boolean;
   onPlayVideo?: (
@@ -57,18 +59,18 @@ const AUDIO_OPTIONS = [
   { id: 'EN', label: 'English (EN)' },
 ];
 
-const PART_LAYOUT_OPTIONS: Array<{ id: MovieRecapLayoutOption; label: string; count: number }> = [
-  { id: '2_parts', label: '2 Actos', count: 2 },
-  { id: '3_parts', label: '3 Actos', count: 3 },
-  { id: '4_parts', label: '4 Actos', count: 4 },
-  { id: '5_parts', label: '5 Actos', count: 5 },
+const PART_LAYOUT_OPTIONS: Array<{ id: MovieRecapLayoutOption; label: string; labelEn: string; count: number }> = [
+  { id: '2_parts', label: '2 Actos', labelEn: '2 Acts', count: 2 },
+  { id: '3_parts', label: '3 Actos', labelEn: '3 Acts', count: 3 },
+  { id: '4_parts', label: '4 Actos', labelEn: '4 Acts', count: 4 },
+  { id: '5_parts', label: '5 Actos', labelEn: '5 Acts', count: 5 },
 ];
 
-const RECAP_STAGE_STEPS: Array<{ key: Exclude<MovieRecapStageKey, 'completed'>; num: number; label: string }> = [
-  { key: 'narrative_analysis', num: 1, label: 'Análisis narrativo' },
-  { key: 'key_moments', num: 2, label: 'Momentos cumbre' },
-  { key: 'subtitles', num: 3, label: 'Subtítulos guía' },
-  { key: 'rendering_mp4', num: 4, label: 'Renderizado MP4' },
+const RECAP_STAGE_STEPS: Array<{ key: Exclude<MovieRecapStageKey, 'completed'>; num: number; label: string; labelEn: string }> = [
+  { key: 'narrative_analysis', num: 1, label: 'Análisis narrativo', labelEn: 'Story analysis' },
+  { key: 'key_moments', num: 2, label: 'Momentos cumbre', labelEn: 'Key moments' },
+  { key: 'subtitles', num: 3, label: 'Subtítulos guía', labelEn: 'Guide subtitles' },
+  { key: 'rendering_mp4', num: 4, label: 'Renderizado MP4', labelEn: 'MP4 render' },
 ];
 
 function resolveStageRank(job: MovieRecapJobClient): number {
@@ -107,10 +109,13 @@ function ensureMp4Filename(rawName?: string, fallbackName = 'resumen_riffantv.mp
 }
 
 export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
+  lang = 'es',
   roomId,
   hasConnectedSmartTv = false,
   onPlayVideo,
 }) => {
+  const isEn = lang === 'en';
+  const t = useCallback((es: string, en: string) => pickLang(lang, { es, ca: es, en }), [lang]);
   const isOpen = useDriveStore((s) => s.movieRecapModalOpen);
   const seedMovie = useDriveStore((s) => s.movieRecapSeed);
   const closeModal = useDriveStore((s) => s.closeMovieRecapModal);
@@ -132,7 +137,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [selectedMovie, setSelectedMovie] = useState<CatalogMovie | null>(null);
-  const [audioLang, setAudioLang] = useState('ES');
+  const [audioLang, setAudioLang] = useState(() => (lang === 'en' ? 'EN' : 'ES'));
   const [partLayout, setPartLayout] = useState<MovieRecapLayoutOption>('4_parts');
   const [speedMode, setSpeedMode] = useState<'turbo' | 'hd'>('turbo');
   const [targetDurationMin, setTargetDurationMin] = useState<MovieRecapDurationOption>(5);
@@ -193,7 +198,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       setPreviewVideoState({
         status: 'error',
         kind: 'codec_unsupported',
-        message: 'La fuente de vídeo del resumen no es válida.',
+        message: t('La fuente de vídeo del resumen no es válida.', 'The recap video source is invalid.'),
         retryable: true,
       });
       return () => {
@@ -203,7 +208,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
     const releaseDecoderSlot = acquireSingleHardwareDecoder('recap-preview', () => {
       if (previewVideoRef.current) releaseHtmlVideoElement(previewVideoRef.current);
     });
-    setPreviewVideoState({ status: 'loading', label: 'Cargando resumen MP4...' });
+    setPreviewVideoState({ status: 'loading', label: t('Cargando resumen MP4...', 'Loading MP4 recap...') });
     return () => {
       releaseDecoderSlot();
       if (videoEl) releaseHtmlVideoElement(videoEl);
@@ -245,7 +250,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       );
       if (ctrl.signal.aborted) return;
       if (!res.ok) {
-        setSearchError('No se pudo buscar en el catálogo. Inténtalo de nuevo.');
+        setSearchError(t('No se pudo buscar en el catálogo. Inténtalo de nuevo.', 'Could not search the catalog. Please try again.'));
         return;
       }
       const data = (await res.json()) as {
@@ -264,13 +269,13 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       setSearchResults(items.filter((m) => m.mediaType !== 'tv').slice(0, 12));
     } catch (err) {
       if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
-      setSearchError('Error de red al buscar películas.');
+      setSearchError(t('Error de red al buscar películas.', 'Network error while searching movies.'));
     } finally {
       if (!ctrl.signal.aborted) {
         setSearching(false);
       }
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -355,12 +360,18 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       setActiveJobSnapshot(job);
       setStatusMessage(
         speedMode === 'turbo'
-          ? `⚡ Generando en Modo Turbo (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". La Parte 1 aparecerá en segundos.`
-          : `🎬 Generando en Cine HD (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". Cada parte aparecerá lista en cuanto termine.`
+          ? t(
+              `⚡ Generando en Modo Turbo (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". La Parte 1 aparecerá en segundos.`,
+              `⚡ Generating in Turbo Mode (${targetDurationMin} min · ${aspectRatio}) for "${job.title}". Part 1 will appear shortly.`
+            )
+          : t(
+              `🎬 Generando en Cine HD (${targetDurationMin} min · ${aspectRatio}) para "${job.title}". Cada parte aparecerá lista en cuanto termine.`,
+              `🎬 Generating in Cinema HD (${targetDurationMin} min · ${aspectRatio}) for "${job.title}". Each part will appear as soon as it finishes.`
+            )
       );
     } catch (err) {
       setStatusMessage(
-        (err as Error)?.message || 'No se pudo iniciar el resumen. Inténtalo de nuevo en unos segundos.'
+        (err as Error)?.message || t('No se pudo iniciar el resumen. Inténtalo de nuevo en unos segundos.', 'Could not start the recap. Please try again in a few seconds.')
       );
     } finally {
       setSubmitting(false);
@@ -374,7 +385,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       const updated = await cancelMovieRecap(jobId);
       if (updated) {
         setActiveJobSnapshot(updated);
-        setStatusMessage('Resumen cancelado.');
+        setStatusMessage(t('Resumen cancelado.', 'Recap cancelled.'));
       }
     } finally {
       setCancelling(false);
@@ -418,7 +429,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
     setUploadingKeys((prev) => ({ ...prev, [key]: false }));
     if (uploaded) {
       setUploadedKeys((prev) => ({ ...prev, [key]: true }));
-      setStatusMessage(`✓ "${fileName}" guardado en Mi Drive (RiffanTV / Resúmenes de Películas).`);
+      setStatusMessage(t(`✓ "${fileName}" guardado en Mi Drive (RiffanTV / Resúmenes de Películas).`, `✓ "${fileName}" saved to My Drive (RiffanTV / Movie Recaps).`));
     }
   };
 
@@ -452,12 +463,12 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
     if (roomId && hasConnectedSmartTv) {
       const ok = await castMediaUrlToPairedTv({ roomId, url, title });
       if (ok) {
-        setStatusMessage(`📺 Enviado a tu Smart TV: ${title}`);
+        setStatusMessage(t(`📺 Enviado a tu Smart TV: ${title}`, `📺 Sent to your Smart TV: ${title}`));
         return;
       }
     }
     if (onPlayVideo) {
-      onPlayVideo(url, { title, subtitle: 'Resumen Guiado · RiffanTV' });
+      onPlayVideo(url, { title, subtitle: t('Resumen Guiado · RiffanTV', 'Guided Recap · RiffanTV') });
       closeModal();
     } else {
       setPreviewVideoUrl(url);
@@ -468,17 +479,20 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
   const handleSeekToChapter = (job: MovieRecapJobClient, startSec: number, actTitle: string) => {
     if (!job.masterUrl) return;
     triggerHaptic('light');
-    const masterTitle = `${job.title} · Resumen Guiado (${job.targetDurationMin || 5}:00)`;
+    const masterTitle = t(
+      `${job.title} · Resumen Guiado (${job.targetDurationMin || 5}:00)`,
+      `${job.title} · Guided Recap (${job.targetDurationMin || 5}:00)`
+    );
     if (previewVideoUrl === job.masterUrl && previewVideoRef.current) {
       previewVideoRef.current.currentTime = Math.max(0, startSec);
       void previewVideoRef.current.play().catch(() => {});
-      setStatusMessage(`▶ Capítulo "${actTitle}" (${formatChapterTimestamp(startSec)})`);
+      setStatusMessage(t(`▶ Capítulo "${actTitle}" (${formatChapterTimestamp(startSec)})`, `▶ Chapter "${actTitle}" (${formatChapterTimestamp(startSec)})`));
       return;
     }
     pendingSeekSecRef.current = Math.max(0, startSec);
     setPreviewVideoUrl(job.masterUrl);
     setPreviewTitle(masterTitle);
-    setStatusMessage(`▶ Capítulo "${actTitle}" (${formatChapterTimestamp(startSec)})`);
+    setStatusMessage(t(`▶ Capítulo "${actTitle}" (${formatChapterTimestamp(startSec)})`, `▶ Chapter "${actTitle}" (${formatChapterTimestamp(startSec)})`));
   };
 
   return (
@@ -486,7 +500,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
       className="fixed inset-0 z-[140] flex items-end sm:items-center justify-center sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in"
       role="dialog"
       aria-modal="true"
-      aria-label="Estudio de Resumen Guiado de Películas"
+      aria-label={t('Estudio de Resumen Guiado de Películas', 'Guided Movie Recap Studio')}
     >
       <div className="w-full sm:max-w-3xl max-h-[92dvh] rounded-t-3xl sm:rounded-3xl bg-[#000000] border border-white/15 shadow-2xl flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
@@ -496,10 +510,13 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
             </span>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
-                Estudio de Resumen Guiado · {targetDurationMin} Minutos
+                {t(`Estudio de Resumen Guiado · ${targetDurationMin} Minutos`, `Guided Recap Studio · ${targetDurationMin} Minutes`)}
               </h2>
               <p className="text-[11px] text-zinc-400 truncate">
-                4 actos narrativos, subtítulos explicativos sincronizados ({aspectRatio}) y copia en Drive
+                {t(
+                  `4 actos narrativos, subtítulos explicativos sincronizados (${aspectRatio}) y copia en Drive`,
+                  `4 narrative acts, synced guide subtitles (${aspectRatio}) & Drive backup`
+                )}
               </p>
             </div>
           </div>
@@ -516,12 +533,12 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               className="h-9 px-3 rounded-xl bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#A78BFA]/45 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>Editor Pro NLE</span>
+              <span>{t('Editor Pro NLE', 'Pro NLE Editor')}</span>
             </button>
             <button
               type="button"
               onClick={closeModal}
-              aria-label="Cerrar estudio"
+              aria-label={t('Cerrar estudio', 'Close studio')}
               className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
@@ -532,7 +549,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-5">
           <section className="space-y-3">
             <label className="block text-xs font-bold text-zinc-300">
-              1. Elige la película a resumir
+              {t('1. Elige la película a resumir', '1. Choose the movie to recap')}
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -545,7 +562,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     setSelectedMovie(null);
                   }
                 }}
-                placeholder="Busca cualquier película (ej. Gladiator, Oppenheimer, Spider-Man...)"
+                placeholder={t(
+                  'Busca cualquier película (ej. Gladiator, Oppenheimer, Spider-Man...)',
+                  'Search any movie (e.g. Gladiator, Oppenheimer, Spider-Man...)'
+                )}
                 className="w-full h-11 pl-10 pr-10 rounded-xl bg-[#05060A] border border-white/15 focus:border-[#9146FF] outline-none text-sm text-white placeholder:text-zinc-500"
               />
               {searching && (
@@ -597,7 +617,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-white truncate">{movie.title}</p>
                       <p className="text-[11px] text-zinc-400">
-                        {movie.year || 'HD'} · Película
+                        {movie.year || 'HD'} · {t('Película', 'Movie')}
                       </p>
                     </div>
                   </button>
@@ -621,13 +641,13 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   )}
                   <div className="min-w-0">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#C4B5FD]">
-                      Película seleccionada
+                      {t('Película seleccionada', 'Selected movie')}
                     </span>
                     <h3 className="text-sm font-extrabold text-white truncate">
                       {selectedMovie.title}
                     </h3>
                     <p className="text-[11px] text-zinc-300 tabular-nums">
-                      {selectedMovie.year || 'HD'} · Resumen de {targetDurationMin}:00 min ({aspectRatio})
+                      {selectedMovie.year || 'HD'} · {t(`Resumen de ${targetDurationMin}:00 min (${aspectRatio})`, `${targetDurationMin}:00 min recap (${aspectRatio})`)}
                     </p>
                   </div>
                 </div>
@@ -639,7 +659,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   }}
                   className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
                 >
-                  Cambiar
+                  {t('Cambiar', 'Change')}
                 </button>
               </div>
             )}
@@ -648,7 +668,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
           <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                2. Estructura ({targetDurationMin} min)
+                {t(`2. Estructura (${targetDurationMin} min)`, `2. Structure (${targetDurationMin} min)`)}
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 {PART_LAYOUT_OPTIONS.map((opt) => (
@@ -662,9 +682,9 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
                     }`}
                   >
-                    <p className="text-xs font-bold">{opt.label}</p>
+                    <p className="text-xs font-bold">{isEn ? opt.labelEn : opt.label}</p>
                     <p className="text-[10px] text-zinc-400 tabular-nums">
-                      {Math.round((targetDurationMin * 60) / opt.count)}s c/u
+                      {Math.round((targetDurationMin * 60) / opt.count)}{t('s c/u', 's each')}
                     </p>
                   </button>
                 ))}
@@ -673,7 +693,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                3. Velocidad de creación
+                {t('3. Velocidad de creación', '3. Render speed')}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -689,7 +709,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     <Zap className="w-3 h-3 text-amber-400" />
                     <span>Turbo</span>
                   </p>
-                  <p className="text-[10px] text-zinc-400">Corte directo</p>
+                  <p className="text-[10px] text-zinc-400">{t('Corte directo', 'Direct cut')}</p>
                 </button>
                 <button
                   type="button"
@@ -700,15 +720,15 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
                   }`}
                 >
-                  <p className="text-xs font-bold">Cine HD</p>
-                  <p className="text-[10px] text-zinc-400">Con marca TV</p>
+                  <p className="text-xs font-bold">{t('Cine HD', 'Cinema HD')}</p>
+                  <p className="text-[10px] text-zinc-400">{t('Con marca TV', 'With TV bug')}</p>
                 </button>
               </div>
             </div>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                4. Idioma del audio
+                {t('4. Idioma del audio', '4. Audio language')}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {AUDIO_OPTIONS.map((opt) => (
@@ -732,7 +752,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
           <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                5. Duración guiada (4-6 min)
+                {t('5. Duración guiada (4-6 min)', '5. Guided length (4-6 min)')}
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {([4, 5, 6] as const).map((minVal) => (
@@ -756,7 +776,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                6. Formato vídeo
+                {t('6. Formato vídeo', '6. Video format')}
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -768,7 +788,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       : 'bg-white/[0.04] border-white/10 text-zinc-300 hover:bg-white/[0.08]'
                   }`}
                 >
-                  16:9 Cine
+                  {t('16:9 Cine', '16:9 Cinema')}
                 </button>
                 <button
                   type="button"
@@ -786,7 +806,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-zinc-300">
-                7. Opciones extra
+                {t('7. Opciones extra', '7. Extra options')}
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -800,7 +820,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Sin Spoilers</span>
+                  <span className="truncate">{t('Sin Spoilers', 'Spoiler-Free')}</span>
                 </button>
                 <button
                   type="button"
@@ -813,7 +833,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   }`}
                 >
                   <Mic className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Narración</span>
+                  <span className="truncate">{t('Narración', 'Narration')}</span>
                 </button>
               </div>
             </div>
@@ -833,8 +853,8 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               )}
               <span>
                 {submitting
-                  ? 'Analizando película...'
-                  : `Generar Resumen Guiado (${targetDurationMin} min)`}
+                  ? t('Analizando película...', 'Analyzing movie...')
+                  : t(`Generar Resumen Guiado (${targetDurationMin} min)`, `Generate Guided Recap (${targetDurationMin} min)`)}
               </span>
             </button>
 
@@ -842,12 +862,12 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               <GoogleSignInButton
                 onClick={() => void connectDrive()}
                 disabled={isConnectingDrive}
-                label={isConnectingDrive ? 'Conectando...' : 'Conectar Mi Drive'}
+                label={isConnectingDrive ? t('Conectando...', 'Connecting...') : t('Conectar Mi Drive', 'Connect My Drive')}
               />
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs font-bold text-emerald-300">
                 <Check className="w-3.5 h-3.5" />
-                Google Drive conectado
+                {t('Google Drive conectado', 'Google Drive connected')}
               </span>
             )}
           </div>
@@ -869,28 +889,34 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       onClick={() => {
                         onPlayVideo(previewVideoUrl, {
                           title: previewTitle,
-                          subtitle: `Resumen Guiado (${currentJob?.targetDurationMin || targetDurationMin} min) · RiffanTV`,
+                          subtitle: t(
+                            `Resumen Guiado (${currentJob?.targetDurationMin || targetDurationMin} min) · RiffanTV`,
+                            `Guided Recap (${currentJob?.targetDurationMin || targetDurationMin} min) · RiffanTV`
+                          ),
                           poster: currentJob?.posterUrl,
                         });
                         closeModal();
                       }}
                       className="h-7 px-2.5 rounded-lg bg-[#9146FF]/30 hover:bg-[#9146FF]/50 border border-[#A78BFA]/50 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      title="Abrir en el reproductor principal RiffanTV con pantalla completa y ajustes"
+                      title={t(
+                        'Abrir en el reproductor principal RiffanTV con pantalla completa y ajustes',
+                        'Open in main RiffanTV player with fullscreen and settings'
+                      )}
                     >
                       <Tv className="w-3 h-3 text-sky-400" />
-                      <span>Cine / TV</span>
+                      <span>{t('Cine / TV', 'Cinema / TV')}</span>
                     </button>
                   )}
                   <a
                     href={buildMp4DownloadUrl(previewVideoUrl)}
                     download={ensureMp4Filename(
-                      previewTitle.includes('Completo')
+                      previewTitle.includes('Completo') || previewTitle.includes('Full')
                         ? currentJob?.masterFileName
                         : previewTitle,
-                      `${currentJob?.title || 'Resumen'}_RiffanTV.mp4`
+                      `${currentJob?.title || 'Recap'}_RiffanTV.mp4`
                     )}
                     className="h-7 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-100 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                    title="Descargar vídeo MP4"
+                    title={t('Descargar vídeo MP4', 'Download MP4 video')}
                   >
                     <Download className="w-3.5 h-3.5 text-sky-400" />
                     <span>MP4</span>
@@ -898,7 +924,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewVideoUrl(null)}
-                    aria-label="Cerrar vista previa"
+                    aria-label={t('Cerrar vista previa', 'Close preview')}
                     className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -918,19 +944,19 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         <p className="text-xs font-semibold text-white max-w-sm">
                           {previewVideoState.status === 'error'
                             ? previewVideoState.message
-                            : 'No se pudo cargar el archivo MP4 del resumen.'}
+                            : t('No se pudo cargar el archivo MP4 del resumen.', 'Could not load the recap MP4 file.')}
                         </p>
                         <button
                           type="button"
                           onClick={() => {
                             triggerHaptic('light');
-                            setPreviewVideoState({ status: 'loading', label: 'Reintentando...' });
+                            setPreviewVideoState({ status: 'loading', label: t('Reintentando...', 'Retrying...') });
                             setPreviewRetryNonce((n) => n + 1);
                           }}
                           className="min-h-9 px-3.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Reintentar</span>
+                          <span>{t('Reintentar', 'Retry')}</span>
                         </button>
                       </div>
                     );
@@ -945,7 +971,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       playsInline
                       preload="metadata"
                       onLoadStart={() =>
-                        setPreviewVideoState({ status: 'loading', label: 'Cargando resumen MP4...' })
+                        setPreviewVideoState({ status: 'loading', label: t('Cargando resumen MP4...', 'Loading MP4 recap...') })
                       }
                       onWaiting={() => setPreviewVideoState({ status: 'buffering' })}
                       onStalled={() => setPreviewVideoState({ status: 'buffering' })}
@@ -968,7 +994,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                           kind: classified.kind,
                           message:
                             classified.kind === 'network'
-                              ? 'No se pudo reproducir el archivo MP4 del resumen. Puede haber caducado o fallado la conexión.'
+                              ? t(
+                                  'No se pudo reproducir el archivo MP4 del resumen. Puede haber caducado o fallado la conexión.',
+                                  'Could not play the recap MP4 file. It may have expired or the connection failed.'
+                                )
                               : classified.message,
                           retryable: classified.retryable,
                         });
@@ -996,7 +1025,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     <span>
                       {previewVideoState.status === 'loading'
                         ? previewVideoState.label
-                        : 'Almacenando búfer...'}
+                        : t('Almacenando búfer...', 'Buffering...')}
                     </span>
                   </div>
                 )}
@@ -1004,7 +1033,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
               {currentJob?.chapters && currentJob.chapters.length > 0 && currentJob.masterUrl && (
                 <div className="space-y-1.5 pt-1">
                   <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                    Capítulos interactivos del resumen completo
+                    {t('Capítulos interactivos del resumen completo', 'Interactive chapters for the full recap')}
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {currentJob.chapters.map((ch, idx) => (
@@ -1036,12 +1065,12 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   <div className="flex items-center gap-2 text-xs text-zinc-300">
                     <span className="font-bold uppercase text-[#E9D5FF]">
                       {currentJob.status === 'completed'
-                        ? 'Resumen Listo'
+                        ? t('Resumen Listo', 'Recap Ready')
                         : currentJob.status === 'failed'
-                          ? 'Error'
+                          ? t('Error', 'Error')
                           : currentJob.status === 'cancelled'
-                            ? 'Cancelado'
-                            : 'Procesando'}
+                            ? t('Cancelado', 'Cancelled')
+                            : t('Procesando', 'Processing')}
                     </span>
                     <span aria-hidden="true">·</span>
                     <h4 className="text-sm font-bold text-white truncate">{currentJob.title}</h4>
@@ -1067,7 +1096,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       ) : (
                         <Square className="w-3 h-3 fill-current" />
                       )}
-                      <span>Cancelar</span>
+                      <span>{t('Cancelar', 'Cancel')}</span>
                     </button>
                   )}
 
@@ -1078,7 +1107,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       className="h-9 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <CloudUpload className="w-3.5 h-3.5" />
-                      <span>Guardar todo en Mi Drive</span>
+                      <span>{t('Guardar todo en Mi Drive', 'Save all to My Drive')}</span>
                     </button>
                   )}
                 </div>
@@ -1125,7 +1154,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                           {st.num}
                         </span>
                       )}
-                      <span className="truncate">{st.label}</span>
+                      <span className="truncate">{isEn ? st.labelEn : st.label}</span>
                     </div>
                   );
                 })}
@@ -1153,7 +1182,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <span className="text-[10px] font-mono font-bold text-[#A78BFA]">
-                            PARTE {part.partNumber} · {durLabel}s
+                            {t(`PARTE ${part.partNumber}`, `PART ${part.partNumber}`)} · {durLabel}s
                           </span>
                           <h5 className="text-xs font-bold text-white truncate">{part.actTitle}</h5>
                         </div>
@@ -1169,19 +1198,19 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                           }`}
                         >
                           {part.status === 'ready'
-                            ? 'Listo'
+                            ? t('Listo', 'Ready')
                             : part.status === 'rendering'
-                              ? 'Creando...'
+                              ? t('Creando...', 'Rendering...')
                               : part.status === 'error'
-                                ? 'Error'
-                                : 'En cola'}
+                                ? t('Error', 'Error')
+                                : t('En cola', 'Queued')}
                         </span>
                       </div>
 
                       {part.status === 'error' && (
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <span className="text-[11px] text-rose-300 truncate">
-                            {part.error || 'Fallo al renderizar esta parte'}
+                            {part.error || t('Fallo al renderizar esta parte', 'Failed to render this part')}
                           </span>
                           <button
                             type="button"
@@ -1194,7 +1223,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                             ) : (
                               <RotateCcw className="w-3 h-3 text-amber-300" />
                             )}
-                            <span>Reintentar</span>
+                            <span>{t('Reintentar', 'Retry')}</span>
                           </button>
                         </div>
                       )}
@@ -1206,13 +1235,16 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                             onClick={() => {
                               setPreviewVideoUrl(part.videoUrl || null);
                               setPreviewTitle(
-                                `${currentJob.title} · Parte ${part.partNumber}: ${part.actTitle}`
+                                t(
+                                  `${currentJob.title} · Parte ${part.partNumber}: ${part.actTitle}`,
+                                  `${currentJob.title} · Part ${part.partNumber}: ${part.actTitle}`
+                                )
                               );
                             }}
                             className="h-8 px-2.5 rounded-lg bg-white text-black hover:bg-zinc-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Play className="w-3 h-3 fill-current" />
-                            <span>Ver</span>
+                            <span>{t('Ver', 'Watch')}</span>
                           </button>
                           <button
                             type="button"
@@ -1220,7 +1252,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                               part.videoUrl &&
                               void handleCastPartToTv(
                                 part.videoUrl,
-                                `${currentJob.title} · Parte ${part.partNumber}`
+                                t(
+                                  `${currentJob.title} · Parte ${part.partNumber}`,
+                                  `${currentJob.title} · Part ${part.partNumber}`
+                                )
                               )
                             }
                             className="h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
@@ -1232,10 +1267,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                             href={buildMp4DownloadUrl(part.videoUrl)}
                             download={ensureMp4Filename(
                               part.fileName,
-                              `${currentJob.title} - Parte ${part.partNumber}.mp4`
+                              `${currentJob.title} - ${isEn ? 'Part' : 'Parte'} ${part.partNumber}.mp4`
                             )}
                             className="h-8 px-2 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1"
-                            title="Descargar MP4"
+                            title={t('Descargar MP4', 'Download MP4')}
                           >
                             <Download className="w-3.5 h-3.5 text-sky-400" />
                             <span>MP4</span>
@@ -1248,7 +1283,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                               void handleUploadPartToDrive(
                                 currentJob,
                                 part.partKey,
-                                `Parte ${part.partNumber} - ${part.actTitle}`,
+                                `${isEn ? 'Part' : 'Parte'} ${part.partNumber} - ${part.actTitle}`,
                                 part.videoUrl
                               )
                             }
@@ -1261,7 +1296,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                             ) : (
                               <CloudUpload className="w-3 h-3" />
                             )}
-                            <span>{isUploaded ? 'En Drive' : 'Drive'}</span>
+                            <span>{isUploaded ? t('En Drive', 'In Drive') : 'Drive'}</span>
                           </button>
                         </div>
                       )}
@@ -1276,7 +1311,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-white flex items-center gap-2">
                         <span className="tabular-nums">
-                          Resumen Completo Guiado ({currentJob.targetDurationMin || 5}:00 min)
+                          {t(
+                            `Resumen Completo Guiado (${currentJob.targetDurationMin || 5}:00 min)`,
+                            `Full Guided Recap (${currentJob.targetDurationMin || 5}:00 min)`
+                          )}
                         </span>
                         {currentJob.masterSizeBytes && (
                           <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
@@ -1285,7 +1323,10 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         )}
                       </p>
                       <p className="text-[11px] text-zinc-300">
-                        {currentJob.parts.length} actos unidos con subtítulos explicativos y capítulos
+                        {t(
+                          `${currentJob.parts.length} actos unidos con subtítulos explicativos y capítulos`,
+                          `${currentJob.parts.length} acts merged with guide subtitles and chapters`
+                        )}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -1294,12 +1335,12 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         onClick={() => {
                           const mins = currentJob.targetDurationMin || 5;
                           setPreviewVideoUrl(currentJob.masterUrl || null);
-                          setPreviewTitle(`${currentJob.title} · Resumen Completo ${mins}:00`);
+                          setPreviewTitle(t(`${currentJob.title} · Resumen Completo ${mins}:00`, `${currentJob.title} · Full Recap ${mins}:00`));
                         }}
                         className="h-8 px-3 rounded-lg bg-white text-black hover:bg-zinc-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Play className="w-3 h-3 fill-current" />
-                        <span className="tabular-nums">Ver {currentJob.targetDurationMin || 5}:00</span>
+                        <span className="tabular-nums">{t('Ver', 'Watch')} {currentJob.targetDurationMin || 5}:00</span>
                       </button>
                       <button
                         type="button"
@@ -1308,7 +1349,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                           if (currentJob.masterUrl) {
                             void handleCastPartToTv(
                               currentJob.masterUrl,
-                              `${currentJob.title} · Resumen Completo ${mins}:00`
+                              t(`${currentJob.title} · Resumen Completo ${mins}:00`, `${currentJob.title} · Full Recap ${mins}:00`)
                             );
                           }
                         }}
@@ -1321,13 +1362,13 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         href={buildMp4DownloadUrl(currentJob.masterUrl)}
                         download={ensureMp4Filename(
                           currentJob.masterFileName,
-                          `${currentJob.title} - Resumen Completo ${currentJob.targetDurationMin || 5}min.mp4`
+                          `${currentJob.title} - ${isEn ? 'Full Recap' : 'Resumen Completo'} ${currentJob.targetDurationMin || 5}min.mp4`
                         )}
                         className="h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.18] border border-white/15 text-zinc-100 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                        title="Descargar el vídeo completo en MP4"
+                        title={t('Descargar el vídeo completo en MP4', 'Download the full video as MP4')}
                       >
                         <Download className="w-3.5 h-3.5 text-sky-400" />
-                        <span>Descargar MP4</span>
+                        <span>{t('Descargar MP4', 'Download MP4')}</span>
                       </a>
                       <button
                         type="button"
@@ -1337,7 +1378,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                           void handleUploadPartToDrive(
                             currentJob,
                             'master',
-                            `Resumen Completo ${currentJob.targetDurationMin || 5}min`,
+                            `${isEn ? 'Full Recap' : 'Resumen Completo'} ${currentJob.targetDurationMin || 5}min`,
                             currentJob.masterUrl
                           )
                         }
@@ -1350,7 +1391,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         ) : (
                           <CloudUpload className="w-3 h-3" />
                         )}
-                        <span>Guardar en Google Drive</span>
+                        <span>{t('Guardar en Google Drive', 'Save to Google Drive')}</span>
                       </button>
                     </div>
                   </div>
@@ -1381,7 +1422,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
           {movieRecapJobs.length > 0 && (
             <section className="space-y-2.5 pt-2 border-t border-white/[0.08]">
               <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                Resúmenes creados ({movieRecapJobs.length})
+                {t(`Resúmenes creados (${movieRecapJobs.length})`, `Created recaps (${movieRecapJobs.length})`)}
               </h4>
               <div className="space-y-2">
                 {movieRecapJobs.map((job) => (
@@ -1403,7 +1444,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                     >
                       <p className="text-xs font-bold text-white truncate">{job.title}</p>
                       <p className="text-[11px] text-zinc-400 truncate">
-                        {job.layout.replace('_parts', ' partes')} · {job.preferLang} ·{' '}
+                        {job.layout.replace('_parts', isEn ? ' parts' : ' partes')} · {job.preferLang} ·{' '}
                         {job.progressPct}% ({job.statusMessage})
                       </p>
                     </button>
@@ -1416,7 +1457,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                         }
                         void deleteMovieRecap(job.id);
                       }}
-                      aria-label="Eliminar resumen local"
+                      aria-label={t('Eliminar resumen local', 'Delete local recap')}
                       className="w-8 h-8 rounded-lg hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 flex items-center justify-center cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

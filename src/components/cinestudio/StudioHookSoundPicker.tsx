@@ -8,6 +8,7 @@ import {
   type ActiveCineStudioHookSoundId,
   type CineStudioHookSoundId,
 } from '../../../shared/cineStudioHookSounds';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 export interface StudioHookSoundPickerProps {
   value: CineStudioHookSoundId | undefined;
@@ -28,6 +29,7 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
   onVolumeChange,
   onNotify,
 }) => {
+  const { isEn, t } = useCineStudioLang();
   const selectedId: CineStudioHookSoundId = normalizeHookSoundId(value, DEFAULT_HOOK_SOUND_ID);
   const clampedVolume = Math.max(0.1, Math.min(0.85, Number.isFinite(volume) ? volume : 0.42));
 
@@ -83,7 +85,7 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
       const handleError = () => {
         setPlayingId((curr) => (curr === id ? null : curr));
         setErrorId(id);
-        onNotify?.('No se pudo reproducir la vista previa del sonido de hook.');
+        onNotify?.(t('No se pudo reproducir la vista previa del sonido de hook.', 'Could not play hook sound preview.'));
       };
 
       audio.addEventListener('ended', handleEnded);
@@ -101,7 +103,7 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
         setErrorId(id);
       });
     },
-    [clampedVolume, onNotify, playingId, stopPreview],
+    [clampedVolume, onNotify, playingId, stopPreview, t],
   );
 
   const handleSelect = (id: CineStudioHookSoundId) => {
@@ -109,12 +111,13 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
     onChange(id);
     if (id === 'none') {
       stopPreview();
-      onNotify?.('Sonido de hook inicial desactivado.');
+      onNotify?.(t('Sonido de hook inicial desactivado.', 'Opening hook sound disabled.'));
       return;
     }
     const preset = CINE_STUDIO_HOOK_SOUNDS.find((item) => item.id === id);
     if (preset) {
-      onNotify?.(`Hook inicial: ${preset.name}.`);
+      const displayName = isEn && preset.nameEn ? preset.nameEn : preset.name;
+      onNotify?.(`${t('Hook inicial:', 'Opening hook:')} ${displayName}.`);
     }
   };
 
@@ -125,11 +128,14 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
           <div className="flex items-center gap-2">
             <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <h4 className="text-[13px] font-semibold tracking-tight text-zinc-100">
-              Sonido de hook inicial (0.0s)
+              {t('Sonido de hook inicial (0.0s)', 'Opening hook sound (0.0s)')}
             </h4>
           </div>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Impacto limpio y elegante al arrancar el clip para captar atención inmediata sin tapar la voz.
+            {t(
+              'Impacto limpio y elegante al arrancar el clip para captar atención inmediata sin tapar la voz.',
+              'Clean, subtle punch at clip start to grab instant attention without masking the voice.'
+            )}
           </p>
         </div>
 
@@ -145,7 +151,7 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
           }`}
         >
           <VolumeX className="w-3.5 h-3.5" />
-          <span>{selectedId === 'none' ? 'Desactivado' : 'Sin sonido'}</span>
+          <span>{selectedId === 'none' ? t('Desactivado', 'Disabled') : t('Sin sonido', 'Mute')}</span>
         </button>
       </div>
 
@@ -158,6 +164,10 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
           const isSelected = selectedId === preset.id;
           const isPlaying = playingId === preset.id;
           const hasError = errorId === preset.id;
+
+          const displayName = isEn && preset.nameEn ? preset.nameEn : preset.name;
+          const displayCategory = isEn && preset.categoryEn ? preset.categoryEn : preset.category;
+          const displayDesc = isEn && preset.descriptionEn ? preset.descriptionEn : preset.description;
 
           return (
             <div
@@ -177,21 +187,21 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
               >
                 <div className="flex items-center gap-1.5">
                   <span className="text-[13px] font-semibold text-zinc-100 truncate">
-                    {preset.name}
+                    {displayName}
                   </span>
                   {isSelected && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                 </div>
                 <p className="text-[11px] font-medium text-zinc-400 mt-0.5">
-                  {preset.category} · {preset.durationSec.toFixed(2)}s
+                  {displayCategory} · {preset.durationSec.toFixed(2)}s
                 </p>
                 {!compact && (
                   <p className="text-[11px] leading-relaxed text-zinc-500 mt-1">
-                    {preset.description}
+                    {displayDesc}
                   </p>
                 )}
                 {hasError && (
                   <p className="text-[11px] text-amber-300 mt-1">
-                    Error de reproducción en el navegador.
+                    {t('Error de reproducción en el navegador.', 'Playback error in the browser.')}
                   </p>
                 )}
               </button>
@@ -200,8 +210,8 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePreview(preset.id)}
-                  aria-label={isPlaying ? `Detener ${preset.name}` : `Escuchar ${preset.name}`}
-                  title={isPlaying ? 'Detener vista previa' : 'Escuchar sonido'}
+                  aria-label={isPlaying ? t(`Detener ${displayName}`, `Stop ${displayName}`) : t(`Escuchar ${displayName}`, `Preview ${displayName}`)}
+                  title={isPlaying ? t('Detener vista previa', 'Stop preview') : t('Escuchar sonido', 'Preview sound')}
                   className={`inline-flex items-center justify-center w-8 h-8 rounded-md border transition-colors cursor-pointer ${
                     isPlaying
                       ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
@@ -218,8 +228,8 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
                 <a
                   href={getHookSoundAudioUrl(preset.id, true)}
                   download={`CineStudio_Hook_${preset.id}.wav`}
-                  aria-label={`Descargar ${preset.name} en WAV`}
-                  title="Descargar WAV 48kHz"
+                  aria-label={t(`Descargar ${displayName} en WAV`, `Download ${displayName} as WAV`)}
+                  title={t('Descargar WAV 48kHz', 'Download 48kHz WAV')}
                   className="inline-flex items-center justify-center w-8 h-8 rounded-md border border-white/[0.08] bg-black/30 text-zinc-400 hover:text-zinc-100 hover:border-white/[0.2] transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -236,7 +246,7 @@ export const StudioHookSoundPicker: React.FC<StudioHookSoundPickerProps> = ({
             htmlFor="cinestudio-hook-volume"
             className="text-xs font-medium text-zinc-400 whitespace-nowrap"
           >
-            Nivel de impacto
+            {t('Nivel de impacto', 'Impact level')}
           </label>
           <input
             id="cinestudio-hook-volume"

@@ -22,6 +22,8 @@ import {
   Wifi,
   AlertTriangle,
 } from 'lucide-react';
+import type { AppLanguage } from '../../types';
+import { pickLang } from '../../utils/i18n';
 
 type ReelsFolder = 'Videos' | 'Referencias' | 'Exportar';
 type StudioStep = 1 | 2 | 3 | 4;
@@ -90,7 +92,13 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function ReelsStudioWorldView() {
+export interface ReelsStudioWorldViewProps {
+  lang?: AppLanguage;
+}
+
+export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps = {}) {
+  const isEn = lang === 'en';
+  const t = useCallback((es: string, en: string) => pickLang(lang, { es, ca: es, en }), [lang]);
   const [activeStep, setActiveStep] = useState<StudioStep>(1);
   const [workspace, setWorkspace] = useState<ReelsWorkspaceSnapshot | null>(null);
   const [deps, setDeps] = useState<ReelsDependenciesReport | null>(null);
@@ -108,16 +116,30 @@ export function ReelsStudioWorldView() {
   // Step 3: Reference analysis & estilo.md
   const [styleDraft, setStyleDraft] = useState('');
   const [stylePace, setStylePace] = useState<'fast' | 'medium' | 'cinematic'>('fast');
-  const [styleTransitions, setStyleTransitions] = useState('Cortes rápidos al golpe de ritmo cada 2.0–2.8 segundos.');
-  const [styleAnimations, setStyleAnimations] = useState('Todo entra con rebote expresivo (pop/spring) y zoom suave.');
-  const [styleSound, setStyleSound] = useState('Efecto whoosh sutil en cada transición y voz limpia al frente.');
+  const [styleTransitions, setStyleTransitions] = useState(() =>
+    lang === 'en'
+      ? 'Fast cuts on the beat every 2.0–2.8 seconds.'
+      : 'Cortes rápidos al golpe de ritmo cada 2.0–2.8 segundos.'
+  );
+  const [styleAnimations, setStyleAnimations] = useState(() =>
+    lang === 'en'
+      ? 'Everything enters with an expressive pop/spring bounce and subtle zoom.'
+      : 'Todo entra con rebote expresivo (pop/spring) y zoom suave.'
+  );
+  const [styleSound, setStyleSound] = useState(() =>
+    lang === 'en'
+      ? 'Subtle whoosh SFX on every transition and clean voice up front.'
+      : 'Efecto whoosh sutil en cada transición y voz limpia al frente.'
+  );
 
   // Step 4: Generator & Render
   const [audioMode, setAudioMode] = useState<'tts' | 'upload'>('tts');
   const [reelTitle, setReelTitle] = useState('');
   const [scriptText, setScriptText] = useState('');
-  const [selectedVoice, setSelectedVoice] = useState('es-ES-AlvaroNeural');
-  const [selectedLanguage, setSelectedLanguage] = useState('es');
+  const [selectedVoice, setSelectedVoice] = useState(() =>
+    lang === 'en' ? 'en-US-AndrewNeural' : 'es-ES-AlvaroNeural'
+  );
+  const [selectedLanguage, setSelectedLanguage] = useState(() => (lang === 'en' ? 'en' : 'es'));
   const [selectedAudioFile, setSelectedAudioFile] = useState('');
   const [selectedVideoFile, setSelectedVideoFile] = useState('');
   const [useStyleGuide, setUseStyleGuide] = useState(true);
@@ -154,11 +176,11 @@ export function ReelsStudioWorldView() {
         setDeps(depJson.dependencies);
       }
     } catch {
-      notify('err', 'No se pudo cargar el estado de ReelsStudio.');
+      notify('err', t('No se pudo cargar el estado de ReelsStudio.', 'Could not load ReelsStudio status.'));
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [notify, t]);
 
   useEffect(() => {
     void loadWorkspaceAndDeps();
@@ -172,12 +194,12 @@ export function ReelsStudioWorldView() {
     try {
       const res = await fetch('/api/reelsstudio/workspace/init', { method: 'POST' });
       const json = await res.json();
-      if (!json.ok) throw new Error(json.error || 'Error creando carpetas');
+      if (!json.ok) throw new Error(json.error || t('Error creando carpetas', 'Error creating folders'));
       setWorkspace(json.workspace);
       setStyleDraft(json.workspace.styleGuideContent || '');
-      notify('ok', 'Workspace reels-studio/ inicializado correctamente.');
+      notify('ok', t('Workspace reels-studio/ inicializado correctamente.', 'Workspace reels-studio/ initialized successfully.'));
     } catch (err) {
-      notify('err', (err as Error)?.message || 'Error inicializando workspace.');
+      notify('err', (err as Error)?.message || t('Error inicializando workspace.', 'Error initializing workspace.'));
     } finally {
       setBusyAction(null);
     }
@@ -196,11 +218,11 @@ export function ReelsStudioWorldView() {
         }
       );
       const json = await res.json();
-      if (!json.ok) throw new Error(json.error || 'Error subiendo archivo');
+      if (!json.ok) throw new Error(json.error || t('Error subiendo archivo', 'Error uploading file'));
       if (json.workspace) setWorkspace(json.workspace);
-      notify('ok', `Archivo "${json.file?.name || file.name}" guardado en ${folder}/.`);
+      notify('ok', t(`Archivo "${json.file?.name || file.name}" guardado en ${folder}/.`, `File "${json.file?.name || file.name}" saved to ${folder}/.`));
     } catch (err) {
-      notify('err', (err as Error)?.message || 'No se pudo subir el archivo.');
+      notify('err', (err as Error)?.message || t('No se pudo subir el archivo.', 'Could not upload the file.'));
     } finally {
       setBusyAction(null);
     }
@@ -213,11 +235,11 @@ export function ReelsStudioWorldView() {
         method: 'DELETE',
       });
       const json = await res.json();
-      if (!json.ok) throw new Error(json.error || 'No se pudo eliminar');
+      if (!json.ok) throw new Error(json.error || t('No se pudo eliminar', 'Could not delete'));
       if (json.workspace) setWorkspace(json.workspace);
-      notify('ok', `Eliminado ${folder}/${name}.`);
+      notify('ok', t(`Eliminado ${folder}/${name}.`, `Deleted ${folder}/${name}.`));
     } catch (err) {
-      notify('err', (err as Error)?.message || 'Error eliminando archivo.');
+      notify('err', (err as Error)?.message || t('Error eliminando archivo.', 'Error deleting file.'));
     } finally {
       setBusyAction(null);
     }
@@ -230,10 +252,13 @@ export function ReelsStudioWorldView() {
       const json = await res.json();
       if (json.ok && json.dependencies) {
         setDeps(json.dependencies);
-        notify('ok', `Motor verificado: ${json.dependencies.installedCount}/${json.dependencies.totalCount} herramientas listas.`);
+        notify('ok', t(
+          `Motor verificado: ${json.dependencies.installedCount}/${json.dependencies.totalCount} herramientas listas.`,
+          `Engine checked: ${json.dependencies.installedCount}/${json.dependencies.totalCount} tools ready.`
+        ));
       }
     } catch {
-      notify('err', 'Error verificando dependencias.');
+      notify('err', t('Error verificando dependencias.', 'Error checking dependencies.'));
     } finally {
       setBusyAction(null);
     }
@@ -245,7 +270,7 @@ export function ReelsStudioWorldView() {
       setCopiedCmdId(id);
       window.setTimeout(() => setCopiedCmdId((prev) => (prev === id ? null : prev)), 1800);
     } catch {
-      notify('err', 'No se pudo copiar el comando.');
+      notify('err', t('No se pudo copiar el comando.', 'Could not copy command.'));
     }
   };
 
@@ -263,17 +288,17 @@ export function ReelsStudioWorldView() {
         }),
       });
       const json = await res.json();
-      if (!json.ok) throw new Error(json.error || 'Error analizando referencias');
+      if (!json.ok) throw new Error(json.error || t('Error analizando referencias', 'Error analyzing references'));
       setStyleDraft(json.styleGuideContent || '');
       notify(
         'ok',
         json.analyzedCount > 0
-          ? `estilo.md generado analizando ${json.analyzedCount} referencia(s).`
-          : 'Plantilla asistida guardada en reglas/estilo.md.'
+          ? t(`estilo.md generado analizando ${json.analyzedCount} referencia(s).`, `estilo.md generated from ${json.analyzedCount} reference(s).`)
+          : t('Plantilla asistida guardada en reglas/estilo.md.', 'Guided template saved to reglas/estilo.md.')
       );
       await loadWorkspaceAndDeps();
     } catch (err) {
-      notify('err', (err as Error)?.message || 'No se pudo generar estilo.md.');
+      notify('err', (err as Error)?.message || t('No se pudo generar estilo.md.', 'Could not generate estilo.md.'));
     } finally {
       setBusyAction(null);
     }
@@ -288,11 +313,11 @@ export function ReelsStudioWorldView() {
         body: JSON.stringify({ content: styleDraft }),
       });
       const json = await res.json();
-      if (!json.ok) throw new Error(json.error || 'Error guardando estilo.md');
+      if (!json.ok) throw new Error(json.error || t('Error guardando estilo.md', 'Error saving estilo.md'));
       setStyleDraft(json.styleGuideContent || styleDraft);
-      notify('ok', 'reglas/estilo.md guardado correctamente.');
+      notify('ok', t('reglas/estilo.md guardado correctamente.', 'reglas/estilo.md saved successfully.'));
     } catch (err) {
-      notify('err', (err as Error)?.message || 'Error guardando reglas/estilo.md.');
+      notify('err', (err as Error)?.message || t('Error guardando reglas/estilo.md.', 'Error saving reglas/estilo.md.'));
     } finally {
       setBusyAction(null);
     }
@@ -300,11 +325,11 @@ export function ReelsStudioWorldView() {
 
   const handleStartRender = async () => {
     if (audioMode === 'tts' && !scriptText.trim()) {
-      notify('err', 'Escribe un guion para generar la voz con Edge TTS.');
+      notify('err', t('Escribe un guion para generar la voz con Edge TTS.', 'Write a script to generate the voice with Edge TTS.'));
       return;
     }
     if (audioMode === 'upload' && !selectedAudioFile) {
-      notify('err', 'Selecciona un archivo de audio subido en Videos/.');
+      notify('err', t('Selecciona un archivo de audio subido en Videos/.', 'Select an audio file uploaded to Videos/.'));
       return;
     }
     setBusyAction('render');
@@ -324,7 +349,7 @@ export function ReelsStudioWorldView() {
         }),
       });
       const json = await res.json();
-      if (!json.ok || !json.job) throw new Error(json.error || 'No se pudo iniciar el render');
+      if (!json.ok || !json.job) throw new Error(json.error || t('No se pudo iniciar el render', 'Could not start render'));
       setActiveJob(json.job);
       setPreviewUrl(null);
 
@@ -343,10 +368,10 @@ export function ReelsStudioWorldView() {
               }
               if (jJson.job.status === 'completed' && jJson.job.outputUrl) {
                 setPreviewUrl(jJson.job.outputUrl);
-                notify('ok', `Reel listo en Exportar/${jJson.job.outputFileName}`);
+                notify('ok', t(`Reel listo en Exportar/${jJson.job.outputFileName}`, `Reel ready in Exportar/${jJson.job.outputFileName}`));
                 void loadWorkspaceAndDeps();
               } else if (jJson.job.status === 'failed') {
-                notify('err', jJson.job.error || 'Error durante el renderizado.');
+                notify('err', jJson.job.error || t('Error durante el renderizado.', 'Error during rendering.'));
               }
             }
           }
@@ -355,7 +380,7 @@ export function ReelsStudioWorldView() {
         }
       }, 900);
     } catch (err) {
-      notify('err', (err as Error)?.message || 'Error iniciando renderizado.');
+      notify('err', (err as Error)?.message || t('Error iniciando renderizado.', 'Error starting render.'));
     } finally {
       setBusyAction(null);
     }
@@ -378,10 +403,10 @@ export function ReelsStudioWorldView() {
   );
 
   const steps: Array<{ id: StudioStep; title: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 1, title: 'Workspace', subtitle: 'Carpetas y assets', icon: FolderOpen },
-    { id: 2, title: 'Motor 4/4', subtitle: 'Dependencias', icon: Cpu },
-    { id: 3, title: 'estilo.md', subtitle: 'Referencias', icon: FileCode2 },
-    { id: 4, title: 'Render', subtitle: 'Generador 9:16', icon: Clapperboard },
+    { id: 1, title: 'Workspace', subtitle: t('Carpetas y assets', 'Folders & assets'), icon: FolderOpen },
+    { id: 2, title: t('Motor 4/4', 'Engine 4/4'), subtitle: t('Dependencias', 'Dependencies'), icon: Cpu },
+    { id: 3, title: 'estilo.md', subtitle: t('Referencias', 'References'), icon: FileCode2 },
+    { id: 4, title: 'Render', subtitle: t('Generador 9:16', '9:16 Generator'), icon: Clapperboard },
   ];
 
   const depsRatio = deps ? `${deps.installedCount}/${deps.totalCount}` : '…';
@@ -401,14 +426,17 @@ export function ReelsStudioWorldView() {
                   ReelsStudio
                 </h1>
                 <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
-                  100 % Local y Gratuito
+                  {t('100 % Local y Gratuito', '100% Local & Free')}
                 </span>
                 <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-xs font-medium text-white/80 tabular-nums">
-                  Motor {depsRatio}
+                  {t('Motor', 'Engine')} {depsRatio}
                 </span>
               </div>
               <p className="mt-1 text-sm text-white/70">
-                Estudio vertical 9:16 con HyperFrames, FFmpeg, Whisper y Edge TTS. Independiente de CineStudio.
+                {t(
+                  'Estudio vertical 9:16 con HyperFrames, FFmpeg, Whisper y Edge TTS. Independiente de CineStudio.',
+                  'Vertical 9:16 studio powered by HyperFrames, FFmpeg, Whisper & Edge TTS. Independent from CineStudio.'
+                )}
               </p>
             </div>
           </div>
@@ -421,7 +449,7 @@ export function ReelsStudioWorldView() {
               className="mg-glass-pill inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white/90 hover:text-white"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Actualizar
+              {t('Actualizar', 'Refresh')}
             </button>
           </div>
         </div>
@@ -430,8 +458,13 @@ export function ReelsStudioWorldView() {
         <div className="mt-4 flex items-center gap-2 rounded-2xl border border-sky-400/20 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-100/90">
           <Wifi className="h-3.5 w-3.5 shrink-0 text-sky-300" />
           <span>
-            <strong>Nota de conectividad:</strong> FFmpeg, Whisper y HyperFrames trabajan en local;{' '}
-            <code className="rounded bg-white/10 px-1">edge-tts</code> requiere conexión a internet para sintetizar la voz neuronal de Microsoft.
+            <strong>{t('Nota de conectividad:', 'Connectivity note:')}</strong>{' '}
+            {t('FFmpeg, Whisper y HyperFrames trabajan en local;', 'FFmpeg, Whisper, and HyperFrames run locally;')}{' '}
+            <code className="rounded bg-white/10 px-1">edge-tts</code>{' '}
+            {t(
+              'requiere conexión a internet para sintetizar la voz neuronal de Microsoft.',
+              'requires an internet connection to synthesize Microsoft neural speech.'
+            )}
           </span>
         </div>
 
@@ -488,9 +521,9 @@ export function ReelsStudioWorldView() {
           <div className="mg-glass rounded-3xl p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-base font-bold text-white">1. Workspace y Estructura de Carpetas</h2>
+                <h2 className="text-base font-bold text-white">{t('1. Workspace y Estructura de Carpetas', '1. Workspace & Folder Structure')}</h2>
                 <p className="mt-0.5 text-xs text-white/65">
-                  Ruta activa: <code className="rounded bg-white/10 px-1.5 py-0.5 text-white/90">{workspace?.rootDir || 'reels-studio/'}</code>
+                  {t('Ruta activa:', 'Active path:')} <code className="rounded bg-white/10 px-1.5 py-0.5 text-white/90">{workspace?.rootDir || 'reels-studio/'}</code>
                 </p>
               </div>
               <button
@@ -504,7 +537,7 @@ export function ReelsStudioWorldView() {
                 ) : (
                   <FolderPlus className="h-3.5 w-3.5" />
                 )}
-                {workspace?.initialized ? 'Verificar / Reparar Carpetas' : 'Crear Estructura reels-studio/'}
+                {workspace?.initialized ? t('Verificar / Reparar Carpetas', 'Verify / Repair Folders') : t('Crear Estructura reels-studio/', 'Create reels-studio/ Structure')}
               </button>
             </div>
 
@@ -522,10 +555,10 @@ export function ReelsStudioWorldView() {
                         <p className="text-sm font-bold text-white">{folder}/</p>
                         <p className="text-[11px] text-white/55">
                           {folder === 'Videos'
-                            ? 'Vídeos base y audios (.mp4, .mp3, .wav)'
+                            ? t('Vídeos base y audios (.mp4, .mp3, .wav)', 'Source videos and audio (.mp4, .mp3, .wav)')
                             : folder === 'Referencias'
-                            ? '2–3 reels virales para estilo.md'
-                            : 'Reels finales (reel_01.mp4…)'}
+                            ? t('2–3 reels virales para estilo.md', '2–3 viral reels for estilo.md')
+                            : t('Reels finales (reel_01.mp4…)', 'Final reels (reel_01.mp4…)')}
                         </p>
                       </div>
                       <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white/80 tabular-nums">
@@ -540,7 +573,7 @@ export function ReelsStudioWorldView() {
                         ) : (
                           <Upload className="h-3.5 w-3.5" />
                         )}
-                        <span>Subir a {folder}/</span>
+                        <span>{t(`Subir a ${folder}/`, `Upload to ${folder}/`)}</span>
                         <input
                           type="file"
                           accept={folder === 'Videos' ? 'video/*,audio/*' : 'video/*'}
@@ -556,7 +589,7 @@ export function ReelsStudioWorldView() {
 
                     <div className="mt-3 max-h-48 space-y-1.5 overflow-y-auto custom-scrollbar">
                       {items.length === 0 ? (
-                        <p className="py-4 text-center text-xs text-white/45">Carpeta vacía</p>
+                        <p className="py-4 text-center text-xs text-white/45">{t('Carpeta vacía', 'Empty folder')}</p>
                       ) : (
                         items.map((item) => (
                           <div
@@ -574,7 +607,7 @@ export function ReelsStudioWorldView() {
                                 <a
                                   href={`${item.url}?download=1`}
                                   className="rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white"
-                                  title="Descargar"
+                                  title={t('Descargar', 'Download')}
                                 >
                                   <Download className="h-3.5 w-3.5" />
                                 </a>
@@ -583,7 +616,7 @@ export function ReelsStudioWorldView() {
                                 type="button"
                                 onClick={() => void handleDeleteFile(folder, item.name)}
                                 className="rounded-lg p-1.5 text-white/55 hover:bg-rose-500/20 hover:text-rose-200"
-                                title="Eliminar"
+                                title={t('Eliminar', 'Delete')}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -606,10 +639,11 @@ export function ReelsStudioWorldView() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-bold text-white">
-                2. Motor de Vídeo · {depsRatio} Herramientas Instaladas
+                {t(`2. Motor de Vídeo · ${depsRatio} Herramientas Instaladas`, `2. Video Engine · ${depsRatio} Tools Installed`)}
               </h2>
               <p className="mt-0.5 text-xs text-white/65">
-                Sistema detectado: <code className="rounded bg-white/10 px-1.5 py-0.5">{deps?.platform || 'linux'}</code>. Comandos listos para copiar y aprobar en terminal.
+                {t('Sistema detectado:', 'Detected OS:')} <code className="rounded bg-white/10 px-1.5 py-0.5">{deps?.platform || 'linux'}</code>.{' '}
+                {t('Comandos listos para copiar y aprobar en terminal.', 'Commands ready to copy and run in terminal.')}
               </p>
             </div>
             <button
@@ -619,7 +653,7 @@ export function ReelsStudioWorldView() {
               className="mg-glass-pill inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'deps' ? 'animate-spin' : ''}`} />
-              Re-verificar Motor
+              {t('Re-verificar Motor', 'Re-check Engine')}
             </button>
           </div>
 
@@ -643,17 +677,17 @@ export function ReelsStudioWorldView() {
                   >
                     {tool.installed ? (
                       <>
-                        <CheckCircle2 className="h-3 w-3" /> Lista
+                        <CheckCircle2 className="h-3 w-3" /> {t('Lista', 'Ready')}
                       </>
                     ) : (
-                      'Pendiente'
+                      t('Pendiente', 'Pending')
                     )}
                   </span>
                 </div>
 
                 {tool.installed && (tool.version || tool.source) && (
                   <p className="mt-2 text-[11px] text-white/55">
-                    Detectado: <span className="text-white/85">{tool.version || 'OK'}</span>
+                    {t('Detectado:', 'Detected:')} <span className="text-white/85">{tool.version || 'OK'}</span>
                     {tool.source ? ` (${tool.source})` : ''}
                   </p>
                 )}
@@ -666,7 +700,7 @@ export function ReelsStudioWorldView() {
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-sans font-semibold text-white hover:bg-white/20"
                   >
                     <Copy className="h-3 w-3" />
-                    {copiedCmdId === tool.id ? 'Copiado' : 'Copiar'}
+                    {copiedCmdId === tool.id ? t('Copiado', 'Copied') : t('Copiar', 'Copy')}
                   </button>
                 </div>
 
@@ -681,20 +715,20 @@ export function ReelsStudioWorldView() {
       {activeStep === 3 && (
         <section className="grid gap-4 lg:grid-cols-12">
           <div className="mg-glass rounded-3xl p-4 sm:p-5 lg:col-span-5">
-            <h2 className="text-base font-bold text-white">3. Analizar Referencias</h2>
+            <h2 className="text-base font-bold text-white">{t('3. Analizar Referencias', '3. Analyze References')}</h2>
             <p className="mt-1 text-xs text-white/65">
-              Tienes <strong>{workspace?.folders.Referencias.length || 0}</strong> archivo(s) en{' '}
-              <code>Referencias/</code>. Ajusta el estilo y genera <code>reglas/estilo.md</code>.
+              {t('Tienes', 'You have')} <strong>{workspace?.folders.Referencias.length || 0}</strong> {t('archivo(s) en', 'file(s) in')}{' '}
+              <code>Referencias/</code>. {t('Ajusta el estilo y genera', 'Adjust the style and generate')} <code>reglas/estilo.md</code>.
             </p>
 
             <div className="mt-4 space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-white/80">Ritmo de corte</label>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Ritmo de corte', 'Cut pace')}</label>
                 <div className="grid grid-cols-3 gap-1.5">
                   {([
-                    { id: 'fast', label: 'Rápido' },
-                    { id: 'medium', label: 'Medio' },
-                    { id: 'cinematic', label: 'Cine' },
+                    { id: 'fast', label: isEn ? 'Fast' : 'Rápido' },
+                    { id: 'medium', label: isEn ? 'Medium' : 'Medio' },
+                    { id: 'cinematic', label: isEn ? 'Cinema' : 'Cine' },
                   ] as const).map((opt) => (
                     <button
                       key={opt.id}
@@ -713,7 +747,7 @@ export function ReelsStudioWorldView() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-white/80">Transiciones</label>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Transiciones', 'Transitions')}</label>
                 <input
                   type="text"
                   value={styleTransitions}
@@ -723,7 +757,7 @@ export function ReelsStudioWorldView() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-white/80">Animaciones</label>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Animaciones', 'Animations')}</label>
                 <input
                   type="text"
                   value={styleAnimations}
@@ -733,7 +767,7 @@ export function ReelsStudioWorldView() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-white/80">Sonido</label>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Sonido', 'Sound')}</label>
                 <input
                   type="text"
                   value={styleSound}
@@ -753,7 +787,7 @@ export function ReelsStudioWorldView() {
                 ) : (
                   <Wand2 className="h-4 w-4" />
                 )}
-                Analizar Referencias → Generar estilo.md
+                {t('Analizar Referencias → Generar estilo.md', 'Analyze References → Generate estilo.md')}
               </button>
             </div>
           </div>
@@ -763,7 +797,7 @@ export function ReelsStudioWorldView() {
               <div>
                 <h3 className="text-sm font-bold text-white">reglas/estilo.md</h3>
                 <p className="text-[11px] text-white/55">
-                  Regla persistente heredada por todos los futuros reels.
+                  {t('Regla persistente heredada por todos los futuros reels.', 'Persistent rule inherited by all future reels.')}
                 </p>
               </div>
               <button
@@ -777,7 +811,7 @@ export function ReelsStudioWorldView() {
                 ) : (
                   <Save className="h-3.5 w-3.5" />
                 )}
-                Guardar
+                {t('Guardar', 'Save')}
               </button>
             </div>
 
@@ -786,7 +820,7 @@ export function ReelsStudioWorldView() {
               onChange={(e) => setStyleDraft(e.target.value)}
               rows={15}
               className="mt-3 w-full flex-1 rounded-2xl border border-white/12 bg-black/55 p-3.5 font-mono text-xs leading-relaxed text-white/90 outline-none focus:border-white/30"
-              placeholder="# Reglas de Estilo..."
+              placeholder={t('# Reglas de Estilo...', '# Style Rules...')}
             />
           </div>
         </section>
@@ -797,7 +831,7 @@ export function ReelsStudioWorldView() {
         <section className="grid gap-4 lg:grid-cols-12">
           <div className="mg-glass space-y-4 rounded-3xl p-4 sm:p-5 lg:col-span-7">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-white">4. Generador y Renderizado 9:16</h2>
+              <h2 className="text-base font-bold text-white">{t('4. Generador y Renderizado 9:16', '4. 9:16 Generator & Render')}</h2>
               <div className="rtv-segmented flex gap-1">
                 <button
                   type="button"
@@ -806,7 +840,7 @@ export function ReelsStudioWorldView() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  Guion (Edge TTS)
+                  {t('Guion (Edge TTS)', 'Script (Edge TTS)')}
                 </button>
                 <button
                   type="button"
@@ -815,33 +849,33 @@ export function ReelsStudioWorldView() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white"
                 >
                   <Mic className="h-3.5 w-3.5" />
-                  Audio propio
+                  {t('Audio propio', 'Own audio')}
                 </button>
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-white/80">Título (opcional)</label>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Título (opcional)', 'Title (optional)')}</label>
                 <input
                   type="text"
                   value={reelTitle}
                   onChange={(e) => setReelTitle(e.target.value)}
-                  placeholder="Ej. Top 3 trucos virales"
+                  placeholder={t('Ej. Top 3 trucos virales', 'e.g. Top 3 viral tricks')}
                   className="w-full rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-xs text-white outline-none focus:border-white/35"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-white/80">
-                  Vídeo base en Videos/ (opcional)
+                  {t('Vídeo base en Videos/ (opcional)', 'Base video in Videos/ (optional)')}
                 </label>
                 <select
                   value={selectedVideoFile}
                   onChange={(e) => setSelectedVideoFile(e.target.value)}
                   className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white outline-none"
                 >
-                  <option value="">Automático (primer vídeo o fondo oscuro 9:16)</option>
+                  <option value="">{t('Automático (primer vídeo o fondo oscuro 9:16)', 'Auto (first video or dark 9:16 backdrop)')}</option>
                   {videoFiles.map((f) => (
                     <option key={f.name} value={f.name}>
                       {f.name} ({formatBytes(f.sizeBytes)})
@@ -856,7 +890,7 @@ export function ReelsStudioWorldView() {
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-white/80">
-                      Voz neuronal (Edge TTS)
+                      {t('Voz neuronal (Edge TTS)', 'Neural voice (Edge TTS)')}
                     </label>
                     <select
                       value={selectedVoice}
@@ -872,7 +906,7 @@ export function ReelsStudioWorldView() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-white/80">
-                      Idioma subtítulos (Whisper)
+                      {t('Idioma subtítulos (Whisper)', 'Subtitle language (Whisper)')}
                     </label>
                     <select
                       value={selectedLanguage}
@@ -888,13 +922,16 @@ export function ReelsStudioWorldView() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-white/80">
-                    Guion narrado
+                    {t('Guion narrado', 'Narrated script')}
                   </label>
                   <textarea
                     value={scriptText}
                     onChange={(e) => setScriptText(e.target.value)}
                     rows={5}
-                    placeholder="Escribe aquí el guion del reel. Edge TTS generará la voz, Whisper sincronizará los subtítulos y FFmpeg + HyperFrames aplicarán estilo.md…"
+                    placeholder={t(
+                      'Escribe aquí el guion del reel. Edge TTS generará la voz, Whisper sincronizará los subtítulos y FFmpeg + HyperFrames aplicarán estilo.md…',
+                      'Write your reel script here. Edge TTS generates the voice, Whisper syncs subtitles, and FFmpeg + HyperFrames apply estilo.md…'
+                    )}
                     className="w-full rounded-2xl border border-white/15 bg-black/45 p-3 text-sm text-white outline-none focus:border-white/35"
                   />
                 </div>
@@ -902,14 +939,14 @@ export function ReelsStudioWorldView() {
             ) : (
               <div>
                 <label className="mb-1 block text-xs font-semibold text-white/80">
-                  Seleccionar audio subido en Videos/
+                  {t('Seleccionar audio subido en Videos/', 'Select audio uploaded to Videos/')}
                 </label>
                 <select
                   value={selectedAudioFile}
                   onChange={(e) => setSelectedAudioFile(e.target.value)}
                   className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white outline-none"
                 >
-                  <option value="">-- Elige un .mp3 / .wav / .m4a --</option>
+                  <option value="">{t('-- Elige un .mp3 / .wav / .m4a --', '-- Choose an .mp3 / .wav / .m4a --')}</option>
                   {audioFiles.map((f) => (
                     <option key={f.name} value={f.name}>
                       {f.name} ({formatBytes(f.sizeBytes)})
@@ -918,7 +955,7 @@ export function ReelsStudioWorldView() {
                 </select>
                 {audioFiles.length === 0 && (
                   <p className="mt-1.5 text-xs text-amber-200/80">
-                    Sube primero tu archivo de audio en el Paso 1 (carpeta <code>Videos/</code>).
+                    {t('Sube primero tu archivo de audio en el Paso 1 (carpeta', 'Upload your audio file in Step 1 first (folder')} <code>Videos/</code>).
                   </p>
                 )}
               </div>
@@ -932,7 +969,7 @@ export function ReelsStudioWorldView() {
                   onChange={(e) => setUseStyleGuide(e.target.checked)}
                   className="rounded border-white/30 bg-black"
                 />
-                Aplicar reglas de <code>reglas/estilo.md</code>
+                {t('Aplicar reglas de', 'Apply rules from')} <code>reglas/estilo.md</code>
               </label>
               <label className="inline-flex cursor-pointer items-center gap-2">
                 <input
@@ -942,7 +979,7 @@ export function ReelsStudioWorldView() {
                   className="rounded border-white/30 bg-black"
                 />
                 <Volume2 className="h-3.5 w-3.5 text-white/60" />
-                Transiciones con whoosh
+                {t('Transiciones con whoosh', 'Whoosh transitions')}
               </label>
             </div>
 
@@ -957,7 +994,7 @@ export function ReelsStudioWorldView() {
               ) : (
                 <Play className="h-4 w-4" />
               )}
-              {activeJob?.status === 'running' ? 'Renderizando Reel…' : 'Renderizar Reel (9:16)'}
+              {activeJob?.status === 'running' ? t('Renderizando Reel…', 'Rendering Reel…') : t('Renderizar Reel (9:16)', 'Render Reel (9:16)')}
             </button>
 
             {/* Live Progress Bar 0% -> 100% */}
@@ -994,7 +1031,7 @@ export function ReelsStudioWorldView() {
 
           {/* Right Column: Preview & Exportar/ gallery */}
           <div className="mg-glass flex flex-col space-y-4 rounded-3xl p-4 sm:p-5 lg:col-span-5">
-            <h3 className="text-sm font-bold text-white">Vista Previa y Exportar/</h3>
+            <h3 className="text-sm font-bold text-white">{t('Vista Previa y Exportar/', 'Preview & Exportar/')}</h3>
 
             {previewUrl ? (
               <div className="space-y-2.5">
@@ -1011,21 +1048,24 @@ export function ReelsStudioWorldView() {
                   className="mg-glass-pill flex w-full items-center justify-center gap-2 py-2.5 text-xs font-bold text-white"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Descargar MP4
+                  {t('Descargar MP4', 'Download MP4')}
                 </a>
               </div>
             ) : (
               <div className="flex aspect-[9/16] max-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/35 p-6 text-center">
                 <Clapperboard className="h-8 w-8 text-white/35" />
                 <p className="mt-2 text-xs text-white/55">
-                  Aquí aparecerá la vista previa vertical 9:16 al finalizar el renderizado.
+                  {t(
+                    'Aquí aparecerá la vista previa vertical 9:16 al finalizar el renderizado.',
+                    'Your vertical 9:16 preview will appear here once rendering finishes.'
+                  )}
                 </p>
               </div>
             )}
 
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-white/75">
-                Últimos renders en Exportar/ ({workspace?.folders.Exportar.length || 0})
+                {t(`Últimos renders en Exportar/ (${workspace?.folders.Exportar.length || 0})`, `Recent renders in Exportar/ (${workspace?.folders.Exportar.length || 0})`)}
               </p>
               <div className="max-h-40 space-y-1.5 overflow-y-auto custom-scrollbar">
                 {(workspace?.folders.Exportar || []).map((item) => (
@@ -1044,7 +1084,7 @@ export function ReelsStudioWorldView() {
                     <a
                       href={`${item.url}?download=1`}
                       className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-white"
-                      title="Descargar"
+                      title={t('Descargar', 'Download')}
                     >
                       <Download className="h-3.5 w-3.5" />
                     </a>

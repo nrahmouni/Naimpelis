@@ -615,6 +615,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
 
         {movieRecapModalOpen && (
           <MovieRecapStudioModal
+            lang={lang}
             roomId={roomId}
             hasConnectedSmartTv={hasConnectedSmartTv}
             onPlayVideo={p.onPlayCustomUrl}

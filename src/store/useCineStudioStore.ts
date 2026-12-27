@@ -22,6 +22,10 @@ import {
   mergeSsePayloadIntoProject,
 } from './cineStudioStoreHelpers';
 
+function csMsg(es: string, en: string): string {
+  return typeof document !== 'undefined' && document.documentElement.lang === 'en' ? en : es;
+}
+
 export interface CineStudioSyncCheckResult {
   earlyUrl: string;
   lateUrl: string;
@@ -185,13 +189,13 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       const stillAnalyzing = project.status === 'analyzing';
       const nextError =
         isTargetActive && project.status === 'failed'
-          ? project.error || project.statusMessage || 'Error exportando el vídeo'
+          ? project.error || project.statusMessage || csMsg('Error exportando el vídeo', 'Error exporting video')
           : isTargetActive && (project.status === 'rendering' || project.status === 'completed')
             ? null
             : state.error;
       const nextRenderError =
         isTargetActive && project.status === 'failed'
-          ? project.error || project.statusMessage || 'Error exportando el vídeo'
+          ? project.error || project.statusMessage || csMsg('Error exportando el vídeo', 'Error exporting video')
           : isTargetActive && (project.status === 'rendering' || project.status === 'completed')
             ? null
             : state.renderError;
@@ -338,11 +342,11 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
             }
           } else {
             const json = (await res.json().catch(() => ({}))) as { error?: string };
-            set({ error: json.error || `No se pudieron guardar los cambios (HTTP ${res.status}).` });
+            set({ error: json.error || csMsg(`No se pudieron guardar los cambios (HTTP ${res.status}).`, `Could not save changes (HTTP ${res.status}).`) });
           }
         } catch (err) {
           set({
-            error: (err as Error)?.message || 'Error de red guardando los cambios del proyecto.',
+            error: (err as Error)?.message || csMsg('Error de red guardando los cambios del proyecto.', 'Network error saving project changes.'),
           });
         } finally {
           if (patchSeqByProject.get(projectId) === seq) {
@@ -411,7 +415,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       try {
         const res = await fetch('/api/cinestudio/projects');
         if (!res.ok) {
-          set({ error: `No se pudo cargar la lista de proyectos (HTTP ${res.status}).` });
+          set({ error: csMsg(`No se pudo cargar la lista de proyectos (HTTP ${res.status}).`, `Could not load project list (HTTP ${res.status}).`) });
           return;
         }
         const json = (await res.json()) as { projects?: CineStudioProject[] };
@@ -434,7 +438,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         });
       } catch (err) {
         set({
-          error: (err as Error)?.message || 'Error cargando los proyectos de CineStudio Pro.',
+          error: (err as Error)?.message || csMsg('Error cargando los proyectos de CineStudio Pro.', 'Error loading CineStudio Pro projects.'),
         });
       }
     },
@@ -460,7 +464,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         set({
           activeProject: local,
           selectedSceneId: local.scenes[0]?.id || null,
-          error: local.status === 'failed' ? local.error || local.statusMessage || 'Error exportando el vídeo' : null,
+          error: local.status === 'failed' ? local.error || local.statusMessage || csMsg('Error exportando el vídeo', 'Error exporting video') : null,
         });
       }
       try {
@@ -479,11 +483,11 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
             }
           }
         } else {
-          set({ error: `No se pudo abrir el proyecto (HTTP ${res.status}).` });
+          set({ error: csMsg(`No se pudo abrir el proyecto (HTTP ${res.status}).`, `Could not open project (HTTP ${res.status}).`) });
         }
       } catch (err) {
         if (ctrl.signal.aborted || mySeq !== selectProjectSeq) return;
-        set({ error: (err as Error)?.message || 'Error abriendo el proyecto seleccionado.' });
+        set({ error: (err as Error)?.message || csMsg('Error abriendo el proyecto seleccionado.', 'Error opening selected project.') });
       }
     },
 
@@ -509,7 +513,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.project) {
-          set({ analyzing: false, error: json.error || 'No se pudo analizar la película' });
+          set({ analyzing: false, error: json.error || csMsg('No se pudo analizar la película', 'Could not analyze movie') });
           return null;
         }
         const proj = json.project;
@@ -526,7 +530,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       } catch (err) {
         set({
           analyzing: false,
-          error: (err as Error)?.message || 'Error conectando con CineStudio Pro',
+          error: (err as Error)?.message || csMsg('Error conectando con CineStudio Pro', 'Error connecting to CineStudio Pro'),
         });
         return null;
       }
@@ -630,7 +634,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       if (!proj) return;
       const next = applySplitScene(proj.scenes, sceneId, generateUniqueSceneId('sc'));
       if (!next) {
-        set({ error: 'Esta escena es demasiado corta para dividirse en dos tomas válidas.' });
+        set({ error: csMsg('Esta escena es demasiado corta para dividirse en dos tomas válidas.', 'This scene is too short to split into two valid shots.') });
         return;
       }
       await get().patchProject({ scenes: next }, true);
@@ -664,7 +668,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.project) {
-          set({ error: json.error || 'No se pudo regenerar la locución' });
+          set({ error: json.error || csMsg('No se pudo regenerar la locución', 'Could not regenerate voiceover') });
           return false;
         }
         applyProjectState(json.project);
@@ -698,18 +702,18 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.project) {
-          set({ copilotLoading: false, error: json.error || 'El Copiloto no pudo aplicar el cambio' });
+          set({ copilotLoading: false, error: json.error || csMsg('El Copiloto no pudo aplicar el cambio', 'Copilot could not apply the change') });
           return null;
         }
         applyProjectState(json.project);
         set({
           copilotLoading: false,
-          copilotSummary: json.summary || 'Edición aplicada',
+          copilotSummary: json.summary || csMsg('Edición aplicada', 'Edit applied'),
           hasUnrenderedChanges: get().hasUnrenderedChanges || proj.status === 'completed',
         });
         return json.summary || null;
       } catch (err) {
-        set({ copilotLoading: false, error: (err as Error)?.message || 'Error aplicando edición local' });
+        set({ copilotLoading: false, error: (err as Error)?.message || csMsg('Error aplicando edición local', 'Error applying local edit') });
         return null;
       }
     },
@@ -742,7 +746,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         if (!res.ok || !json.project) {
           set({
             aiAssistAction: null,
-            error: json.error || 'No se pudo ejecutar la herramienta local',
+            error: json.error || csMsg('No se pudo ejecutar la herramienta local', 'Could not run local tool'),
           });
           return null;
         }
@@ -753,7 +757,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           fallbackReason: json.fallbackReason,
           model: json.model || 'deterministic-nle',
           durationMs: typeof json.durationMs === 'number' ? json.durationMs : 0,
-          summary: json.summary || 'Ajuste aplicado',
+          summary: json.summary || csMsg('Ajuste aplicado', 'Adjustment applied'),
           generatedText: json.generatedText,
           items: json.items,
         };
@@ -767,7 +771,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       } catch (err) {
         set({
           aiAssistAction: null,
-          error: (err as Error)?.message || 'Error ejecutando la herramienta local en CineStudio',
+          error: (err as Error)?.message || csMsg('Error ejecutando la herramienta local en CineStudio', 'Error running local tool in CineStudio'),
         });
         return null;
       }
@@ -799,7 +803,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         if (!res.ok || !json.project) {
           set({
             reimportingJson: false,
-            error: json.error || 'No se pudo importar el JSON corregido',
+            error: json.error || csMsg('No se pudo importar el JSON corregido', 'Could not import corrected JSON'),
           });
           return false;
         }
@@ -807,13 +811,13 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         set({
           reimportingJson: false,
           hasUnrenderedChanges: true,
-          copilotSummary: 'JSON corregido aplicado con caché de locuciones preservado.',
+          copilotSummary: csMsg('JSON corregido aplicado con caché de locuciones preservado.', 'Corrected JSON applied with cached voiceovers preserved.'),
         });
         return true;
       } catch (err) {
         set({
           reimportingJson: false,
-          error: (err as Error)?.message || 'Error conectando para reimportar el JSON',
+          error: (err as Error)?.message || csMsg('Error conectando para reimportar el JSON', 'Error connecting to re-import JSON'),
         });
         return false;
       }
@@ -839,7 +843,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         };
         if (json.project) applyProjectState(json.project);
         if (!res.ok) {
-          set({ sourceSwitchError: json.error || 'No se pudieron consultar los servidores disponibles.' });
+          set({ sourceSwitchError: json.error || csMsg('No se pudieron consultar los servidores disponibles.', 'Could not check available servers.') });
           return [];
         }
         const list = Array.isArray(json.availableSources) ? json.availableSources : [];
@@ -850,7 +854,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       } catch (err) {
         set({
           sourceSwitchError:
-            (err as Error)?.message || 'Error consultando servidores compatibles.',
+            (err as Error)?.message || csMsg('Error consultando servidores compatibles.', 'Error checking compatible servers.'),
         });
         return [];
       } finally {
@@ -861,7 +865,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     switchProjectSource: async (opts) => {
       const proj = get().activeProject;
       if (!proj || get().switchingSource) {
-        return { ok: false, error: 'Operación en curso.' };
+        return { ok: false, error: csMsg('Operación en curso.', 'Operation in progress.') };
       }
       set({ switchingSource: true, sourceSwitchError: null });
       try {
@@ -879,7 +883,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.project) {
-          const msg = json.error || 'No se pudo cambiar la fuente de vídeo.';
+          const msg = json.error || csMsg('No se pudo cambiar la fuente de vídeo.', 'Could not switch video source.');
           set({ sourceSwitchError: msg });
           return { ok: false, error: msg };
         }
@@ -888,7 +892,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         return { ok: true, label: json.activeSource?.label };
       } catch (err) {
         const msg =
-          (err as Error)?.message || 'Error conectando para cambiar la fuente de vídeo.';
+          (err as Error)?.message || csMsg('Error conectando para cambiar la fuente de vídeo.', 'Error connecting to switch video source.');
         set({ sourceSwitchError: msg });
         return { ok: false, error: msg };
       } finally {
@@ -898,7 +902,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
 
     autoCalibrateSrt: async (opts) => {
       if (get().calibratingSrt) {
-        return { ok: false, error: 'Calibración en curso.' };
+        return { ok: false, error: csMsg('Calibración en curso.', 'Calibration in progress.') };
       }
       set({ calibratingSrt: true });
       try {
@@ -921,7 +925,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         if (!res.ok || !json.ok) {
           return {
             ok: false,
-            error: json.error || 'No se pudo auto-calibrar el archivo .SRT.',
+            error: json.error || csMsg('No se pudo auto-calibrar el archivo .SRT.', 'Could not auto-calibrate .SRT file.'),
           };
         }
         if (json.project) applyProjectState(json.project);
@@ -937,7 +941,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       } catch (err) {
         return {
           ok: false,
-          error: (err as Error)?.message || 'Error conectando para calibrar SRT.',
+          error: (err as Error)?.message || csMsg('Error conectando para calibrar SRT.', 'Error connecting to calibrate SRT.'),
         };
       } finally {
         set({ calibratingSrt: false });
@@ -947,7 +951,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     checkSyncTwoPoint: async (srtText) => {
       const proj = get().activeProject;
       if (!proj || get().syncCheckLoading) {
-        return { ok: false, error: 'Operación en curso.' };
+        return { ok: false, error: csMsg('Operación en curso.', 'Operation in progress.') };
       }
       set({ syncCheckLoading: true });
       try {
@@ -966,7 +970,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         if (!res.ok || !json.ok || !json.earlyUrl || !json.lateUrl) {
           return {
             ok: false,
-            error: json.error || 'No se pudieron generar los clips de comprobación de sincronía.',
+            error: json.error || csMsg('No se pudieron generar los clips de comprobación de sincronía.', 'Could not generate sync check clips.'),
           };
         }
         set({
@@ -983,7 +987,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       } catch (err) {
         return {
           ok: false,
-          error: (err as Error)?.message || 'Error generando comprobación de sincronía.',
+          error: (err as Error)?.message || csMsg('Error generando comprobación de sincronía.', 'Error generating sync check.'),
         };
       } finally {
         set({ syncCheckLoading: false });
@@ -995,7 +999,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     normalizeFraming: async (framingMode) => {
       const proj = get().activeProject;
       if (!proj || get().normalizingFraming) {
-        return { ok: false, error: 'Operación en curso.' };
+        return { ok: false, error: csMsg('Operación en curso.', 'Operation in progress.') };
       }
       set({ normalizingFraming: true });
       try {
@@ -1013,13 +1017,13 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.ok || !json.project) {
-          return { ok: false, error: json.error || 'No se pudo unificar el encuadre.' };
+          return { ok: false, error: json.error || csMsg('No se pudo unificar el encuadre.', 'Could not unify framing.') };
         }
         applyProjectState(json.project);
         set({ hasUnrenderedChanges: json.project.status === 'completed' ? true : get().hasUnrenderedChanges });
         return { ok: true };
       } catch (err) {
-        return { ok: false, error: (err as Error)?.message || 'Error unificando el encuadre.' };
+        return { ok: false, error: (err as Error)?.message || csMsg('Error unificando el encuadre.', 'Error unifying framing.') };
       } finally {
         set({ normalizingFraming: false });
       }
@@ -1028,7 +1032,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     adaptVoiceAccent: async (targetVariant) => {
       const proj = get().activeProject;
       if (!proj || get().adaptingVoiceAccent) {
-        return { ok: false, error: 'Operación en curso.' };
+        return { ok: false, error: csMsg('Operación en curso.', 'Operation in progress.') };
       }
       set({ adaptingVoiceAccent: true });
       try {
@@ -1046,13 +1050,13 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.ok || !json.project) {
-          return { ok: false, error: json.error || 'No se pudo adaptar la voz al acento.' };
+          return { ok: false, error: json.error || csMsg('No se pudo adaptar la voz al acento.', 'Could not adapt voice accent.') };
         }
         applyProjectState(json.project);
         set({ hasUnrenderedChanges: json.project.status === 'completed' ? true : get().hasUnrenderedChanges });
         return { ok: true };
       } catch (err) {
-        return { ok: false, error: (err as Error)?.message || 'Error adaptando la voz.' };
+        return { ok: false, error: (err as Error)?.message || csMsg('Error adaptando la voz.', 'Error adapting voice.') };
       } finally {
         set({ adaptingVoiceAccent: false });
       }
@@ -1061,7 +1065,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     renderPartHookB: async (partNumber, override) => {
       const proj = get().activeProject;
       if (!proj || get().hookBRenderingPart !== null) {
-        return { ok: false, error: 'Renderizado de Gancho B en curso.' };
+        return { ok: false, error: csMsg('Renderizado de Gancho B en curso.', 'Hook B render in progress.') };
       }
       set({ hookBRenderingPart: partNumber, error: null });
       try {
@@ -1080,12 +1084,12 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.ok || !json.project) {
-          return { ok: false, error: json.error || 'No se pudo generar el MP4 con Gancho B.' };
+          return { ok: false, error: json.error || csMsg('No se pudo generar el MP4 con Gancho B.', 'Could not generate Hook B MP4.') };
         }
         applyProjectState(json.project);
         return { ok: true, usedCachedTail: Boolean(json.usedCachedTail) };
       } catch (err) {
-        return { ok: false, error: (err as Error)?.message || 'Error generando Gancho B.' };
+        return { ok: false, error: (err as Error)?.message || csMsg('Error generando Gancho B.', 'Error generating Hook B.') };
       } finally {
         set({ hookBRenderingPart: null });
       }
@@ -1094,7 +1098,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     exportPartCoverPng: async (partNumber) => {
       const proj = get().activeProject;
       if (!proj || get().coverExportingPart !== null) {
-        return { ok: false, error: 'Exportación de portada en curso.' };
+        return { ok: false, error: csMsg('Exportación de portada en curso.', 'Cover export in progress.') };
       }
       set({ coverExportingPart: partNumber, error: null });
       try {
@@ -1114,7 +1118,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.ok || !json.project) {
-          return { ok: false, error: json.error || 'No se pudo exportar la portada PNG.' };
+          return { ok: false, error: json.error || csMsg('No se pudo exportar la portada PNG.', 'Could not export cover PNG.') };
         }
         applyProjectState(json.project);
         return {
@@ -1123,7 +1127,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           coverPngFileName: json.coverPngFileName,
         };
       } catch (err) {
-        return { ok: false, error: (err as Error)?.message || 'Error generando portada PNG.' };
+        return { ok: false, error: (err as Error)?.message || csMsg('Error generando portada PNG.', 'Error generating cover PNG.') };
       } finally {
         set({ coverExportingPart: null });
       }
@@ -1132,7 +1136,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     renderViralClip: async (clipId) => {
       const proj = get().activeProject;
       if (!proj || get().renderingViralClipId !== null) {
-        return { ok: false, error: 'Renderizado de clip viral en curso.' };
+        return { ok: false, error: csMsg('Renderizado de clip viral en curso.', 'Viral clip render in progress.') };
       }
       set({ renderingViralClipId: clipId, error: null });
       try {
@@ -1151,7 +1155,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok || !json.ok || !json.project) {
-          return { ok: false, error: json.error || 'No se pudo renderizar el clip viral.' };
+          return { ok: false, error: json.error || csMsg('No se pudo renderizar el clip viral.', 'Could not render viral clip.') };
         }
         applyProjectState(json.project);
         return {
@@ -1159,7 +1163,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           renderedCount: Array.isArray(json.rendered) ? json.rendered.length : 1,
         };
       } catch (err) {
-        return { ok: false, error: (err as Error)?.message || 'Error renderizando el clip viral.' };
+        return { ok: false, error: (err as Error)?.message || csMsg('Error renderizando el clip viral.', 'Error rendering viral clip.') };
       } finally {
         set({ renderingViralClipId: null });
       }
@@ -1196,7 +1200,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         if (!res.ok || !json.project) {
           const errMsg =
             json.error ||
-            `No se pudo iniciar la exportación MP4 (HTTP ${res.status}).`;
+            csMsg(`No se pudo iniciar la exportación MP4 (HTTP ${res.status}).`, `Could not start MP4 export (HTTP ${res.status}).`);
           set({
             error: errMsg,
             renderError: errMsg,
@@ -1210,7 +1214,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       } catch (err) {
         const errMsg =
           (err as Error)?.message ||
-          'No se pudo conectar con el servidor para iniciar la exportación MP4.';
+          csMsg('No se pudo conectar con el servidor para iniciar la exportación MP4.', 'Could not connect to server to start MP4 export.');
         set({
           error: errMsg,
           renderError: errMsg,
@@ -1235,12 +1239,12 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error?: string;
         };
         if (!res.ok) {
-          set({ error: json.error || `No se pudo cancelar el render (HTTP ${res.status}).` });
+          set({ error: json.error || csMsg(`No se pudo cancelar el render (HTTP ${res.status}).`, `Could not cancel render (HTTP ${res.status}).`) });
           return;
         }
         if (json.project) applyProjectState(json.project);
       } catch (err) {
-        set({ error: (err as Error)?.message || 'Error conectando para cancelar el renderizado.' });
+        set({ error: (err as Error)?.message || csMsg('Error conectando para cancelar el renderizado.', 'Error connecting to cancel render.') });
       }
     },
 
@@ -1254,7 +1258,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         });
         if (!res.ok) {
           const json = (await res.json().catch(() => ({}))) as { error?: string };
-          set({ error: json.error || `No se pudo eliminar el proyecto (HTTP ${res.status}).` });
+          set({ error: json.error || csMsg(`No se pudo eliminar el proyecto (HTTP ${res.status}).`, `Could not delete project (HTTP ${res.status}).`) });
           return false;
         }
         patchQueueByProject.delete(projectId);
@@ -1271,7 +1275,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         });
         return true;
       } catch (err) {
-        set({ error: (err as Error)?.message || 'Error eliminando el proyecto.' });
+        set({ error: (err as Error)?.message || csMsg('Error eliminando el proyecto.', 'Error deleting project.') });
         return false;
       }
     },

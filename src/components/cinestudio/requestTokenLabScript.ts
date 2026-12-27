@@ -8,7 +8,11 @@ interface TokenLabJobResponse {
   error?: string;
 }
 
-export async function requestTokenLabScript(prompt: string, signal: AbortSignal): Promise<string> {
+export async function requestTokenLabScript(
+  prompt: string,
+  signal: AbortSignal,
+  isEn = false
+): Promise<string> {
   const id = crypto.randomUUID();
   const url = endpoint + '/' + id;
   const cancel = () => {
@@ -42,15 +46,27 @@ export async function requestTokenLabScript(prompt: string, signal: AbortSignal)
         continue;
       }
       const result: TokenLabJobResponse = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'No se pudo consultar la generación.');
+      if (!response.ok) {
+        throw new Error(
+          result.error || (isEn ? 'Could not poll script generation.' : 'No se pudo consultar la generación.')
+        );
+      }
       accepted = true;
       if (result.status === 'ready' && typeof result.script === 'string') return result.script;
-      if (result.status === 'failed') throw new Error(result.error || 'AMD no pudo generar el guion.');
-      if (result.status === 'cancelled') throw new Error('Generación cancelada.');
+      if (result.status === 'failed') {
+        throw new Error(result.error || (isEn ? 'AMD could not generate the script.' : 'AMD no pudo generar el guion.'));
+      }
+      if (result.status === 'cancelled') {
+        throw new Error(isEn ? 'Generation cancelled.' : 'Generación cancelada.');
+      }
       await new Promise(resolve => setTimeout(resolve, 2200));
     }
     cancel();
-    throw new Error('No se pudo recuperar el resultado a tiempo. Puedes volver a intentarlo.');
+    throw new Error(
+      isEn
+        ? 'Could not retrieve the result in time. You can try again.'
+        : 'No se pudo recuperar el resultado a tiempo. Puedes volver a intentarlo.'
+    );
   } finally {
     signal.removeEventListener('abort', cancel);
   }

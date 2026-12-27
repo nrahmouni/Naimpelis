@@ -596,7 +596,11 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       useAppStore.getState().setActiveWorld('cinestudio');
                     }}
                     className={`min-w-0 min-h-11 px-3 py-2 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${spanLastOnMobile}`}
-                    title="Abrir esta película en CineStudio Pro"
+                    title={pickLang(lang, {
+                      es: 'Abrir esta película en CineStudio Pro',
+                      ca: 'Obrir aquesta pel·lícula a CineStudio Pro',
+                      en: 'Open this movie in CineStudio Pro',
+                    })}
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
                     <span className="truncate">CineStudio Pro</span>

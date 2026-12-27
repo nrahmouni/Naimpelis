@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, AudioLines, Check, Loader2, RefreshCw, Server } from 'lucide-react';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 interface WhisperHttpHealth {
   configured: boolean;
@@ -51,6 +52,7 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
   notify: _notify,
   onStatusChange,
 }) => {
+  const { t } = useCineStudioLang();
   const [status, setStatus] = useState<TranscriberStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
         });
         if (!res.ok) {
           if (mountedRef.current) {
-            setErrorMsg(`No se pudo comprobar el estado (HTTP ${res.status}).`);
+            setErrorMsg(t(`No se pudo comprobar el estado (HTTP ${res.status}).`, `Could not check status (HTTP ${res.status}).`));
           }
           return;
         }
@@ -95,7 +97,7 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') return;
         if (mountedRef.current) {
-          setErrorMsg('Error de red al comprobar el motor Whisper.');
+          setErrorMsg(t('Error de red al comprobar el motor Whisper.', 'Network error while checking the Whisper engine.'));
         }
       } finally {
         if (mountedRef.current && statusAbortRef.current === ac) {
@@ -103,7 +105,7 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
         }
       }
     },
-    [onStatusChange]
+    [onStatusChange, t]
   );
 
   useEffect(() => {
@@ -114,7 +116,7 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
     return (
       <div className="rounded-xl bg-[#08090F] border border-white/[0.08] px-3.5 py-2.5 flex items-center gap-2 text-xs text-zinc-400">
         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-        <span>Comprobando estado real de Whisper…</span>
+        <span>{t('Comprobando estado real de Whisper…', 'Checking Whisper status…')}</span>
       </div>
     );
   }
@@ -133,7 +135,7 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
           className="min-h-8 px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
         >
           <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-          <span>Reintentar</span>
+          <span>{t('Reintentar', 'Retry')}</span>
         </button>
       </div>
     );
@@ -147,19 +149,21 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
 
   const engineLabel =
     status.engine === 'whisper_http'
-      ? `Whisper HTTP conectado`
+      ? t('Whisper HTTP conectado', 'Whisper HTTP connected')
       : status.engine === 'whisper_cpp'
-        ? 'Whisper.cpp local activo'
+        ? t('Whisper.cpp local activo', 'Local Whisper.cpp active')
         : status.engine === 'ffmpeg_whisper'
-          ? 'FFmpeg Whisper local activo'
+          ? t('FFmpeg Whisper local activo', 'Local FFmpeg Whisper active')
           : httpStatus?.enabled
-            ? 'Whisper HTTP no accesible (fallback SRT)'
-            : 'Whisper HTTP desactivado (modo SRT/alineación)';
+            ? t('Whisper HTTP no accesible (fallback SRT)', 'Whisper HTTP unreachable (SRT fallback)')
+            : t('Whisper HTTP desactivado (modo SRT/alineación)', 'Whisper HTTP disabled (SRT/alignment mode)');
 
   const modelLabel = status.modelName || httpStatus?.model || 'small';
   const langLabel = (status.configuredLanguage || httpStatus?.language || 'es').toUpperCase();
   const fallbackLabel =
-    (status.fallbackPolicy || httpStatus?.fallback || 'srt') === 'srt' ? 'SRT calibrado' : 'Sin fallback';
+    (status.fallbackPolicy || httpStatus?.fallback || 'srt') === 'srt'
+      ? t('SRT calibrado', 'Calibrated SRT')
+      : t('Sin fallback', 'No fallback');
 
   return (
     <div
@@ -201,13 +205,13 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
             </p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-300">
               <span>
-                Motor: <strong className="text-white">{status.engine}</strong>
+                {t('Motor:', 'Engine:')} <strong className="text-white">{status.engine}</strong>
               </span>
               <span>
-                Modelo: <strong className="text-white">{modelLabel}</strong>
+                {t('Modelo:', 'Model:')} <strong className="text-white">{modelLabel}</strong>
               </span>
               <span>
-                Idioma env: <strong className="text-white">{langLabel}</strong>
+                {t('Idioma env:', 'Env language:')} <strong className="text-white">{langLabel}</strong>
               </span>
               <span>
                 Fallback: <strong className="text-white">{fallbackLabel}</strong>
@@ -221,14 +225,14 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
             </div>
             {queue && (queue.activeCount > 0 || queue.queuedCount > 0 || queue.cacheHits > 0) && (
               <p className="text-[11px] text-zinc-400 font-mono">
-                Cola: {queue.activeCount}/{queue.maxConcurrent} activo · {queue.queuedCount} en espera · caché:{' '}
+                {t('Cola:', 'Queue:')} {queue.activeCount}/{queue.maxConcurrent} {t('activo', 'active')} · {queue.queuedCount} {t('en espera', 'queued')} · {t('caché:', 'cache:')}{' '}
                 {queue.cacheHits} hits
               </p>
             )}
             {!isWhisperReady && (httpStatus?.errorReason || status.installHint) && (
               <p className="text-[11px] text-amber-200/90 leading-relaxed">
                 {httpStatus?.errorReason && httpStatus.enabled
-                  ? `Motivo: ${httpStatus.errorReason}. ${status.installHint || ''}`
+                  ? `${t('Motivo:', 'Reason:')} ${httpStatus.errorReason}. ${status.installHint || ''}`
                   : status.installHint}
               </p>
             )}
@@ -239,7 +243,7 @@ export const StudioTranscriberStatusCard: React.FC<StudioTranscriberStatusCardPr
           type="button"
           onClick={() => void loadStatus(true)}
           disabled={loading}
-          aria-label="Comprobar conexión real con Whisper"
+          aria-label={t('Comprobar conexión real con Whisper', 'Check Whisper connection')}
           className="min-h-8 min-w-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-zinc-300 cursor-pointer shrink-0 disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

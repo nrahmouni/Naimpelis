@@ -219,7 +219,11 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   const deviceAndSystemActions = [
     {
       id: 'cinestudio-pro-launch',
-      title: 'CineStudio Pro · Nuevo Montaje',
+      title: pickLang(lang, {
+        es: 'CineStudio Pro · Nuevo Montaje',
+        ca: 'CineStudio Pro · Nou Muntatge',
+        en: 'CineStudio Pro · New Edit',
+      }),
       subtitle: pickLang(lang, {
         es: 'Timeline multipista, voz neural, karaoke .ass y descarga HD',
         ca: 'Timeline multipista, veu neural, karaoke .ass i descàrrega HD',

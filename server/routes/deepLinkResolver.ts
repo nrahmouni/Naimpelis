@@ -1145,6 +1145,9 @@ export async function resolveDeepLinkTarget(
         cineCategory: target.cineCategory,
         futbolTab: target.futbolTab,
       });
+      const isEnRoute =
+        /^\/en(\/|$)/i.test(pathname) ||
+        /(?:^|&)lang=en(?:&|$)/i.test(search.replace(/^\?/, ''));
       const worldLabels: Record<string, string> = {
         cine: target.cineTab === 'series' ? 'Catálogo de Series HD' : 'Catálogo de Cine y Estrenos 4K',
         futbol: 'Fútbol en Directo y Marcadores',
@@ -1162,8 +1165,12 @@ export async function resolveDeepLinkTarget(
         music: 'Riffan Music — Canciones, Letras Sincronizadas, Videoclips HD y Radios 24/7',
         server: 'Servidores y Catálogo Total — Xtream Multi-Proveedor HD/4K',
         mas: 'Más Mundos, Salas, Música y Servidores',
-        drive: 'Mi Google Drive — Goles, Resúmenes de Partidos y Películas 10 min',
-        cinestudio: 'CineStudio Pro NLE — Editor Multipista de Resúmenes de Películas',
+        drive: isEnRoute
+          ? 'My Google Drive — Goals, Match Recaps & Movie Recaps'
+          : 'Mi Google Drive — Goles, Resúmenes de Partidos y Películas 10 min',
+        cinestudio: isEnRoute
+          ? 'CineStudio Pro NLE — Multi-Track Movie Recap Editor'
+          : 'CineStudio Pro NLE — Editor Multipista de Resúmenes de Películas',
         especial: 'Especial Champions League — Directo y Señales Verificadas',
         mi_lista: 'Mi lista — Películas, Series y Canales Guardados',
       };

@@ -848,6 +848,27 @@ export const CINE_STUDIO_VOICES = [
 
 export type CineStudioVoiceEntry = (typeof CINE_STUDIO_VOICES)[number];
 
+const CINE_STUDIO_VOICE_LABELS_EN: Record<string, string> = {
+  'es-ES-AlvaroNeural': 'Álvaro (Spain · Movie Narrator · Recommended)',
+  'es-ES-XimenaNeural': 'Ximena (Spain · Clear & Dynamic)',
+  'es-MX-JorgeNeural': 'Jorge (Latin AM MX · Epic Recap)',
+  'es-MX-DaliaNeural': 'Dalia (Latin AM MX · Dynamic Viral)',
+  'es-US-AlonsoNeural': 'Alonso (Neutral Latin US · Narrator)',
+  'es-CO-GonzaloNeural': 'Gonzalo (Latin AM CO · Documentary)',
+  'es-AR-TomasNeural': 'Tomás (Rioplatense · Narrator)',
+  'en-US-ChristopherNeural': 'Christopher (English US · Movie Narrator)',
+  'en-US-AriaNeural': 'Aria (English US · Dynamic Storyteller)',
+  'en-GB-RyanNeural': 'Ryan (English UK · Cinema Narrator)',
+  'en-GB-SoniaNeural': 'Sonia (English UK · Clear Narrative)',
+  'en-US-AndrewMultilingualNeural': 'Andrew (Multilingual ES + EN · Cinema/Recap)',
+  'en-US-BrianMultilingualNeural': 'Brian (Multilingual ES + EN · Documentary)',
+  'en-US-EmmaMultilingualNeural': 'Emma (Multilingual ES + EN · Narrative)',
+};
+
+export function getCineStudioVoiceLabel(voice: CineStudioVoiceEntry, isEn: boolean): string {
+  return isEn ? CINE_STUDIO_VOICE_LABELS_EN[voice.id] || voice.label : voice.label;
+}
+
 export function normalizeDubbingVariant(
   dubbingVariant?: string,
   preferLang?: string

@@ -1,15 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { buildAuthHeaders } from '../../firebase';
+import { useCineStudioLang } from './cineStudioLangContext';
 
-const labels: Record<string, string> = {
-  hook: 'Fuerza del gancho',
-  clarity: 'Claridad',
-  spoilers: 'Riesgo de spoilers',
-};
 type Rating = { id: string; level: string; confidence: number | null };
 type Review = { script: string; ratings?: Rating[]; error?: string };
 
 export function StudioTokenLabReview({ script }: { script: string }) {
+  const { t } = useCineStudioLang();
+  const labels: Record<string, string> = {
+    hook: t('Fuerza del gancho', 'Hook strength'),
+    clarity: t('Claridad', 'Clarity'),
+    spoilers: t('Riesgo de spoilers', 'Spoiler risk'),
+  };
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Review | null>(null);
@@ -30,13 +32,18 @@ export function StudioTokenLabReview({ script }: { script: string }) {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !Array.isArray(data.review)) {
-        throw new Error(data.error || 'No se pudo completar la revisión.');
+        throw new Error(data.error || t('No se pudo completar la revisión.', 'Could not complete the review.'));
       }
       if (!controller.signal.aborted) setResult({ script, ratings: data.review });
     } catch (error) {
       if (!controller.signal.aborted) {
-        setResult({ script, error: error instanceof Error && !(error instanceof TypeError)
-          ? error.message : 'La conexión se interrumpió durante la revisión.' });
+        setResult({
+          script,
+          error:
+            error instanceof Error && !(error instanceof TypeError)
+              ? error.message
+              : t('La conexión se interrumpió durante la revisión.', 'Connection was interrupted during review.'),
+        });
       }
     } finally {
       request.current = null;
@@ -48,7 +55,7 @@ export function StudioTokenLabReview({ script }: { script: string }) {
   return (
     <div className="space-y-2">
       <button type="button" className="cs-btn cs-btn-sm" disabled={busy} onClick={() => void review()}>
-        {busy ? 'Revisando con AMD…' : 'Revisar guion con AMD'}
+        {busy ? t('Revisando con AMD…', 'Reviewing with AMD…') : t('Revisar guion con AMD', 'Review script with AMD')}
       </button>
       {current?.error && <p role="status" className="text-sm text-rose-400">{current.error}</p>}
       {current?.ratings && (
@@ -57,11 +64,18 @@ export function StudioTokenLabReview({ script }: { script: string }) {
             {current.ratings.map(rating => (
               <div key={rating.id} className="flex flex-wrap justify-between gap-2">
                 <dt>{labels[rating.id]}</dt>
-                <dd>{rating.level}{rating.confidence !== null ? ' · ' + Math.round(rating.confidence * 100) + '% confianza' : ''}</dd>
+                <dd>
+                  {rating.level}
+                  {rating.confidence !== null
+                    ? ' · ' + Math.round(rating.confidence * 100) + t('% confianza', '% confidence')
+                    : ''}
+                </dd>
               </div>
             ))}
           </dl>
-          <p className="text-xs text-zinc-400">Estimación basada en un extracto del guion.</p>
+          <p className="text-xs text-zinc-400">
+            {t('Estimación basada en un extracto del guion.', 'Estimate based on an excerpt of the script.')}
+          </p>
         </div>
       )}
     </div>

@@ -10,6 +10,7 @@ import {
   normalizeCaptionWords,
 } from '../../../shared/studioCaptionMotion';
 import { getCaptionStudioPresetSpec } from '../../../shared/cineStudioViralStudio';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 export function StudioMotionCaptionPreview({
   scene,
@@ -20,6 +21,7 @@ export function StudioMotionCaptionPreview({
   preset: CineStudioSubtitlePreset;
   text: string;
 }) {
+  const { t } = useCineStudioLang();
   const reduced = useReducedMotion();
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -122,7 +124,7 @@ export function StudioMotionCaptionPreview({
               setPlaying(!playing);
             }}
           >
-            {playing ? 'Pausar' : 'Animar subtítulos'}
+            {playing ? t('Pausar', 'Pause') : t('Animar subtítulos', 'Animate captions')}
           </button>
           <span className="tabular-nums">{time.toFixed(1)} s</span>
         </div>
@@ -132,7 +134,7 @@ export function StudioMotionCaptionPreview({
           max={duration}
           step={0.02}
           value={Math.min(time, duration)}
-          aria-label="Tiempo de prueba de subtítulos"
+          aria-label={t('Tiempo de prueba de subtítulos', 'Caption preview time')}
           onChange={(e) => {
             setPlaying(false);
             setTime(Number(e.target.value));
@@ -140,7 +142,10 @@ export function StudioMotionCaptionPreview({
           className="w-full accent-emerald-400"
         />
         <span className="text-[9px] text-zinc-400 truncate">
-          {spec.name} · {scene.wordTimestamps?.length === words.length ? 'Tiempos de escena' : 'Estimación visual'}
+          {spec.name} ·{' '}
+          {scene.wordTimestamps?.length === words.length
+            ? t('Tiempos de escena', 'Scene timings')
+            : t('Estimación visual', 'Visual estimate')}
         </span>
       </div>
     </div>

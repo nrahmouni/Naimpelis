@@ -697,6 +697,8 @@ export function useDeepLinkRouter({
       themeMeta.setAttribute('content', '#060608');
     }
 
+    const docLang = typeof document !== 'undefined' ? document.documentElement.lang : 'es';
+    const isEnDoc = docLang === 'en';
     const WORLD_TITLES: Partial<Record<WorldId, string>> = {
       entry: 'RiffanTV',
       cine: 'RiffanTV · Cine y Series',
@@ -715,8 +717,8 @@ export function useDeepLinkRouter({
       china: 'RiffanTV · China TV & Deportes',
       server: 'RiffanTV · Catálogo',
       mas: 'RiffanTV · Más secciones',
-      drive: 'RiffanTV · Mi Drive y Resúmenes',
-      cinestudio: 'RiffanTV · Estudio',
+      drive: isEnDoc ? 'RiffanTV · My Drive & Recaps' : 'RiffanTV · Mi Drive y Resúmenes',
+      cinestudio: isEnDoc ? 'RiffanTV · CineStudio Pro' : 'RiffanTV · Estudio',
       especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',
     };

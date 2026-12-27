@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { CineStudioProject } from '../../../shared/cineStudioTypes';
 import { computeEffectiveSceneDuration, computeTimelineLayout } from './timelineLayout';
+import { useCineStudioLang } from './cineStudioLangContext';
 
 export { computeEffectiveSceneDuration };
 
@@ -56,6 +57,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
   onMoveScene,
   onDeleteScene,
 }) => {
+  const { t } = useCineStudioLang();
   const [pxPerSec, setPxPerSec] = useState<number>(11);
 
   const layout = useMemo(() => computeTimelineLayout(project, pxPerSec), [project, pxPerSec]);
@@ -77,7 +79,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
 
   return (
     <section
-      aria-label="Línea de tiempo multipista"
+      aria-label={t('Línea de tiempo multipista', 'Multi-track timeline')}
       className="rounded-xl bg-[#090A0F] border border-white/[0.08] overflow-hidden"
     >
       {/* Timeline Toolbar */}
@@ -91,18 +93,18 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
             type="button"
             onClick={onUndo}
             disabled={!canUndo}
-            title="Deshacer"
+            title={t('Deshacer', 'Undo')}
             className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] disabled:opacity-35 border border-white/[0.08] text-xs text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
           >
             <Undo2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Deshacer</span>
+            <span className="hidden sm:inline">{t('Deshacer', 'Undo')}</span>
           </button>
 
           <button
             type="button"
             onClick={onRedo}
             disabled={!canRedo}
-            title="Rehacer"
+            title={t('Rehacer', 'Redo')}
             className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] disabled:opacity-35 border border-white/[0.08] text-xs text-zinc-200 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
           >
             <Redo2 className="w-3.5 h-3.5" />
@@ -118,7 +120,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                 className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Scissors className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>Dividir</span>
+                <span>{t('Dividir', 'Split')}</span>
               </button>
 
               <button
@@ -127,14 +129,14 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                 className="h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Copy className="w-3.5 h-3.5 text-zinc-300" />
-                <span className="hidden sm:inline">Duplicar</span>
+                <span className="hidden sm:inline">{t('Duplicar', 'Duplicate')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onMoveScene(selectedSceneId, 'left')}
                 disabled={selectedIndex <= 0}
-                title="Mover escena antes"
+                title={t('Mover escena antes', 'Move scene earlier')}
                 className="h-8 w-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] disabled:opacity-35 border border-white/[0.08] text-zinc-200 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -144,7 +146,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                 type="button"
                 onClick={() => onMoveScene(selectedSceneId, 'right')}
                 disabled={selectedIndex < 0 || selectedIndex >= project.scenes.length - 1}
-                title="Mover escena después"
+                title={t('Mover escena después', 'Move scene later')}
                 className="h-8 w-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] disabled:opacity-35 border border-white/[0.08] text-zinc-200 flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -154,7 +156,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                 type="button"
                 onClick={() => onDeleteScene(selectedSceneId)}
                 disabled={project.scenes.length <= 1}
-                title="Eliminar escena"
+                title={t('Eliminar escena', 'Delete scene')}
                 className="h-8 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-35 border border-rose-500/30 text-xs text-rose-200 inline-flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -172,7 +174,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
             step={1}
             value={pxPerSec}
             onChange={(e) => setPxPerSec(Number(e.target.value))}
-            aria-label="Zoom de línea de tiempo"
+            aria-label={t('Zoom de línea de tiempo', 'Timeline zoom')}
             className="w-24 accent-[#9146FF] cursor-pointer"
           />
         </div>
@@ -183,18 +185,18 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
         {/* Track Labels Column */}
         <div className="w-24 sm:w-28 shrink-0 border-r border-white/[0.08] bg-[#0B0C12] divide-y divide-white/[0.06] select-none">
           <div className="h-6 px-2.5 flex items-center text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
-            Partes
+            {t('Partes', 'Parts')}
           </div>
           <div className="h-7 px-2.5 flex items-center text-[10px] font-mono text-zinc-500 uppercase tracking-wider">
-            Tiempo
+            {t('Tiempo', 'Time')}
           </div>
           <div className="h-16 px-2.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
             <Video className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-            <span className="truncate">V1 Vídeo</span>
+            <span className="truncate">{t('V1 Vídeo', 'V1 Video')}</span>
           </div>
           <div className="h-11 px-2.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
             <Mic className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-            <span className="truncate">A1 Voz</span>
+            <span className="truncate">{t('A1 Voz', 'A1 Voice')}</span>
           </div>
           <div className="h-9 px-2.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
             <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -202,7 +204,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
           </div>
           <div className="h-9 px-2.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
             <Music className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="truncate">A3 Música</span>
+            <span className="truncate">{t('A3 Música', 'A3 Music')}</span>
           </div>
           <div className="h-10 px-2.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-300">
             <Subtitles className="w-3.5 h-3.5 text-sky-300 shrink-0" />
@@ -239,7 +241,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                   className="absolute top-0 bottom-0 border-r border-white/[0.1] px-1.5 flex items-center justify-between gap-1 overflow-hidden bg-[#9146FF]/[0.07]"
                 >
                   <span className="text-[10px] font-semibold text-[#C4B5FD] truncate">
-                    Parte {part.partNumber}
+                    {t(`Parte ${part.partNumber}`, `Part ${part.partNumber}`)}
                   </span>
                   <span className="text-[10px] font-mono text-zinc-300 tabular-nums shrink-0">
                     {formatClock(part.durationSec)}
@@ -357,7 +359,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                         : '—'}
                     </span>
                     <span className="truncate">
-                      {hasVoice ? scene.narrationText : '100% Voz Película'}
+                      {hasVoice ? scene.narrationText : t('100% Voz Película', '100% Movie Audio')}
                     </span>
                   </button>
                 );
@@ -386,10 +388,10 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                     }`}
                   >
                     {scene.keepOriginalDialogue
-                      ? '🎬 DIÁLOGO PELI 100%'
+                      ? t('🎬 DIÁLOGO PELI 100%', '🎬 100% MOVIE DIALOGUE')
                       : isInterleaved
-                        ? '⚡ INTERCALADO 100% ↔ VOZ'
-                        : `Fondo ${Math.round((scene.originalVolume || 0.54) * 100)}%`}
+                        ? t('⚡ INTERCALADO 100% ↔ VOZ', '⚡ INTERLEAVED 100% ↔ VOICE')
+                        : `${t('Fondo', 'Bed')} ${Math.round((scene.originalVolume || 0.54) * 100)}%`}
                   </button>
                 );
               })}
@@ -400,8 +402,8 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
               <div className="w-full h-6 rounded border border-amber-400/30 bg-amber-500/10 px-2 flex items-center justify-between text-[10px] font-mono text-amber-200">
                 <span className="truncate">
                   {project.musicMood === 'none'
-                    ? 'Sin banda sonora'
-                    : `Banda Sonora: ${project.musicMood} · Vol ${Math.round(project.musicVolume * 100)}%${project.duckingEnabled ? ' · Sidechain Ducking' : ''}`}
+                    ? t('Sin banda sonora', 'No soundtrack')
+                    : `${t('Banda Sonora', 'Soundtrack')}: ${project.musicMood} · Vol ${Math.round(project.musicVolume * 100)}%${project.duckingEnabled ? ' · Sidechain Ducking' : ''}`}
                 </span>
                 <span className="tabular-nums shrink-0">{formatClock(layout.totalDurationSec)}</span>
               </div>
@@ -417,7 +419,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
                   style={{ left: `${leftPx}px`, width: `${Math.max(2, widthPx - 1)}px` }}
                   className="absolute top-1.5 bottom-1.5 rounded border border-white/[0.1] bg-white/[0.04] hover:border-[#9146FF]/50 px-1.5 text-[10px] text-zinc-200 truncate text-left cursor-pointer"
                 >
-                  {project.subtitlePreset === 'none' ? 'Oculto' : scene.subtitleText || scene.narrationText}
+                  {project.subtitlePreset === 'none' ? t('Oculto', 'Hidden') : scene.subtitleText || scene.narrationText}
                 </button>
               ))}
             </div>
