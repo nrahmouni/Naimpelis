@@ -60,15 +60,15 @@ export interface CineStudioContentPlan {
 export const DEFAULT_CINESTUDIO_CONTENT_PLAN: CineStudioContentPlan = {
   contentMode: 'both',
   includeRecapParts: true,
-  partCount: 4,
+  partCount: 3,
   targetPartDurationSec: 55,
   includeViralClips: true,
   viralClipCount: 3,
-  viralClipDurationSec: 35,
+  viralClipDurationSec: 25,
   editingProfileId: 'viral_fast',
   endingMode: 'cliffhanger_cut',
   includeHookB: true,
-  hideMovieTitleInSeo: true,
+  hideMovieTitleInSeo: false,
   spoilerFree: true,
   includeViralContextInPack: true,
 };
@@ -103,7 +103,7 @@ export function normalizeContentPlan(
         ? 'recap_only'
         : 'clips_only';
 
-  const clampedPartCount = Math.max(1, Math.min(6, Math.round(base.partCount || 4))) as
+  const clampedPartCount = Math.max(1, Math.min(6, Math.round(base.partCount || DEFAULT_CINESTUDIO_CONTENT_PLAN.partCount))) as
     | 1
     | 2
     | 3
@@ -129,7 +129,7 @@ export function normalizeContentPlan(
     base.viralClipDurationSec === 35 ||
     base.viralClipDurationSec === 45
       ? base.viralClipDurationSec
-      : 35;
+      : DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec;
 
   return {
     contentMode,
@@ -233,14 +233,14 @@ export const CAPTION_STUDIO_PRESETS: CaptionStudioPresetSpec[] = [
     inspiration: 'Remotion TikTok Template + Captioneer',
     fontFamily: 'Montserrat',
     fontWeight: 900,
-    fontSizePx: 50,
+    fontSizePx: 58,
     maxWordsPerBlock: 3,
     maxLines: 2,
     uppercase: false,
     primaryColor: '#FFFFFF',
     activeColor: '#FFD600',
     strokeColor: '#000000',
-    strokeWidth: 4.5,
+    strokeWidth: 5.5,
     shadowBlurPx: 6,
     animation: 'word_pop',
     activeScale: 1.08,
@@ -484,18 +484,18 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
   {
     id: 'viral_fast',
     name: 'Viral Fast',
-    summary: 'Ritmo ágil 50–60s con cambio de plano cada 2–3s y gancho inmediato in media res.',
+    summary: 'Ritmo ágil 50–60s con cambio de plano cada 2s de media (máximo 2.2s) y gancho inmediato in media res.',
     targetPartDurationSec: 55,
-    recommendedPartCount: 4,
-    hookWindowSec: 2.2,
-    avgShotDurationSec: 2.4,
-    maxShotDurationSec: 3.8,
+    recommendedPartCount: 3,
+    hookWindowSec: 1.7,
+    avgShotDurationSec: 2.0,
+    maxShotDurationSec: 2.2,
     minShotDurationSec: 1.0,
-    cutsPerMinuteTarget: 25,
-    targetNarrationRatio: 0.8,
-    targetClipRatio: 0.2,
-    maxConsecutiveNarratorSegments: 3,
-    maxSilenceGapSec: 0.45,
+    cutsPerMinuteTarget: 30,
+    targetNarrationRatio: 0.78,
+    targetClipRatio: 0.22,
+    maxConsecutiveNarratorSegments: 2,
+    maxSilenceGapSec: 0.30,
     recommendedCaptionPreset: 'viral_karaoke',
     recommendedEndingMode: 'cliffhanger_cut',
     recommendedVoiceSpeed: 1.1,
@@ -503,9 +503,10 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     beatSyncRecommended: true,
     rules: [
       'Abrir los primeros 1.5s con un plano de clímax o tensión visual (nunca logos ni créditos).',
-      'Reset visual cada 2.0–3.2 segundos (cambio de plano, ángulo o zoom sutil).',
+      'Reset visual cada 1.0–2.2 segundos (máximo 2.2s por plano de visuals[]); primer plano de cada parte <= 1.7s.',
+      'Incluir al menos 2 clips de diálogo original por parte y no encadenar más de 2 segmentos de narrador.',
       'Narración en causa-efecto ("pero", "justo cuando", "hasta que") sin relleno cronológico.',
-      'Cortar en el pico de tensión (cliffhanger) o enlazar gramaticalmente con el inicio (loop).',
+      'Cerrar cada parte con un cliffhanger obligatorio en el pico de tensión.',
     ],
   },
   {
@@ -514,11 +515,11 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     summary: 'Narración inmersiva de 75s con equilibrio entre voz e instantes icónicos de diálogo.',
     targetPartDurationSec: 75,
     recommendedPartCount: 3,
-    hookWindowSec: 2.8,
-    avgShotDurationSec: 3.4,
-    maxShotDurationSec: 5.5,
+    hookWindowSec: 1.7,
+    avgShotDurationSec: 3.0,
+    maxShotDurationSec: 4.5,
     minShotDurationSec: 1.4,
-    cutsPerMinuteTarget: 17,
+    cutsPerMinuteTarget: 20,
     targetNarrationRatio: 0.72,
     targetClipRatio: 0.28,
     maxConsecutiveNarratorSegments: 4,
@@ -529,7 +530,7 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     recommendedMusicMood: 'epic_orchestral',
     beatSyncRecommended: false,
     rules: [
-      'Mantener planos respirables de 2.5–4.5s para que luzca la fotografía de la película.',
+      'Mantener planos respirables de 2.0–4.5s para que luzca la fotografía de la película.',
       'Intercalar diálogos originales icónicos de 3–5s en momentos clave de emoción o giro.',
       'Cuidar el puente narrativo (threadBridge) entre partes para enganchar a la siguiente.',
     ],
@@ -540,11 +541,11 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     summary: 'Tensión creciente con pausas medidas, planos cerrados y corte brusco antes de la revelación.',
     targetPartDurationSec: 55,
     recommendedPartCount: 4,
-    hookWindowSec: 2.4,
-    avgShotDurationSec: 2.7,
-    maxShotDurationSec: 4.4,
+    hookWindowSec: 1.7,
+    avgShotDurationSec: 2.4,
+    maxShotDurationSec: 3.5,
     minShotDurationSec: 1.1,
-    cutsPerMinuteTarget: 22,
+    cutsPerMinuteTarget: 25,
     targetNarrationRatio: 0.76,
     targetClipRatio: 0.24,
     maxConsecutiveNarratorSegments: 3,
@@ -555,7 +556,7 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     recommendedMusicMood: 'dark_thriller',
     beatSyncRecommended: true,
     rules: [
-      'Plantear una pregunta central inquietante en los primeros 2 segundos.',
+      'Plantear una pregunta central inquietante en los primeros 1.7 segundos.',
       'Acelerar la frecuencia de cortes conforme se acerca el clímax de cada parte.',
       'Cortar exactamente en el instante previo a la respuesta para disparar comentarios.',
     ],
@@ -566,11 +567,11 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     summary: 'Foco en primeros planos, silencios expresivos controlados y diálogos originales con peso.',
     targetPartDurationSec: 75,
     recommendedPartCount: 3,
-    hookWindowSec: 3.0,
-    avgShotDurationSec: 3.8,
-    maxShotDurationSec: 6.0,
+    hookWindowSec: 1.7,
+    avgShotDurationSec: 3.2,
+    maxShotDurationSec: 4.8,
     minShotDurationSec: 1.6,
-    cutsPerMinuteTarget: 15,
+    cutsPerMinuteTarget: 19,
     targetNarrationRatio: 0.65,
     targetClipRatio: 0.35,
     maxConsecutiveNarratorSegments: 3,
@@ -589,14 +590,14 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
   {
     id: 'action',
     name: 'Action',
-    summary: 'Cortes ultra-rápidos (1.5–2.5s), energía alta y sincronía con golpes musicales.',
+    summary: 'Cortes ultra-rápidos (1.0–2.2s), energía alta y sincronía con golpes musicales.',
     targetPartDurationSec: 45,
     recommendedPartCount: 4,
-    hookWindowSec: 1.8,
-    avgShotDurationSec: 2.0,
-    maxShotDurationSec: 3.2,
+    hookWindowSec: 1.5,
+    avgShotDurationSec: 1.7,
+    maxShotDurationSec: 2.2,
     minShotDurationSec: 0.8,
-    cutsPerMinuteTarget: 30,
+    cutsPerMinuteTarget: 35,
     targetNarrationRatio: 0.75,
     targetClipRatio: 0.25,
     maxConsecutiveNarratorSegments: 3,
@@ -618,23 +619,23 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     summary: 'Estructura de pistas y detalles ocultos que incentiva re-visualizaciones y debate.',
     targetPartDurationSec: 55,
     recommendedPartCount: 4,
-    hookWindowSec: 2.5,
-    avgShotDurationSec: 2.8,
-    maxShotDurationSec: 4.5,
+    hookWindowSec: 1.7,
+    avgShotDurationSec: 2.4,
+    maxShotDurationSec: 3.5,
     minShotDurationSec: 1.2,
-    cutsPerMinuteTarget: 21,
+    cutsPerMinuteTarget: 25,
     targetNarrationRatio: 0.78,
     targetClipRatio: 0.22,
     maxConsecutiveNarratorSegments: 3,
     maxSilenceGapSec: 0.6,
-    recommendedCaptionPreset: 'progressive_highlight',
+    recommendedCaptionPreset: 'viral_karaoke',
     recommendedEndingMode: 'seamless_loop',
     recommendedVoiceSpeed: 1.05,
     recommendedMusicMood: 'dark_tension',
     beatSyncRecommended: false,
     rules: [
-      'Señalar un detalle visual o contradicción en los primeros 2 segundos ("Nadie notó esto...").',
-      'Usar subtítulos progresivos para guiar la atención sobre cada pista del guion.',
+      'Señalar un detalle visual o contradicción en los primeros 1.7 segundos ("Nadie notó esto...").',
+      'Usar subtítulos karaoke dinámicos para guiar la atención sobre cada pista del guion.',
       'Cerrar con un loop o pregunta abierta que invite a debatir teorías en comentarios.',
     ],
   },
@@ -644,11 +645,11 @@ export const VIRAL_EDITING_PROFILES: ViralEditingProfile[] = [
     summary: 'Ritmo explicativo claro de 75–90s con contexto estructurado y cierre limpio.',
     targetPartDurationSec: 90,
     recommendedPartCount: 3,
-    hookWindowSec: 3.0,
-    avgShotDurationSec: 4.0,
-    maxShotDurationSec: 6.5,
+    hookWindowSec: 2.0,
+    avgShotDurationSec: 3.5,
+    maxShotDurationSec: 5.5,
     minShotDurationSec: 1.8,
-    cutsPerMinuteTarget: 15,
+    cutsPerMinuteTarget: 17,
     targetNarrationRatio: 0.78,
     targetClipRatio: 0.22,
     maxConsecutiveNarratorSegments: 4,
@@ -900,12 +901,12 @@ export function evaluateHookWindow(opts: {
   checks.push({
     id: 'narration_start',
     label: 'Inicio de voz / narración',
-    status: speechStartSec <= 0.35 ? 'pass' : speechStartSec <= 1.0 ? 'warn' : 'fail',
+    status: speechStartSec <= 0.2 ? 'pass' : speechStartSec <= 1.0 ? 'warn' : 'fail',
     measuredValue: `${speechStartSec.toFixed(2)} s`,
     recommendation:
-      speechStartSec <= 0.35
+      speechStartSec <= 0.2
         ? 'Arranque inmediato sin tiempo muerto.'
-        : 'Reduce el retraso inicial por debajo de 0.35 s para no perder audiencia en el primer segundo.',
+        : 'Reduce el retraso inicial a 0.2 s o menos para no perder audiencia en el primer segundo.',
   });
 
   // 2. Black frames / dark intro
@@ -991,12 +992,12 @@ export function evaluateHookWindow(opts: {
   checks.push({
     id: 'first_shot_duration',
     label: 'Duración del primer plano',
-    status: firstVisualDur <= 2.4 ? 'pass' : firstVisualDur <= 3.5 ? 'warn' : 'fail',
+    status: firstVisualDur <= 1.7 ? 'pass' : firstVisualDur <= 3.5 ? 'warn' : 'fail',
     measuredValue: `${firstVisualDur.toFixed(2)} s`,
     recommendation:
-      firstVisualDur <= 2.4
+      firstVisualDur <= 1.7
         ? 'Primer plano conciso y directo.'
-        : 'Acorta el primer plano a <= 2.4 s para generar sensación inmediata de movimiento.',
+        : 'Acorta el primer plano a <= 1.7 s para generar sensación inmediata de movimiento.',
   });
 
   // 7. Reading speed (words/sec) in opening segment
@@ -1381,10 +1382,10 @@ export function evaluateSafeZoneAndQualityReport(opts: {
     checks.push({
       id: 'duration_compliance',
       label: 'Duración objetivo',
-      status: opts.actualPartDurationSec < 12 ? 'fail' : diff <= 15 ? 'pass' : 'warn',
+      status: opts.actualPartDurationSec < 12 ? 'fail' : diff <= 8 ? 'pass' : 'warn',
       measuredValue: `${opts.actualPartDurationSec.toFixed(1)} s (obj. ~${target} s)`,
       recommendation:
-        diff <= 15
+        diff <= 8
           ? 'Duración alineada con el formato seleccionado.'
           : 'Ajusta el número de segmentos para acercarte al rango objetivo.',
     });
@@ -1937,7 +1938,7 @@ export function buildRetentionGuidelinesPayload(profileId: ViralEditingProfileId
     })),
     universalRules: [
       '0–1.5s Climax-First / In Media Res: nunca abrir con logos, créditos ni frases lentas tipo "En esta película...".',
-      'Regla de reset visual cada 2–3 segundos: cambia plano, ángulo o movimiento de cámara.',
+      'Regla de reset visual según el perfil activo (viral_fast: máximo 2.2s por plano): cambia plano, ángulo o movimiento de cámara.',
       'Subtítulos siempre dentro de zona segura móvil (sin tapar por botones ni descripción de TikTok/Reels/Shorts).',
       'Sin silencios muertos ni planos estáticos prolongados.',
       'Contenido transformativo: voz en off + edición dinámica + cortes breves con contexto narrativo.',

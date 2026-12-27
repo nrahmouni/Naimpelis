@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AUDITED_REFERENCE_REPOS,
   CAPTION_STUDIO_PRESETS,
+  DEFAULT_CINESTUDIO_CONTENT_PLAN,
   VIRAL_EDITING_PROFILES,
   buildCaptionPresetsPayload,
   buildRetentionGuidelinesPayload,
@@ -499,4 +500,72 @@ test('AUDITED_REFERENCE_REPOS includes all 12 requested GitHub repos with licens
     assert.ok(repo.license.length > 0);
     assert.ok(repo.summary.length > 0);
   }
+});
+
+test('TikTok defaults align with strict viral_fast montage rules', () => {
+  const plan = normalizeContentPlan({});
+  assert.deepEqual(plan, DEFAULT_CINESTUDIO_CONTENT_PLAN);
+  assert.equal(plan.partCount, 3);
+  assert.equal(plan.targetPartDurationSec, 55);
+  assert.equal(plan.viralClipCount, 3);
+  assert.equal(plan.viralClipDurationSec, 25);
+  assert.equal(plan.editingProfileId, 'viral_fast');
+  assert.equal(plan.endingMode, 'cliffhanger_cut');
+  assert.equal(plan.includeHookB, true);
+  assert.equal(plan.hideMovieTitleInSeo, false);
+
+  const fast = getViralEditingProfile('viral_fast');
+  assert.equal(fast.recommendedPartCount, 3);
+  assert.equal(fast.hookWindowSec, 1.7);
+  assert.equal(fast.avgShotDurationSec, 2.0);
+  assert.equal(fast.maxShotDurationSec, 2.2);
+  assert.equal(fast.cutsPerMinuteTarget, 30);
+  assert.equal(fast.targetNarrationRatio, 0.78);
+  assert.equal(fast.targetClipRatio, 0.22);
+  assert.equal(fast.maxConsecutiveNarratorSegments, 2);
+  assert.equal(fast.maxSilenceGapSec, 0.3);
+
+  for (const profile of VIRAL_EDITING_PROFILES) {
+    assert.ok(
+      profile.minShotDurationSec < profile.avgShotDurationSec &&
+        profile.avgShotDurationSec < profile.maxShotDurationSec,
+      profile.id
+    );
+    const expectedHook = profile.id === 'action' ? 1.5 : profile.id === 'documentary' ? 2.0 : 1.7;
+    assert.equal(profile.hookWindowSec, expectedHook, profile.id);
+  }
+  assert.equal(getViralEditingProfile('mystery').recommendedCaptionPreset, 'viral_karaoke');
+
+  const karaoke = getCaptionStudioPresetSpec('viral_karaoke');
+  assert.equal(karaoke.fontSizePx, 58);
+  assert.equal(karaoke.strokeWidth, 5.5);
+  assert.equal(karaoke.safeZonePosition, 'lower_middle');
+});
+
+test('TikTok quality gates enforce hook, voice start and duration boundaries', () => {
+  const hookStatus = (id: string, sourceDurationSec: number, narrationDelaySec: number) =>
+    evaluateHookWindow({
+      scenes: [makeScene({ sourceDurationSec, narrationDelaySec })],
+      subtitlePreset: 'viral_karaoke',
+    }).checks.find((c) => c.id === id)?.status;
+
+  assert.equal(hookStatus('first_shot_duration', 1.7, 0), 'pass');
+  assert.equal(hookStatus('first_shot_duration', 1.71, 0), 'warn');
+  assert.equal(hookStatus('narration_start', 1.7, 0.2), 'pass');
+  assert.equal(hookStatus('narration_start', 1.7, 0.21), 'warn');
+
+  const durationStatus = (actualPartDurationSec: number) =>
+    evaluateSafeZoneAndQualityReport({
+      platform: 'tiktok',
+      resolution: '1080p',
+      reframeMode: 'smart_pan',
+      subtitlePreset: 'viral_karaoke',
+      targetPartDurationSec: 55,
+      actualPartDurationSec,
+    }).checks.find((c) => c.id === 'duration_compliance')?.status;
+
+  assert.equal(durationStatus(47), 'pass');
+  assert.equal(durationStatus(63), 'pass');
+  assert.equal(durationStatus(46.9), 'warn');
+  assert.equal(durationStatus(63.1), 'warn');
 });
