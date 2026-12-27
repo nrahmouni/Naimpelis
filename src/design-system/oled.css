@@ -673,3 +673,10 @@ header.rtv-premium-header { border-color: rgba(255,255,255,0.12); }
   .rtv-now-playing header > div:first-of-type button { padding-inline:7px; font-size:11px; }
   .rtv-now-playing header > div:first-of-type button svg { display:none; }
 }
+
+:root [data-testid=mobile-search-takeover] input[type=search]:focus,
+:root [data-testid=mobile-search-takeover] input[type=search]:focus-visible {
+  animation: none;
+  box-shadow: none;
+  border-radius: 0;
+}

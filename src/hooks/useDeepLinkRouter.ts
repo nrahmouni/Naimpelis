@@ -16,6 +16,7 @@ import { useAppStore, type SessionMode, type WorldId } from '../store/useAppStor
 import { useMusicStore } from '../store/useMusicStore';
 import { decodeMusicTrackShare } from '../utils/musicDedupe';
 import { normalizeDeepLinkGameType } from '../utils/appSessionHelpers';
+import { getPremiumGameFromPath, setPremiumGameLink, usePremiumGameLink } from '../shared/premiumGameLinks';
 import { showAppShareToast } from '../utils/shareDedicatedLink';
 import { getLastBackPopHandledAt } from '../lib/backInterceptor';
 import {
@@ -201,6 +202,14 @@ export function useDeepLinkRouter({
       }
 
       const store = useAppStore.getState();
+      const premiumGame = getPremiumGameFromPath(pathname);
+      if (premiumGame || usePremiumGameLink.getState().gameId) {
+        setPremiumGameLink(premiumGame);
+      }
+      if (premiumGame) {
+        enterWorldRef.current('juegos');
+        return;
+      }
 
       if (target.kind === 'world') {
         if (target.cineTab) store.setCineTab(target.cineTab);
@@ -476,6 +485,15 @@ export function useDeepLinkRouter({
     ]
   );
 
+  // Leaving the games world dismisses a game opened through a direct link.
+  useEffect(() => {
+    return useAppStore.subscribe((state, previous) => {
+      if (previous.activeWorld === 'juegos' && state.activeWorld !== 'juegos' && usePremiumGameLink.getState().gameId) {
+        setPremiumGameLink(null);
+      }
+    });
+  }, []);
+
   // Initial route resolution on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -568,7 +586,8 @@ export function useDeepLinkRouter({
     } else if (activeWorld === 'sala') {
       nextRoute = '/ver-en-compania';
     } else if (activeWorld === 'juegos') {
-      nextRoute = '/juegos';
+      const linkedGame = usePremiumGameLink.getState().gameId;
+      nextRoute = linkedGame ? '/juegos/' + linkedGame : '/juegos';
     } else if (activeWorld === 'youtube') {
       nextRoute = '/youtube';
     } else if (activeWorld === 'belix') {
