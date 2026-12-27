@@ -23,6 +23,7 @@ services:
       - DATA_DIR=/app/data
       - CINESTUDIO_ROLE=web
       - CINESTUDIO_WORKER_MODE=${CINESTUDIO_WORKER_MODE:-external}
+      - CINESTUDIO_V4_ENABLED=${CINESTUDIO_V4_ENABLED:-1}
       - CINE_CACHE_DIR=/app/data/cinestudio-cache
       - CINE_CACHE_MAX_GB=${CINE_CACHE_MAX_GB:-12}
       - CINE_CACHE_TTL_HOURS=${CINE_CACHE_TTL_HOURS:-72}
@@ -59,6 +60,9 @@ services:
       - DATA_DIR=/app/data
       - CINESTUDIO_ROLE=worker
       - CINESTUDIO_WORKER_MODE=external
+      - CINESTUDIO_V4_ENABLED=${CINESTUDIO_V4_ENABLED:-1}
+      - CINESTUDIO_V4_PYTHON=/usr/bin/python3
+      - CINESTUDIO_V4_ANALYZER=/app/sourceAnalyzer.py
       - CINESTUDIO_INTERNAL_WEB_ORIGIN=http://riffantv-web:3000
       - CINE_CACHE_DIR=/app/data/cinestudio-cache
       - CINE_CACHE_MAX_GB=${CINE_CACHE_MAX_GB:-12}

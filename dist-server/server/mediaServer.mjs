@@ -35338,7 +35338,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
       pushCandidate(
         buildStreamCandidateFromUrl(
           extracted.streamUrl,
-          extracted.resolvedLang || matchingTrack?.lang || lang,
+          extracted.resolvedLang || matchingTrack?.lang || (params.requireReportedLanguage ? "" : lang),
           matchingTrack?.headers || extracted.headers,
           {
             trackId: matchingTrack?.id,
@@ -35355,7 +35355,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
     }
     if (Array.isArray(extracted.tracks)) {
       for (const tr of extracted.tracks.slice(0, 14)) {
-        const effectiveLang = tr.lang || extracted.resolvedLang || lang;
+        const effectiveLang = tr.lang || (params.requireReportedLanguage ? "" : extracted.resolvedLang || lang);
         const directPlayable = tr.resolvedStreamUrl || tr.streamUrl || (tr.url && isDirectlyPlayableMediaUrl(tr.url) ? tr.url : "");
         if (directPlayable) {
           pushCandidate(

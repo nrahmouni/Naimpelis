@@ -1,5 +1,6 @@
 import { StudioV4Panel } from './StudioV4Panel';
 import { useCineStudioV4 } from './useCineStudioV4';
+import type { MusicMood } from '../../../server/services/cineStudioV4/types';
 import { StudioTokenLabReview } from './StudioTokenLabReview';
 import { buildTokenLabStudioPrompt } from '../../../shared/cineStudioTokenLabPrompt';
 import { requestTokenLabScript } from './requestTokenLabScript';
@@ -344,6 +345,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const v4Panel = useRef<HTMLDivElement>(null);
   const [vose, setVose] = useState(false);
   const [smartCrop, setSmartCrop] = useState(false);
+  const [v4MusicMood, setV4MusicMood] = useState<MusicMood>('auto');
 
   // Navigation & UI state
   const [step, setStep] = useState<StudioStep>('movie');
@@ -1282,6 +1284,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       voiceId,
       timedSubtitlesText: v4Srt,
       framing: smartCrop ? 'smart' : 'cinema',
+      musicMood: activePreset.includeRecap ? v4MusicMood : 'none',
       srtOffsetMs,
       srtDriftRatio,
       spoilerFree,
@@ -1849,7 +1852,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <span className="text-xs text-zinc-300">{smartCrop ? 'Smart Vertical' : 'Cinema Frame'} · 1080 × 1920</span>
                   </div>
                   <p className="text-sm text-zinc-300">
-                    {t('Selección de fuente, guion, montaje y revisión automática con AMD.', 'Automatic source selection, script, editing and review with AMD.')}
+                    {t(
+                      'Selección de fuente, guion con contexto TMDB, subtítulos karaoke y revisión automática (AMD + Gemini).',
+                      'Automatic source selection, TMDB-grounded script, karaoke captions and review (AMD + Gemini).'
+                    )}
                   </p>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={smartCrop} onChange={event => setSmartCrop(event.target.checked)} />
@@ -1865,6 +1871,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <input type="checkbox" checked={spoilerFree} onChange={event => setSpoilerFree(event.target.checked)} />
                     {t('Sin spoilers del final', 'No ending spoilers')}
                   </label>
+                  {activePreset.includeRecap && (
+                    <label className="block text-sm space-y-1">
+                      <span className="text-zinc-200">
+                        {t('Música de fondo (resúmenes narrados)', 'Background music (narrated recaps)')}
+                      </span>
+                      <select
+                        className="cs-select"
+                        aria-label={t('Música de fondo V4', 'V4 background music')}
+                        value={v4MusicMood}
+                        onChange={(event) => setV4MusicMood(event.target.value as MusicMood)}
+                      >
+                        <option value="auto">{t('Automática (según género TMDB)', 'Auto (by TMDB genre)')}</option>
+                        <option value="dark_thriller">{t('Thriller oscuro', 'Dark thriller')}</option>
+                        <option value="emotional_drama">{t('Drama emocional', 'Emotional drama')}</option>
+                        <option value="epic_tension">{t('Tensión épica', 'Epic tension')}</option>
+                        <option value="none">{t('Sin música', 'No music')}</option>
+                      </select>
+                      <span className="block text-xs text-zinc-400">
+                        {t('Los clips virales mantienen siempre el audio original puro.', 'Viral clips always keep pure original movie audio.')}
+                      </span>
+                    </label>
+                  )}
                   {!v4Srt && srtStatus !== 'loading' && (
                     <p className="text-xs text-amber-200">
                       {t('Sube un SRT del idioma seleccionado para mejorar la precisión del montaje.', 'Upload an SRT in your selected language to improve timing.')}

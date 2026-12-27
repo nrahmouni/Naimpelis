@@ -50,11 +50,26 @@ export function cancel(job:Job){
  if(job.status==='queued'){job.status='cancelled';job.message='Cancelado';persist(job)}
  }
 }
-export function enqueue(job:Job){
- if(job.status==='running'||job.status==='queued')return;
- rmSync(join(folder(job.id),'cancel'),{force:true});
- job.status='queued';job.progress=0;job.message='En cola';persist(job);
- setImmediate(tick);
+export function isV4Enabled(): boolean {
+  return process.env.CINESTUDIO_V4_ENABLED !== '0';
+}
+
+export function shouldRunV4WorkerInProcess(): boolean {
+  const role = String(process.env.CINESTUDIO_ROLE || 'web').trim().toLowerCase();
+  const mode = String(process.env.CINESTUDIO_WORKER_MODE || 'inline').trim().toLowerCase();
+  return role === 'worker' || mode !== 'external';
+}
+
+export function enqueue(job: Job) {
+  if (job.status === 'running' || job.status === 'queued') return;
+  rmSync(join(folder(job.id), 'cancel'), { force: true });
+  job.status = 'queued';
+  job.progress = 0;
+  job.message = 'En cola';
+  persist(job);
+  if (shouldRunV4WorkerInProcess()) {
+    setImmediate(tick);
+  }
 }
 let lastSweep=0;
 async function sweep(jobs:Job[]){
@@ -123,4 +138,8 @@ async function tick(){
 export function startWorker(){
  if(timer)return;
  timer=setInterval(tick,6000);timer.unref();void tick();
+}
+export function stopWorker(){
+ if(timer){clearInterval(timer);timer=undefined;}
+ active?.ctrl.abort();
 }

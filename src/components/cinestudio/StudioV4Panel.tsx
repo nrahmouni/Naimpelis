@@ -1,8 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Copy, Download, FileArchive, RefreshCw, Square, Wand2 } from 'lucide-react';
+import { Copy, Download, FileArchive, FileCode2, FileText, RefreshCw, Square, Wand2 } from 'lucide-react';
 import { CINE_STUDIO_VOICES, getCineStudioVoiceLabel } from '../../../shared/cineStudioTypes';
+import type { MusicMood } from '../../../server/services/cineStudioV4/types';
 import { useCineStudioLang } from './cineStudioLangContext';
 import type { StudioController, StudioItem } from './useCineStudioV4';
+
+function musicMoodLabel(mood: MusicMood, t: (es: string, en: string) => string): string {
+  switch (mood) {
+    case 'dark_thriller':
+      return t('Thriller oscuro', 'Dark thriller');
+    case 'emotional_drama':
+      return t('Drama emocional', 'Emotional drama');
+    case 'epic_tension':
+      return t('Tensión épica', 'Epic tension');
+    case 'none':
+      return t('Sin música', 'No music');
+    default:
+      return t('Automática', 'Auto');
+  }
+}
 
 function Output({ item, studio }: { item: StudioItem; studio: StudioController }) {
   const { t, isEn } = useCineStudioLang();
@@ -17,6 +33,13 @@ function Output({ item, studio }: { item: StudioItem; studio: StudioController }
     ['shares', t('Compartidos', 'Shares')],
     ['completionPct', t('Visto entero (%)', 'Completion (%)')],
   ] as const;
+
+  const qaWidth = item.quality?.width ?? 1080;
+  const qaHeight = item.quality?.height ?? 1920;
+  const hasAudioQa =
+    typeof item.quality?.lufs === 'number' ||
+    typeof item.quality?.truePeakDb === 'number' ||
+    typeof item.quality?.avDriftMs === 'number';
 
   return (
     <article className="min-w-0 space-y-3 rounded-xl border border-white/10 bg-black/30 p-3">
@@ -64,12 +87,40 @@ function Output({ item, studio }: { item: StudioItem; studio: StudioController }
               </a>
             )}
           </div>
-          <details className="text-xs text-zinc-300 space-y-2">
+          <details className="text-xs text-zinc-300 space-y-1.5">
             <summary className="py-2 cursor-pointer">
               {t('Calidad verificada', 'Quality checks passed')}
             </summary>
-            <p>1080 × 1920 · 30 fps · H.264 / AAC</p>
-            <p>{t('Voz e imagen revisadas', 'Audio and video reviewed')}</p>
+            <p className="tabular-nums">
+              {qaWidth} × {qaHeight} · 30 fps · H.264 / AAC
+            </p>
+            {hasAudioQa ? (
+              <p className="tabular-nums">
+                {[
+                  typeof item.quality?.lufs === 'number' ? `${item.quality.lufs.toFixed(1)} LUFS` : null,
+                  typeof item.quality?.truePeakDb === 'number'
+                    ? `${item.quality.truePeakDb.toFixed(1)} dBTP`
+                    : null,
+                  typeof item.quality?.avDriftMs === 'number'
+                    ? `${t('Drift A/V', 'A/V drift')} ${Math.round(item.quality.avDriftMs)} ms`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            ) : (
+              <p>{t('Voz e imagen revisadas', 'Audio and video reviewed')}</p>
+            )}
+            {item.framing && (
+              <p>
+                {t('Encuadre', 'Framing')} · {item.framing === 'smart' ? 'Smart Vertical' : 'Cinema Frame'}
+              </p>
+            )}
+            {kind === 'part' && item.musicMood && (
+              <p>
+                {t('Música', 'Music')} · {musicMoodLabel(item.musicMood, t)}
+              </p>
+            )}
             {typeof item.score === 'number' && (
               <p>
                 {t('Puntuación editorial', 'Editorial score')} · {item.score}/100
@@ -168,17 +219,30 @@ function Output({ item, studio }: { item: StudioItem; studio: StudioController }
             />
           </label>
           {kind === 'part' && (
-            <label className="block">
-              {t('Voz', 'Voice')}
-              <select name="voiceId" className="cs-select mt-1">
-                <option value="">{t('Mantener voz', 'Keep voice')}</option>
-                {CINE_STUDIO_VOICES.map((voice) => (
-                  <option key={voice.id} value={voice.id}>
-                    {getCineStudioVoiceLabel(voice, isEn)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <>
+              <label className="block">
+                {t('Voz', 'Voice')}
+                <select name="voiceId" className="cs-select mt-1">
+                  <option value="">{t('Mantener voz', 'Keep voice')}</option>
+                  {CINE_STUDIO_VOICES.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {getCineStudioVoiceLabel(voice, isEn)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                {t('Música de fondo', 'Background music')}
+                <select name="musicMood" className="cs-select mt-1">
+                  <option value="">{t('Mantener música', 'Keep music')}</option>
+                  <option value="auto">{t('Automática (según género)', 'Auto (by genre)')}</option>
+                  <option value="dark_thriller">{t('Thriller oscuro', 'Dark thriller')}</option>
+                  <option value="emotional_drama">{t('Drama emocional', 'Emotional drama')}</option>
+                  <option value="epic_tension">{t('Tensión épica', 'Epic tension')}</option>
+                  <option value="none">{t('Sin música', 'No music')}</option>
+                </select>
+              </label>
+            </>
           )}
           <label className="block">
             {t('Encuadre', 'Framing')}
@@ -218,6 +282,12 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
     failed: t('Error', 'Failed'),
     cancelled: t('Cancelado', 'Cancelled'),
   };
+  const llmLabel =
+    project?.llmProvider === 'gemini'
+      ? 'Gemini'
+      : project?.llmProvider === 'amd'
+        ? 'AMD TokenLab'
+        : null;
   return (
     <section className="cs-panel mx-auto max-w-[880px] mb-4 space-y-3">
       {error && (
@@ -261,9 +331,14 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
                     )
                   : project.message}
               </p>
-              {project.provider && (
+              {(project.provider || llmLabel) && (
                 <p className="text-xs text-zinc-400">
-                  {t('Fuente', 'Source')} · {project.provider}
+                  {[
+                    project.provider ? `${t('Fuente', 'Source')} · ${project.provider}` : null,
+                    llmLabel ? `${t('Motor IA', 'AI engine')} · ${llmLabel}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               )}
               {!running && history.length > 1 && (
@@ -306,6 +381,16 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
                 {project.zipUrl && (
                   <a className="cs-btn cs-btn-primary" href={project.zipUrl} download>
                     <FileArchive size={16} /> {t('Descargar ZIP', 'Download ZIP')}
+                  </a>
+                )}
+                {project.scriptUrl && (
+                  <a className="cs-btn" href={project.scriptUrl} download>
+                    <FileText size={15} /> {t('Guion (.md)', 'Script (.md)')}
+                  </a>
+                )}
+                {project.matchesUrl && (
+                  <a className="cs-btn" href={project.matchesUrl} download>
+                    <FileCode2 size={15} /> {t('Cortes (.json)', 'Cuts (.json)')}
                   </a>
                 )}
               </div>

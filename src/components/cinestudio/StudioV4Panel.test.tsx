@@ -97,3 +97,58 @@ it('guards duplicate taps and cancels through the server', async () => {
   expect(studio.project?.status).toBe('cancelled');
   expect(fetchMock.mock.calls[4][0]).toBe('/api/cinestudio/v4/projects/existing/cancel');
 });
+
+it('displays real QA metrics, AI engine, script/matches exports, and music mood selector for recaps only', async () => {
+  respond({ enabled: true });
+  respond({
+    projects: [
+      {
+        ...project,
+        status: 'completed',
+        progress: 100,
+        provider: 'MediaSync',
+        llmProvider: 'gemini',
+        zipUrl: '/api/cinestudio/v4/projects/existing/zip',
+        scriptUrl: '/api/cinestudio/v4/projects/existing/script',
+        matchesUrl: '/api/cinestudio/v4/projects/existing/matches',
+        items: [
+          {
+            id: 'part-1',
+            title: 'Capítulo 1',
+            copy: 'Resumen épico',
+            durationMs: 56200,
+            videoUrl: '/p1.mp4',
+            framing: 'smart',
+            musicMood: 'epic_tension',
+            quality: { lufs: -14.2, truePeakDb: -1.1, avDriftMs: 12, width: 1080, height: 1920 },
+          },
+          {
+            id: 'clip-1',
+            title: 'Escena viral',
+            copy: 'Clip original',
+            durationMs: 36000,
+            videoUrl: '/c1.mp4',
+            framing: 'cinema',
+            quality: { lufs: -13.9, truePeakDb: -1.3, avDriftMs: 8, width: 1080, height: 1920 },
+          },
+        ],
+      },
+    ],
+  });
+  await act(async () => root.render(<App />));
+  // Expand completed project
+  const toggleBtn = host.querySelector('button[aria-expanded]');
+  expect(toggleBtn).not.toBeNull();
+  await act(async () => {
+    toggleBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  expect(host.textContent).toContain('Gemini');
+  expect(host.textContent).toContain('-14.2 LUFS');
+  expect(host.textContent).toContain('-1.1 dBTP');
+  expect(host.textContent).toContain('12 ms');
+  expect(host.textContent).toContain('Tensión épica');
+  expect(host.querySelector('a[href="/api/cinestudio/v4/projects/existing/script"]')).not.toBeNull();
+  expect(host.querySelector('a[href="/api/cinestudio/v4/projects/existing/matches"]')).not.toBeNull();
+  // Only part-1 has the musicMood select; clip-1 does not
+  expect(host.querySelectorAll('select[name="musicMood"]')).toHaveLength(1);
+});

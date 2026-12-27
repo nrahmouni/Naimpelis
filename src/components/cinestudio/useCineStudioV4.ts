@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { auth, buildAuthHeaders } from '../../firebase';
-import type { Input } from '../../../server/services/cineStudioV4/types';
+import type { Input, LlmProvider, MusicMood } from '../../../server/services/cineStudioV4/types';
 
 export interface Metrics {
   views: number;
   likes: number;
   shares: number;
   completionPct: number;
+}
+
+export interface ItemQuality {
+  lufs?: number;
+  truePeakDb?: number;
+  avDriftMs?: number;
+  width?: number;
+  height?: number;
 }
 
 export interface StudioItem {
@@ -21,9 +29,12 @@ export interface StudioItem {
   durationMs?: number;
   error?: string;
   metrics?: Metrics;
+  quality?: ItemQuality;
+  framing?: 'cinema' | 'smart';
+  musicMood?: MusicMood;
 }
 
-interface Project {
+export interface Project {
   id: string;
   title: string;
   status: 'idle' | 'queued' | 'running' | 'completed' | 'incomplete' | 'failed' | 'cancelled';
@@ -31,7 +42,10 @@ interface Project {
   message: string;
   items: StudioItem[];
   provider?: string;
+  llmProvider?: LlmProvider;
   zipUrl?: string;
+  scriptUrl?: string;
+  matchesUrl?: string;
 }
 
 const base = '/api/cinestudio/v4';

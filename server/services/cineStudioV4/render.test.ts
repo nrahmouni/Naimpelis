@@ -8,7 +8,7 @@ import { render } from './render.ts';
 import { validate } from './qa.ts';
 import { captions, groupWords } from './renderCaptions.ts';
 
-test('captions respect timing gaps and reject injected ASS', () => {
+test('captions respect timing gaps, emit karaoke active-word highlight and reject injected ASS', () => {
   const groups = groupWords([
     { startMs: 0, endMs: 200, text: 'Hola' },
     { startMs: 205, endMs: 600, text: 'mundo' },
@@ -18,13 +18,16 @@ test('captions respect timing gaps and reject injected ASS', () => {
     groups.map((c) => c.text),
     ['Hola mundo', '¡Adiós!'],
   );
+  assert.equal(groups[0].words?.length, 2);
   const ass = captions('{\\pos(0,0)}', groups, 2000);
   assert.ok(!ass.includes('\\pos'));
+  assert.ok(ass.includes('{\\c&H0048C8FF&\\b1}Hola{\\c&H00FFFFFF&\\b1} mundo'));
+  assert.ok(ass.includes('Hola {\\c&H0048C8FF&\\b1}mundo{\\c&H00FFFFFF&\\b1}'));
   assert.ok(ass.includes('0:00:01.50,0:00:01.75'));
 });
 
 test(
-  'V4 renders and fully decodes a mixed vertical reel, rejects short exports',
+  'V4 renders and fully decodes a mixed vertical reel with BGM sidechain ducking and karaoke captions',
   { skip: process.env.CINESTUDIO_SMOKE !== '1' },
   async () => {
     const dir = await mkdtemp(join(tmpdir(), 'v4-test-'));
@@ -50,7 +53,13 @@ test(
       ]);
       const voice = join(dir, 'voice.wav');
       await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=490:d=2.133', '-ar', '48000', voice]);
-      const cues = [{ startMs: 45, endMs: 1882, text: '¿Se ha visto antes?' }];
+      const cues = groupWords([
+        { startMs: 45, endMs: 420, text: '¿Se' },
+        { startMs: 430, endMs: 820, text: 'ha' },
+        { startMs: 830, endMs: 1300, text: 'visto' },
+        { startMs: 1310, endMs: 1882, text: 'antes?' },
+      ]);
+      const musicPath = join(process.cwd(), 'assets', 'music', 'epic_tension.mp3');
       const result = await render({
         source: { path, durationMs: 6000, language: 'es', fingerprint: 'test', provider: 'test' },
         segments: [
@@ -65,11 +74,16 @@ test(
           { shots: [{ startMs: 1900, durationMs: 2000 }], cues },
         ],
         hook: 'Una pregunta',
+        musicPath,
         output,
         minMs: 4100,
         signal: new AbortController().signal,
       });
       assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(result.width, 1080);
+      assert.equal(result.height, 1920);
+      assert.ok(typeof result.lufs === 'number' && result.lufs > -18 && result.lufs < -10);
+      assert.ok(typeof result.avDriftMs === 'number' && result.avDriftMs <= 50);
       assert.ok((await stat(output + '.png')).size > 1000);
       assert.deepEqual((await validate(output, 55000)).errors, ['too_short']);
     } finally {

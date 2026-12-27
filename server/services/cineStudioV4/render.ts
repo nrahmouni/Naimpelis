@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { RenderInput, Cue, QualityReport } from './types.ts';
@@ -88,7 +89,19 @@ async function assemble(input: RenderInput, dir: string) {
     filters.push(`${visuals.join('')}concat=n=${shots.length}:v=1:a=0[v]`);
     const words = voice?.cues ?? segment.cues;
     for (const c of voice ? groupWords(words) : words) {
-      cues.push({ ...c, startMs: start + c.startMs, endMs: start + Math.min(length, c.endMs) });
+      const mappedWords = c.words
+        ?.map((w) => ({
+          startMs: start + w.startMs,
+          endMs: start + Math.min(length, w.endMs),
+          text: w.text,
+        }))
+        .filter((w) => w.endMs > w.startMs);
+      cues.push({
+        ...c,
+        startMs: start + c.startMs,
+        endMs: start + Math.min(length, c.endMs),
+        ...(mappedWords?.length ? { words: mappedWords } : {}),
+      });
     }
     const name = k + '.mkv';
     await ffmpeg(
@@ -122,33 +135,74 @@ async function assemble(input: RenderInput, dir: string) {
   return cursor;
 }
 
+function bgmAudioGraph(plannedMs: number, postFilter: string): string {
+  return [
+    '[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[afg][afgsc]',
+    '[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.14[bgm]',
+    '[bgm][afgsc]sidechaincompress=threshold=0.015:ratio=6:attack=25:release=320[ducked]',
+    `[afg][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=0:${sec(plannedMs)},asetpts=PTS-STARTPTS,${postFilter}[aout]`,
+  ].join(';');
+}
+
 export async function render(input: RenderInput): Promise<QualityReport> {
   const output = resolve(input.output);
   const dir = await mkdtemp(join(dirname(output), 'work-'));
   const signal = input.signal;
+  const resolvedMusicPath =
+    input.musicPath && input.segments.some((s) => Boolean(s.voice)) && existsSync(input.musicPath)
+      ? resolve(input.musicPath)
+      : undefined;
+
   try {
     const planned = await assemble(input, dir);
     const concat = ['-f', 'concat', '-safe', '1', '-i', 'list.txt'];
-    const first = await ffmpeg([...concat, '-vn', '-af', loudness, '-f', 'null', '-'], signal, dir);
+    const bgmInputs = resolvedMusicPath ? ['-stream_loop', '-1', '-i', resolvedMusicPath] : [];
+
+    const first = resolvedMusicPath
+      ? await ffmpeg(
+          [
+            ...concat,
+            ...bgmInputs,
+            '-vn',
+            '-filter_complex',
+            bgmAudioGraph(planned, loudness),
+            '-map',
+            '[aout]',
+            '-f',
+            'null',
+            '-',
+          ],
+          signal,
+          dir,
+        )
+      : await ffmpeg([...concat, '-vn', '-af', loudness, '-f', 'null', '-'], signal, dir);
+
     const m = measurements(first.stderr);
     if (!Number.isFinite(Number(m.input_i))) throw new Error('Sin audio audible');
     const mix = `${loudness}:measured_I=${m.input_i}:measured_LRA=${m.input_lra}:measured_TP=${m.input_tp}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,aresample=48000`;
-    const graph = [
+
+    const videoGraph = [
       '[0:v]settb=1/30,setpts=N,split[fg][bg]',
       '[bg]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,gblur=sigma=14,eq=brightness=-0.16:saturation=0.7,scale=1080:1920,setsar=1[blur]',
       '[blur][fg]overlay=(W-w)/2:864-h/2,ass=titles.ass[out]',
     ].join(';');
+
+    const renderArgs = resolvedMusicPath
+      ? [
+          ...concat,
+          ...bgmInputs,
+          '-filter_complex',
+          `${videoGraph};${bgmAudioGraph(planned, mix)}`,
+          '-map',
+          '[out]',
+          '-map',
+          '[aout]',
+        ]
+      : [...concat, '-filter_complex', videoGraph, '-map', '[out]', '-map', '0:a:0', '-af', mix];
+
     await ffmpeg(
       [
-        ...concat,
-        '-filter_complex',
-        graph,
-        '-map',
-        '[out]',
-        '-map',
-        '0:a:0',
-        '-af',
-        mix,
+        ...renderArgs,
         ...encode,
         '-preset',
         'veryfast',

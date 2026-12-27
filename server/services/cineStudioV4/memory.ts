@@ -159,12 +159,24 @@ export async function sceneFrame(source: SourceManifest, scene: Scene, dir: stri
   return (await stat(path).catch(() => null))?.size ? path : undefined;
 }
 
+async function resolveAnalyzerScript(): Promise<string | undefined> {
+  const candidates = [
+    process.env.CINESTUDIO_V4_ANALYZER?.trim(),
+    join(process.cwd(), 'sourceAnalyzer.py'),
+    join(process.cwd(), 'server/services/cineStudioV4/sourceAnalyzer.py'),
+  ].filter((p): p is string => Boolean(p));
+
+  for (const candidate of candidates) {
+    if (await stat(candidate).catch(() => null)) return candidate;
+  }
+  return undefined;
+}
+
 async function pythonAnalysis(source: SourceManifest, input: Input, signal: AbortSignal) {
-  const interpreter = process.env.CINESTUDIO_V4_PYTHON;
+  const interpreter = process.env.CINESTUDIO_V4_PYTHON?.trim();
   if (!interpreter) return;
-  const script =
-    process.env.CINESTUDIO_V4_ANALYZER ||
-    join(process.cwd(), 'server/services/cineStudioV4/sourceAnalyzer.py');
+  const script = await resolveAnalyzerScript();
+  if (!script) return;
   const model =
     input.timedSubtitlesText?.trim() || input.preferLang === 'vose'
       ? ''

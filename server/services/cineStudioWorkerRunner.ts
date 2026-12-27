@@ -14,6 +14,7 @@ import {
   writeWorkerHeartbeatFile,
 } from './cineStudioJobQueueService';
 import { generateProjectReferencePackV3 } from './cineStudioProjectService';
+import { isV4Enabled, startWorker as startV4Worker, stopWorker as stopV4Worker } from './cineStudioV4/queue.ts';
 
 export async function runCineStudioWorkerLoop(): Promise<void> {
   let stopping = false;
@@ -23,11 +24,16 @@ export async function runCineStudioWorkerLoop(): Promise<void> {
   const handleShutdown = () => {
     stopping = true;
     activeController?.abort();
+    stopV4Worker();
     void writeWorkerHeartbeatFile('stopping', activeJobId).catch(() => {});
   };
 
   process.on('SIGTERM', handleShutdown);
   process.on('SIGINT', handleShutdown);
+
+  if (isV4Enabled()) {
+    startV4Worker();
+  }
 
   const hbTimer = setInterval(() => {
     void writeWorkerHeartbeatFile(activeJobId ? 'busy' : 'healthy', activeJobId).catch(() => {});
@@ -98,6 +104,7 @@ export async function runCineStudioWorkerLoop(): Promise<void> {
       }
     }
   } finally {
+    stopV4Worker();
     clearInterval(hbTimer);
     process.off('SIGTERM', handleShutdown);
     process.off('SIGINT', handleShutdown);

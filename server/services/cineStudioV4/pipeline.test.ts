@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
@@ -8,6 +8,8 @@ import {create,initial,present} from './job.ts';
 import {produce} from './pipeline.ts';
 import {dialogue,fitShots,recap,regions} from './timeline.ts';
 import {chronicle,score,type Ask} from './director.ts';
+import {resolveMusicAssetPath,resolveMusicMood} from './research.ts';
+import {isV4Enabled,shouldRunV4WorkerInProcess} from './queue.ts';
 import type {Input,MovieMemory,Scene} from './types.ts';
 const input:Input={title:'Prueba',mediaType:'movie',preferLang:'es',voiceId:'es-ES-AlvaroNeural',partCount:3,partDurationSec:55,clipCount:3,clipDurationSec:35};
 const scenes:Scene[]=Array.from({length:18},(_,i)=>({id:'s'+i,startMs:i*20000,endMs:(i+1)*20000,text:'Escena número '+i}));
@@ -23,9 +25,47 @@ const ask:Ask=async(schema,task,data)=>{
 };
 test('limits, idempotency key and target floor come from the request',()=>{
  const id=randomUUID();
- assert.equal(create.safeParse({...input,id}).success,true);
- for(const values of [{partDurationSec:21},{partCount:0,clipCount:0},{id:'../file'},{mediaType:'tv'}])
+ assert.equal(create.safeParse({...input,id,musicMood:'dark_thriller'}).success,true);
+ for(const values of [{partDurationSec:21},{partCount:0,clipCount:0},{id:'../file'},{mediaType:'tv'},{musicMood:'invalid'}])
  assert.equal(create.safeParse({...input,id,...values}).success,false);
+});
+test('music mood maps TMDB genres and locates curated MP3 assets on disk',()=>{
+ assert.equal(resolveMusicMood('dark_thriller',['Comedy']),'dark_thriller');
+ assert.equal(resolveMusicMood('none',['Thriller']),'none');
+ assert.equal(resolveMusicMood('auto',['Terror','Misterio']),'dark_thriller');
+ assert.equal(resolveMusicMood('auto',['Drama','Romance']),'emotional_drama');
+ assert.equal(resolveMusicMood('auto',['Acción','Ciencia ficción']),'epic_tension');
+ for(const mood of ['dark_thriller','emotional_drama','epic_tension'] as const){
+  const asset=resolveMusicAssetPath(mood);
+  assert.ok(asset&&asset.endsWith(`${mood}.mp3`),`missing asset for ${mood}`);
+ }
+ assert.equal(resolveMusicAssetPath('none'),undefined);
+});
+test('V4 activation defaults on and respects web/worker role isolation',()=>{
+ const prevEnabled=process.env.CINESTUDIO_V4_ENABLED;
+ const prevRole=process.env.CINESTUDIO_ROLE;
+ const prevMode=process.env.CINESTUDIO_WORKER_MODE;
+ try{
+  delete process.env.CINESTUDIO_V4_ENABLED;
+  assert.equal(isV4Enabled(),true);
+  process.env.CINESTUDIO_V4_ENABLED='0';
+  assert.equal(isV4Enabled(),false);
+  process.env.CINESTUDIO_V4_ENABLED='1';
+  assert.equal(isV4Enabled(),true);
+
+  process.env.CINESTUDIO_ROLE='web';
+  process.env.CINESTUDIO_WORKER_MODE='external';
+  assert.equal(shouldRunV4WorkerInProcess(),false);
+  process.env.CINESTUDIO_ROLE='worker';
+  assert.equal(shouldRunV4WorkerInProcess(),true);
+  process.env.CINESTUDIO_ROLE='web';
+  process.env.CINESTUDIO_WORKER_MODE='inline';
+  assert.equal(shouldRunV4WorkerInProcess(),true);
+ }finally{
+  if(prevEnabled===undefined)delete process.env.CINESTUDIO_V4_ENABLED;else process.env.CINESTUDIO_V4_ENABLED=prevEnabled;
+  if(prevRole===undefined)delete process.env.CINESTUDIO_ROLE;else process.env.CINESTUDIO_ROLE=prevRole;
+  if(prevMode===undefined)delete process.env.CINESTUDIO_WORKER_MODE;else process.env.CINESTUDIO_WORKER_MODE=prevMode;
+ }
 });
 test('timeline respects subtitle boundaries and never reuses shots',()=>{
  const segment=dialogue(memory,scenes[2],35000,5000,360000)!;
@@ -44,29 +84,52 @@ test('invalid scene references discarded and short voice rejected after three ge
  await assert.rejects(recap(input,1,facts.slice(0,5),[],{scenes,cues:[]},360000,ask,'',signal,'',async()=>{n++;return {path:'',durationMs:4000,cues:[]}}),/duración/);
  assert.equal(n,15);
 });
-test('three parts and three clips, partial failure, repair and preservation of old version',async()=>{
+test('three parts and three clips, partial failure, repair, BGM routing, and audit artifacts',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'studio-job-'));
- const job=initial(input,'owner',randomUUID());
+ const job=initial({...input,musicMood:'auto'},'owner',randomUUID());
  let fail=true;
+ const renderedMusic:Array<{isPart:boolean;hasMusic:boolean}>=[];
  const deps:Parameters<typeof produce>[6]={
  prepareSource:async()=>({path:'test',durationMs:360000,provider:'test',language:'es',fingerprint:'test'}),
- analyze:async()=>memory,director:()=>ask,
- recap:async(_,n)=>({segments:[{cues:[],shots:[{startMs:n*60000,durationMs:58000}]}],script:{title:'Parte '+n,hook:'Parte '+n,copy:'Test copy',beats:[]}}),
- render:async({output,hook,minMs})=>{
- if(fail&&hook==='Parte 2')return {ok:false,errors:['too_short'],durationMs:21000};
- await Promise.all([writeFile(output,'dummy'),writeFile(output+'.png','dummy')]);
- return {ok:true,errors:[],durationMs:minMs+500};
+ analyze:async()=>memory,
+ fetchPlotContext:async()=>({overview:'Un thriller intenso',genres:['Thriller'],cast:[{actor:'Ana',character:'Elena'}]}),
+ director:(_in,_sig,opts)=>{opts?.onProvider?.('gemini');return ask;},
+ recap:async(_,n)=>({segments:[{cues:[],shots:[{startMs:n*60000,durationMs:58000}]}],script:{title:'Parte '+n,hook:'Parte '+n,copy:'Test copy',beats:[{ids:['s0'],narration:'Narración '+n}]}}),
+ render:async({output,hook,minMs,musicPath})=>{
+  renderedMusic.push({isPart:hook.startsWith('Parte '),hasMusic:Boolean(musicPath)});
+  if(fail&&hook==='Parte 2')return {ok:false,errors:['too_short'],durationMs:21000};
+  await Promise.all([writeFile(output,'dummy'),writeFile(output+'.png','dummy')]);
+  return {ok:true,errors:[],durationMs:minMs+500,lufs:-14.1,truePeakDb:-1.2,avDriftMs:8,width:1080,height:1920};
  },review:async()=>{}
  };
- const run=()=>produce(job,input,dir,join(dir,'cache'),signal,()=>{},deps);
+ const run=()=>produce(job,{...input,musicMood:'auto'},dir,join(dir,'cache'),signal,()=>{},deps);
  try{
- await run();assert.equal(job.status,'incomplete');
- assert.equal(present(job).items.filter(i=>i.videoUrl).length,5);
- const file=job.items[0].file;
- fail=false;await run();assert.equal(job.status,'completed');
- assert.equal(job.items[0].file,file);
- job.only='part-2';fail=true;await run();
- assert.ok(present(job).items[1].previousVersion);
- assert.equal(job.items[0].file,file);
+  await run();assert.equal(job.status,'incomplete');
+  assert.equal(job.llmProvider,'gemini');
+  assert.equal(job.hasScript,true);
+  assert.equal(job.hasMatches,true);
+  const presented=present(job);
+  assert.equal(presented.items.filter(i=>i.videoUrl).length,5);
+  assert.equal(presented.llmProvider,'gemini');
+  assert.ok(presented.scriptUrl?.endsWith('/script'));
+  assert.ok(presented.matchesUrl?.endsWith('/matches'));
+  assert.equal(presented.items[0].quality?.lufs,-14.1);
+  assert.equal(presented.items[0].musicMood,'dark_thriller');
+  // Every recap part got BGM; no viral clip got BGM
+  assert.ok(renderedMusic.filter(r=>r.isPart).every(r=>r.hasMusic));
+  assert.ok(renderedMusic.filter(r=>!r.isPart).every(r=>!r.hasMusic));
+  // Verify persisted script.md & matches.json
+  const scriptMd=await readFile(join(dir,'script.md'),'utf8');
+  assert.ok(scriptMd.includes('# Prueba'));
+  assert.ok(scriptMd.includes('Narración 1'));
+  const matches=JSON.parse(await readFile(join(dir,'matches.json'),'utf8')) as {items:unknown[]};
+  assert.equal(matches.items.length,6);
+
+  const file=job.items[0].file;
+  fail=false;await run();assert.equal(job.status,'completed');
+  assert.equal(job.items[0].file,file);
+  job.only='part-2';fail=true;await run();
+  assert.ok(present(job).items[1].previousVersion);
+  assert.equal(job.items[0].file,file);
  }finally{await rm(dir,{recursive:true,force:true})}
 });

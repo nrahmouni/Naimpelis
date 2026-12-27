@@ -42,8 +42,10 @@ ENV FFMPEG_PATH=/usr/bin/ffmpeg
 ENV FFPROBE_PATH=/usr/bin/ffprobe
 ENV CINESTUDIO_ROLE=web
 ENV CINESTUDIO_WORKER_MODE=inline
+ENV CINESTUDIO_V4_ENABLED=1
 ENV CINE_MAX_CONCURRENT_JOBS=1
 ENV CINESTUDIO_V4_PYTHON=/usr/bin/python3
+ENV CINESTUDIO_V4_ANALYZER=/app/sourceAnalyzer.py
 ENV CINE_FFMPEG_THREADS=2
 ENV UV_THREADPOOL_SIZE=8
 ENV NODE_OPTIONS="--max-old-space-size=2048"
@@ -55,6 +57,7 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server ./dist-server
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/assets/music ./assets/music
 COPY --from=builder /app/schema ./schema
 COPY --from=builder /app/server/services/cineStudioV4/sourceAnalyzer.py ./sourceAnalyzer.py
 
