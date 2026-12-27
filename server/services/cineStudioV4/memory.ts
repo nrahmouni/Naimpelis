@@ -52,6 +52,7 @@ async function subtitles(source: SourceManifest, input: Input, dir: string, sign
   const { buildDialogueCuesFromWords, transcribeNarrationAudioWithWhisper } = await import(
     '../cineStudioWhisperService.ts'
   );
+  const { WHISPER_SPEECH_FILTER } = await import('../whisperHttpService.ts');
   const cues: Cue[] = [];
   for (let offset = 0; offset < source.durationMs; offset += 180000) {
     const audioPath = join(dir, 'speech.wav');
@@ -67,16 +68,24 @@ async function subtitles(source: SourceManifest, input: Input, dir: string, sign
           '-t',
           '180',
           '-vn',
+          // Normalize before filtering to preserve the audio produced by the former two-pass extraction.
+          '-af',
+          'aresample=16000,aformat=sample_fmts=s16:channel_layouts=mono,' + WHISPER_SPEECH_FILTER,
           '-ar',
           '16000',
           '-ac',
           '1',
+          '-c:a',
+          'pcm_s16le',
+          '-f',
+          'wav',
           audioPath,
         ],
         signal,
       );
       const result = await transcribeNarrationAudioWithWhisper({
         audioPath,
+        audioAlreadyPreparedForWhisper: true,
         language: input.preferLang === 'en' ? 'en' : 'es',
         workDir: dir,
         fileStem: 'speech' + offset,

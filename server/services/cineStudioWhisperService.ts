@@ -1425,6 +1425,8 @@ async function runFfmpegWhisperFilter(opts: {
  */
 export async function transcribeNarrationAudioWithWhisper(opts: {
   audioPath: string;
+  /** The caller already extracted speech-filtered PCM 16 kHz mono WAV and owns this file. */
+  audioAlreadyPreparedForWhisper?: boolean;
   referenceText?: string;
   language?: string;
   playbackRate?: number;
@@ -1454,13 +1456,20 @@ export async function transcribeNarrationAudioWithWhisper(opts: {
     };
   }
   const safeStem = opts.fileStem.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const wavPath = path.join(opts.workDir, `${safeStem}_nar_16k.wav`);
+  const wavPath = opts.audioAlreadyPreparedForWhisper
+    ? opts.audioPath
+    : path.join(opts.workDir, `${safeStem}_nar_16k.wav`);
   try {
-    const wavOk = await extractWavPcm16kMonoForWhisper({
-      inputPath: opts.audioPath,
-      wavOutPath: wavPath,
-      signal: opts.signal,
-    });
+    const wavOk = opts.audioAlreadyPreparedForWhisper
+      ? await fs.promises.stat(wavPath).then(
+          (st) => !opts.signal?.aborted && st.isFile() && st.size > 2048,
+          () => false,
+        )
+      : await extractWavPcm16kMonoForWhisper({
+          inputPath: opts.audioPath,
+          wavOutPath: wavPath,
+          signal: opts.signal,
+        });
     if (!wavOk) {
       return {
         ok: false,
@@ -1503,7 +1512,9 @@ export async function transcribeNarrationAudioWithWhisper(opts: {
       fallbackUsed: false,
     };
   } finally {
-    await fs.promises.rm(wavPath, { force: true }).catch(() => {});
+    if (!opts.audioAlreadyPreparedForWhisper) {
+      await fs.promises.rm(wavPath, { force: true }).catch(() => {});
+    }
   }
 }
 

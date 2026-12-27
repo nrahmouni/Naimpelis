@@ -978,6 +978,8 @@ export async function selectBestVoiceAudioStreamIndex(
   });
 }
 
+export const WHISPER_SPEECH_FILTER = 'highpass=f=100,lowpass=f=3800,dynaudnorm=f=150:g=15';
+
 export async function extractWavPcm16kMonoForWhisper(opts: {
   inputPath: string;
   seekSec?: number;
@@ -1001,7 +1003,7 @@ export async function extractWavPcm16kMonoForWhisper(opts: {
   }
   args.push('-vn');
   if (opts.preferSpeechBandpass !== false) {
-    args.push('-af', 'highpass=f=100,lowpass=f=3800,dynaudnorm=f=150:g=15');
+    args.push('-af', WHISPER_SPEECH_FILTER);
   }
   args.push('-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', opts.wavOutPath);
 

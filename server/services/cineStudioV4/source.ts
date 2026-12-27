@@ -130,29 +130,50 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
   const { getLocalOrigin, resolveMovieStreamCandidatesDetailed } = await import('../movieRecapService.ts');
   if (input.mediaType === 'tv' && (!input.season || !input.episode))
     throw new Error('Faltan temporada y episodio.');
-  const result = await resolveMovieStreamCandidatesDetailed(
-    {
-      title: input.title,
-      origTitle: input.origTitle,
-      year: input.year?.toString(),
-      tmdbId: extractSafeTmdbId(input.tmdbId, input.catalogId),
-      catalogId: input.catalogId,
-      mediaType: input.mediaType,
-      season: input.season,
-      episode: input.episode,
-      preferLang: input.preferLang,
-      forceAllMirrors: true,
-      singleLanguageOnly: true,
-      requireReportedLanguage: true,
-    },
-    signal,
-  );
+  const resolve = (forced: boolean) =>
+    resolveMovieStreamCandidatesDetailed(
+      {
+        title: input.title,
+        origTitle: input.origTitle,
+        year: input.year?.toString(),
+        tmdbId: extractSafeTmdbId(input.tmdbId, input.catalogId),
+        catalogId: input.catalogId,
+        mediaType: input.mediaType,
+        season: input.season,
+        episode: input.episode,
+        preferLang: input.preferLang,
+        forceAllMirrors: forced,
+        singleLanguageOnly: true,
+        requireReportedLanguage: true,
+      },
+      signal,
+    );
+  const result = await resolve(false);
   signal.throwIfAborted();
   const candidates = eligibleCandidates(result.candidates, input);
   const path = join(dir, 'source.mkv');
   const temp = join(dir, 'source.partial.mkv');
   let lowDisk = false;
-  for (const c of candidates) {
+  const attempted = new Set<string>();
+  async function* sourceCandidates(): AsyncGenerator<Candidate> {
+    for (const c of candidates) {
+      signal.throwIfAborted();
+      attempted.add(JSON.stringify([c.streamUrl, c.headersArgs]));
+      yield c;
+    }
+    // Refresh all mirrors only when the cache-friendly pass produced no usable source.
+    signal.throwIfAborted();
+    const refreshed = await resolve(true);
+    signal.throwIfAborted();
+    for (const c of eligibleCandidates(refreshed.candidates, input)) {
+      signal.throwIfAborted();
+      const key = JSON.stringify([c.streamUrl, c.headersArgs]);
+      if (attempted.has(key)) continue;
+      attempted.add(key);
+      yield c;
+    }
+  }
+  for await (const c of sourceCandidates()) {
     signal.throwIfAborted();
     try {
       const url = new URL(c.streamUrl);
@@ -169,7 +190,7 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
       ];
       const { stdout } = await run(
         FFPROBE_BIN,
-        ['-v', 'error', ...args, '-show_streams', '-show_format', '-of', 'json'],
+        ['-v', 'error', '-analyzeduration', '5000000', '-probesize', '3000000', ...args, '-show_streams', '-show_format', '-of', 'json'],
         { signal, timeout: 30_000, maxBuffer: 2 ** 21 },
       );
       const { streams, format } = JSON.parse(stdout) as Probe;
