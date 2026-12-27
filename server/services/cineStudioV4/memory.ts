@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, rename, rm, stat, writeFile, utimes } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   calibrateSrtAgainstVideoAudio,
@@ -235,6 +235,45 @@ async function shotBoundaries(source: SourceManifest, signal: AbortSignal) {
   return Array.from(stdout.matchAll(/pts_time:\s*([\d.]+)/g), (m) => Math.round(Number(m[1]) * 1000));
 }
 
+// Visual analysis is independent of subtitles. Keep it under analysis/ so the
+// existing queue cleanup also expires these entries.
+const VISUAL_CACHE_VERSION = 'visual-v1';
+
+async function storeVisualCache(path: string, content: string | { copyFrom: string }) {
+  const temp = path + '.' + randomUUID() + '.tmp';
+  try {
+    if (typeof content === 'string') await writeFile(temp, content, { mode: 0o600 });
+    else await copyFile(content.copyFrom, temp);
+    await rename(temp, path);
+  } catch {
+    // A reusable visual cache is optional; the current analysis can still finish.
+    await rm(temp, { force: true }).catch(() => {});
+  }
+}
+
+async function visualCacheFolder(source: SourceManifest, dir: string) {
+  const interpreter = process.env.CINESTUDIO_V4_PYTHON?.trim();
+  const script = interpreter ? await resolveAnalyzerScript() : undefined;
+  const scriptHash = script
+    ? await readFile(script)
+        .then((content) => createHash('sha256').update(content).digest('hex'))
+        .catch(() => undefined)
+    : undefined;
+  const key = createHash('sha256')
+    .update(
+      JSON.stringify([
+        VISUAL_CACHE_VERSION,
+        source.fingerprint,
+        source.durationMs,
+        interpreter || null,
+        script || null,
+        scriptHash || null,
+      ]),
+    )
+    .digest('hex');
+  return join(dir, 'analysis', key);
+}
+
 export async function analyze(
   source: SourceManifest,
   input: Input,
@@ -275,14 +314,69 @@ export async function analyze(
   } catch {
     /* Older, partial or expired analysis. */
   }
-  const python = await pythonAnalysis(source, input, signal);
+  const visualFolder = await visualCacheFolder(source, dir);
+  const cutsCache = join(visualFolder, 'cuts.json');
+  const fallbackCache = join(visualFolder, 'cuts-ffmpeg.json');
+  const readCuts = async (file: string): Promise<number[] | undefined> => {
+    try {
+      return z
+        .array(z.number().int().min(0).max(source.durationMs))
+        .parse(JSON.parse(await readFile(file, 'utf8')));
+    } catch {
+      return undefined;
+    }
+  };
+  const cachedCuts = await readCuts(cutsCache);
+  const cachedFallback = cachedCuts ? undefined : await readCuts(fallbackCache);
+  if (cachedCuts || cachedFallback) {
+    await utimes(visualFolder, new Date(), new Date()).catch(() => {});
+  }
+
+  // The Python analyzer also transcribes locally when no subtitles are supplied.
+  const needsLocalTranscription =
+    !input.timedSubtitlesText?.trim() &&
+    input.preferLang !== 'vose' &&
+    Boolean(process.env.CINESTUDIO_V4_WHISPER_MODEL);
+  const python =
+    !cachedCuts || needsLocalTranscription ? await pythonAnalysis(source, input, signal) : undefined;
   const cues = python?.cues.length ? python.cues : await subtitles(source, input, folder, signal);
-  const cuts = python?.cuts ?? (await shotBoundaries(source, signal));
+  const cuts =
+    python?.cuts ?? cachedCuts ?? cachedFallback ?? (await shotBoundaries(source, signal));
+  signal.throwIfAborted();
+
+  const visualReady = await mkdir(visualFolder, { recursive: true })
+    .then(() => true)
+    .catch(() => false);
+  if (visualReady) {
+    if (python && !cachedCuts) await storeVisualCache(cutsCache, JSON.stringify(cuts));
+    else if (!python && !cachedCuts && !cachedFallback) {
+      const pythonConfigured = Boolean(
+        process.env.CINESTUDIO_V4_PYTHON?.trim() && (await resolveAnalyzerScript()),
+      );
+      await storeVisualCache(pythonConfigured ? fallbackCache : cutsCache, JSON.stringify(cuts));
+    }
+  }
+
   const scenes = groupScenes(source.durationMs, cues, cuts);
   const sampleCount = Math.min(24, scenes.length);
   for (let i = 0; i < sampleCount; i++) {
+    signal.throwIfAborted();
     const scene = scenes[Math.floor(((i + 0.5) * scenes.length) / sampleCount)];
+    const cachedFrame = join(visualFolder, `frame-${scene.startMs}-${scene.endMs}.jpg`);
+    const destination = join(folder, `frame-${scene.startMs}.jpg`);
+    try {
+      if ((await stat(cachedFrame)).size) {
+        await copyFile(cachedFrame, destination);
+        scene.framePath = destination;
+        continue;
+      }
+    } catch {
+      /* Extract the frame if the shared copy is unavailable. */
+    }
     scene.framePath = await sceneFrame(source, scene, folder, signal);
+    if (visualReady && scene.framePath) {
+      await storeVisualCache(cachedFrame, { copyFrom: scene.framePath });
+    }
   }
   const data = { cues, scenes };
   await writeFile(cache + '.tmp', JSON.stringify(data), { mode: 0o600 });
