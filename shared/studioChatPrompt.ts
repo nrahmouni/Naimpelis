@@ -33,8 +33,11 @@ import {
   normalizeEmotion,
   normalizeTransitionV2,
 } from './cineStudioV2';
+import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from './cineStudioViralStudio.ts';
 import {
-  DEFAULT_CINESTUDIO_V3_CAPTIONS,
+  collectCineStudioV3ViralIssues,
+  getDefaultCineStudioV3Captions,
+  isCineStudioV3ViralIssue,
   detectCineStudioJsonSchemaVersion,
   mapV3CaptionStyleToPreset,
   mapV3FramingToReframeMode,
@@ -769,7 +772,9 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         ? 'fade_black'
         : 'cliffhanger_cut';
   const hideMovieTitleInSeo =
-    typeof exportObj?.hideMovieTitleInSeo === 'boolean' ? exportObj.hideMovieTitleInSeo : true;
+    typeof exportObj?.hideMovieTitleInSeo === 'boolean'
+      ? exportObj.hideMovieTitleInSeo
+      : DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo;
 
   const voiceConfig = voiceObj
     ? {
@@ -1419,7 +1424,9 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
   }
   const mergedCaptionsConfig = captionsObj
     ? {
-        ...DEFAULT_CINESTUDIO_V3_CAPTIONS,
+        ...getDefaultCineStudioV3Captions(
+          (captionsObj.style ?? styleObj.subtitlePreset ?? styleObj.captions ?? root.captionStyle) as CineStudioV3CaptionsConfig['style']
+        ),
         ...captionsObj,
         safeZone: (styleObj.safeZone === 'reels' ||
         styleObj.safeZone === 'shorts' ||
@@ -1540,6 +1547,20 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         .filter((x): x is CineStudioViralClip => x !== null)
     : [];
 
+  const viralIssues =
+    schemaVersion === '3.0'
+      ? collectCineStudioV3ViralIssues(
+          Array.isArray(root.parts)
+            ? root.parts
+            : Array.isArray(root.segments) && root.segments.length > 0
+              ? [{ part: 1, segments: root.segments }]
+              : Array.isArray(root.scenes) && root.scenes.length > 0
+                ? [{ part: 1, segments: root.scenes }]
+                : []
+        )
+      : [];
+  for (const issue of viralIssues) warnings.push(issue.message);
+
   if (flatSegments.length === 0 && parsedViralClips.length === 0) {
     throw new Error(
       'No se encontró ningún segmento válido ni clip viral con intervalos "start" y "end" en formato HH:MM:SS.'
@@ -1577,7 +1598,10 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     clipCount,
     estimatedDurationSec: Math.round(estimatedDurationSec),
     warnings,
-    v3Issues: v3Check.issues,
+    v3Issues:
+      schemaVersion === '3.0'
+        ? [...v3Check.issues.filter((issue) => !isCineStudioV3ViralIssue(issue)), ...viralIssues]
+        : v3Check.issues,
     storyCoverage: v3Check.storyCoverage,
     unknownFields,
     optimizedScriptV2,

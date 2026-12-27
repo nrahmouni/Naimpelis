@@ -8,6 +8,7 @@
  */
 
 import { execFile } from 'child_process';
+import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../shared/cineStudioViralStudio.ts';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -838,20 +839,21 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     : 0;
   const viralClipDurationSec: 25 | 35 | 45 | 60 =
     opts.viralClipDurationSec === 25 ||
+    opts.viralClipDurationSec === 35 ||
     opts.viralClipDurationSec === 45 ||
     opts.viralClipDurationSec === 60
       ? opts.viralClipDurationSec
-      : 35;
+      : DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec;
   const editingProfileId: ViralEditingProfileId = opts.editingProfileId || 'viral_fast';
   const endingMode: CineStudioEndingMode = opts.endingMode || 'cliffhanger_cut';
   const captionPreset: CineStudioSubtitlePreset = opts.captionPreset || 'viral_karaoke';
   const includeViralContext = opts.includeViralContext !== false;
   const includeHookB = opts.includeHookB !== false;
-  const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;
+  const hideMovieTitleInSeo = opts.hideMovieTitleInSeo ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo;
   const partCount = effectiveIncludeRecap
     ? Math.max(
         1,
-        Math.min(6, Math.round(opts.partCount || (exportProfile === 'viral_growth_55s' ? 4 : 3)))
+        Math.min(6, Math.round(opts.partCount || DEFAULT_CINESTUDIO_CONTENT_PLAN.partCount))
       )
     : 0;
   const defaultPartDur =

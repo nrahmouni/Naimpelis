@@ -131,7 +131,16 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     expect(promptEs).toContain('alternateHook');
     expect(promptEs).toContain('dialoguePeaks');
     expect(promptEs).toContain('2–4 por parte');
-    expect(promptEs).toContain('revealComment');
+    expect(promptEs).not.toContain('revealComment');
+    const hiddenTitlePrompt = buildCineStudioV3MasterPrompt({
+      title: 'La Odisea',
+      year: '2026',
+      partCount: 3,
+      lang: 'ES',
+      durationMs: 6540000,
+      hideMovieTitleInSeo: true,
+    });
+    expect(hiddenTitlePrompt).toContain('revealComment');
 
     const example = buildCineStudioV3MinimalExample({ title: 'La Odisea', lang: 'ES' });
     expect(example.retention?.targetNarrationRatio).toBe(0.8);

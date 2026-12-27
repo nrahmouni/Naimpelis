@@ -5,6 +5,7 @@ import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { isOwnerFullAccessEmail } from '../../src/shared/adminAccess.ts';
 import { CineStudioTokenLabJobs } from '../services/cineStudioTokenLabJobs.ts';
 import { TOKEN_LAB_PROMPT_LIMIT } from '../services/cineStudioTokenLab.ts';
+import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../shared/cineStudioViralStudio.ts';
 import fs from 'fs';
 import path from 'path';
 import express from 'express';
@@ -1703,10 +1704,11 @@ export function registerCineStudioRoutes(app: express.Application): void {
             : 3,
         viralClipDurationSec:
           req.body?.viralClipDurationSec === 25 ||
+          req.body?.viralClipDurationSec === 35 ||
           req.body?.viralClipDurationSec === 45 ||
           req.body?.viralClipDurationSec === 60
-            ? (req.body.viralClipDurationSec as 25 | 45 | 60)
-            : (35 as const),
+            ? (req.body.viralClipDurationSec as 25 | 35 | 45 | 60)
+            : DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
         editingProfileId: (
           req.body?.editingProfileId === 'viral_fast' ||
           req.body?.editingProfileId === 'cinematic_storytelling' ||
@@ -1740,7 +1742,10 @@ export function registerCineStudioRoutes(app: express.Application): void {
             : 'ES'
         ) as ViralTrendRegion,
         includeHookB: req.body?.includeHookB !== false,
-        hideMovieTitleInSeo: req.body?.hideMovieTitleInSeo !== false,
+        hideMovieTitleInSeo:
+          typeof req.body?.hideMovieTitleInSeo === 'boolean'
+            ? req.body.hideMovieTitleInSeo
+            : DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo,
       };
 
       const exposeHeaders =

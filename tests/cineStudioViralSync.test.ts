@@ -14,18 +14,19 @@ import { snapClipWindowToSrtCues } from '../server/services/cineStudioEngine.ts'
 import type { CineStudioWordTimestamp } from '../shared/cineStudioTypes.ts';
 
 test('buildCineStudioV3MasterPrompt (ES) enforces Phase 1 internet viral research and Phase 2 millimeter SRT anchoring', () => {
-  const prompt = buildCineStudioV3MasterPrompt({
+  const promptOptions = {
     title: 'Inception',
     year: '2010',
-    lang: 'ES',
+    lang: 'ES' as const,
     partCount: 3,
     targetPartDurationSec: 55,
-    exportProfile: 'viral_growth_55s',
+    exportProfile: 'viral_growth_55s' as const,
     includeRecapParts: true,
     includeViralClips: true,
     viralClipCount: 3,
     viralClipDurationSec: 35,
-  });
+  };
+  const prompt = buildCineStudioV3MasterPrompt(promptOptions);
 
   assert.match(prompt, /FASE 1 — INVESTIGACIÓN OBLIGATORIA EN INTERNET/i);
   assert.match(prompt, /FASE 2 — CUADRE MILIMÉTRICO CON EL \.SRT/i);
@@ -39,7 +40,8 @@ test('buildCineStudioV3MasterPrompt (ES) enforces Phase 1 internet viral researc
   assert.match(prompt, /viralClips\[\]/);
   assert.match(prompt, /alternateHook/);
   assert.match(prompt, /2–4 por parte/);
-  assert.match(prompt, /revealComment/);
+  assert.doesNotMatch(prompt, /revealComment/);
+  assert.match(buildCineStudioV3MasterPrompt({ ...promptOptions, hideMovieTitleInSeo: true }), /revealComment/);
 });
 
 test('buildCineStudioV3MasterPrompt (EN) enforces internet viral scene research and SRT cross-anchoring', () => {

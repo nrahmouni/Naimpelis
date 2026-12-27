@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../shared/cineStudioViralStudio.ts';
 import {
   resolveClipDialogueCaptionCues,
   transcribeNarrationAudioWithWhisper,
@@ -1484,7 +1485,7 @@ async function buildInitialAnalyzingProject(
     truePeakDb: -1,
     exportProfile: input.exportProfile || 'viral_growth_55s',
     endingMode: input.endingMode || 'cliffhanger_cut',
-    hideMovieTitleInSeo: input.hideMovieTitleInSeo !== false,
+    hideMovieTitleInSeo: input.hideMovieTitleInSeo ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo,
     clipPlaybackRate:
       typeof input.clipPlaybackRate === 'number' && Number.isFinite(input.clipPlaybackRate)
         ? Math.max(0.9, Math.min(1.25, input.clipPlaybackRate))
