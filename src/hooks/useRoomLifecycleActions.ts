@@ -94,7 +94,7 @@ interface UseRoomLifecycleActionsParams {
   setIncomingInvite: Dispatch<SetStateAction<IncomingRoomInvite | null>>;
   setFriendsModalOpen: Dispatch<SetStateAction<boolean>>;
   clearExtractionSnapshot: () => void;
-  enterWorld: (w: WorldId) => void;
+  enterWorld: (w: WorldId, opts?: { partyRoomCreated?: boolean }) => void;
   showHostLockNotice: (hostDisplayName?: string, reason?: string) => void;
   scrollDesktopToPlayer: () => void;
   handleSyncPlayerAction: (type: any, patch: any) => void;
@@ -238,7 +238,7 @@ export function useRoomLifecycleActions(p: UseRoomLifecycleActionsParams) {
       cur.setInRoom(true);
 
       if (opts?.targetWorld) {
-        cur.enterWorld(opts.targetWorld);
+        cur.enterWorld(opts.targetWorld, { partyRoomCreated: true });
       }
 
       let inviteUrl = buildShortInviteUrl(freshCode);

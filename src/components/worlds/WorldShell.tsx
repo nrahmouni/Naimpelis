@@ -461,7 +461,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                   : isSearchModeActive
                     ? 'hidden md:block mb-2 sm:mb-4'
                     : 'mb-2 sm:mb-4'
-              } space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''}`}
+              } space-y-2 ${sharedHeaderSearch ? 'rtv-context-heading' : ''} ${fullHeight && world === 'sala' ? 'px-3 sm:px-6 lg:px-10 pt-2 sm:pt-5' : ''}`}
             >
               <div
                 className={`rtv-world-heading-row flex items-center justify-between gap-2 ${

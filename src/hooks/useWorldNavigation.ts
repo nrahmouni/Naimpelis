@@ -193,11 +193,13 @@ export function useWorldNavigation({
         restoreScroll?: boolean;
         clearHistory?: boolean;
         keepWatchlist?: boolean;
+        partyRoomCreated?: boolean;
       }
     ) => {
       const nextWorld: WorldId =
         requestedWorld === 'clipbox' ? 'cine' : requestedWorld === 'rbtv' ? 'futbol' : requestedWorld;
-      if (nextWorld === 'sala' && sessionMode === 'solo' && onUpgradeSoloToPartyRef.current) {
+      // The upgrade updates the store before React re-renders, so do not create another room.
+      if (nextWorld === 'sala' && sessionMode === 'solo' && !opts?.partyRoomCreated && onUpgradeSoloToPartyRef.current) {
         onUpgradeSoloToPartyRef.current({ targetWorld: 'sala' });
         return;
       }
