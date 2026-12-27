@@ -1,4 +1,5 @@
-import { generateTokenLabStudioScript } from './cineStudioTokenLab.ts';
+import { createHash } from 'node:crypto';
+import { generateTokenLabStudioScript, resolveTokenLabScriptModel } from './cineStudioTokenLab.ts';
 
 type JobResult =
   | { status: 'pending' }
@@ -11,45 +12,91 @@ interface Job {
   controller: AbortController;
   result: JobResult;
   expiresAt: number;
+  cacheKey: string;
+}
+
+export interface TokenLabJobStartOptions {
+  model?: string;
+  force?: boolean;
+}
+
+type GenerateFn = (prompt: string, signal: AbortSignal, model?: string) => Promise<string>;
+
+export function tokenLabJobCacheKey(owner: string, model: string, prompt: string): string {
+  return createHash('sha256').update(owner + '\0' + model + '\0' + prompt).digest('hex');
 }
 
 export class CineStudioTokenLabJobs {
   private readonly jobs = new Map<string, Job>();
-  constructor(private readonly generate = generateTokenLabStudioScript) {}
+  private readonly aliases = new Map<string, string>();
+  private readonly cache = new Map<string, string>();
+  constructor(private readonly generate: GenerateFn = generateTokenLabStudioScript) {}
 
-  start(owner: string, id: string, prompt: string): JobResult | null {
-    for (const [key, job] of this.jobs) {
-      if (job.expiresAt <= Date.now()) this.jobs.delete(key);
+  start(owner: string, id: string, prompt: string, options: TokenLabJobStartOptions = {}): JobResult | null {
+    this.expire();
+    const existing = this.lookup(id);
+    if (existing) return existing.job.owner === owner ? existing.job.result : null;
+
+    const model = resolveTokenLabScriptModel(options.model);
+    const cacheKey = tokenLabJobCacheKey(owner, model, prompt);
+    if (!options.force) {
+      const cachedId = this.cache.get(cacheKey);
+      const cached = cachedId ? this.jobs.get(cachedId) : undefined;
+      if (cached && cached.owner === owner && cached.expiresAt > Date.now()
+        && (cached.result.status === 'ready' || cached.result.status === 'pending')) {
+        if (id !== cachedId) this.aliases.set(id, cachedId!);
+        return cached.result;
+      }
     }
-    const existing = this.jobs.get(id);
-    if (existing) return existing.owner === owner ? existing.result : null;
+
     if (this.jobs.size >= 24 || [...this.jobs.values()].some(job => job.result.status === 'pending')) return null;
 
     const controller = new AbortController();
     const job: Job = {
-      owner, controller, result: { status: 'pending' }, expiresAt: Date.now() + 10 * 60_000,
+      owner, controller, result: { status: 'pending' }, expiresAt: Date.now() + 10 * 60_000, cacheKey,
     };
     this.jobs.set(id, job);
-    void this.run(job, prompt);
+    this.cache.set(cacheKey, id);
+    void this.run(job, prompt, model);
     return job.result;
   }
 
   get(owner: string, id: string): JobResult | null {
-    const job = this.jobs.get(id);
-    return job?.owner === owner && job.expiresAt > Date.now() ? job.result : null;
+    const found = this.lookup(id);
+    return found?.job.owner === owner && found.job.expiresAt > Date.now() ? found.job.result : null;
   }
 
   cancel(owner: string, id: string): void {
-    const job = this.jobs.get(id);
-    if (job?.owner !== owner || job.result.status !== 'pending') return;
-    job.result = { status: 'cancelled' };
-    job.controller.abort();
+    const found = this.lookup(id);
+    if (!found || found.job.owner !== owner || found.job.result.status !== 'pending') return;
+    found.job.result = { status: 'cancelled' };
+    found.job.controller.abort();
+    if (this.cache.get(found.job.cacheKey) === found.id) this.cache.delete(found.job.cacheKey);
   }
 
-  private async run(job: Job, prompt: string): Promise<void> {
-    const timeout = AbortSignal.timeout(105_000);
+  private expire(): void {
+    const now = Date.now();
+    for (const [key, job] of this.jobs) {
+      if (job.expiresAt <= now) {
+        this.jobs.delete(key);
+        if (this.cache.get(job.cacheKey) === key) this.cache.delete(job.cacheKey);
+      }
+    }
+    for (const [alias, canonical] of this.aliases) {
+      if (!this.jobs.has(canonical)) this.aliases.delete(alias);
+    }
+  }
+
+  private lookup(id: string): { id: string; job: Job } | null {
+    const canonical = this.aliases.get(id) || id;
+    const job = this.jobs.get(canonical);
+    return job ? { id: canonical, job } : null;
+  }
+
+  private async run(job: Job, prompt: string, model: string): Promise<void> {
+    const timeout = AbortSignal.timeout(150_000);
     try {
-      const script = await this.generate(prompt, AbortSignal.any([job.controller.signal, timeout]));
+      const script = await this.generate(prompt, AbortSignal.any([job.controller.signal, timeout]), model);
       if (!job.controller.signal.aborted) job.result = { status: 'ready', script };
     } catch (error) {
       if (job.controller.signal.aborted) return;
@@ -57,6 +104,8 @@ export class CineStudioTokenLabJobs {
       if (timeout.aborted) message = 'AMD tardó demasiado. Prueba con un guion más corto.';
       else if (error instanceof Error && !(error instanceof TypeError)) message = error.message;
       job.result = { status: 'failed', error: message };
+      const cachedId = this.cache.get(job.cacheKey);
+      if (cachedId && this.jobs.get(cachedId) === job) this.cache.delete(job.cacheKey);
     }
   }
 }

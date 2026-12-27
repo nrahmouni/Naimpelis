@@ -175,11 +175,14 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
           const isAmdFatal =
             provider === 'amd' &&
             e instanceof AmdTokenLabError &&
-            ([401, 403, 503].includes(e.status) || e.message.includes('configurado'));
+            ([401, 402, 403, 503].includes(e.status) || e.message.includes('configurado'));
           if (isAmdFatal) break;
+          const amdRateLimited = provider === 'amd' && e instanceof AmdTokenLabError && e.status === 429;
+          if (amdRateLimited && e instanceof AmdTokenLabError && e.retryAfterSec == null) break; // points exhausted: do not retry blindly
           if (attempt >= 2) break;
-          const delayMs =
-            e instanceof AmdTokenLabError && e.status === 429 ? 16000 : 1500 * (attempt + 1);
+          const delayMs = amdRateLimited && e instanceof AmdTokenLabError
+            ? Math.min(30_000, Math.max(1_000, (e.retryAfterSec || 1) * 1000))
+            : 1500 * (attempt + 1);
           await sleep(delayMs, undefined, { signal });
         }
       }

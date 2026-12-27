@@ -2,12 +2,12 @@ import { amdChat, hasAmdTokenLab, parseAmdObject } from '../../services/amdToken
 import type { Express, Request, Response } from 'express';
 import { ThinkingLevel, Type, type Content } from '@google/genai';
 import {
-  ALLOWED_CHAT_MODELS,
   checkAiIpRateLimit,
   generateContentWithResilience,
   getGenAiClientSafe,
   isAiFallbackEligibleError,
   parseGeminiJson,
+  resolveFreeGeminiChatModel,
   sendAiEndpointError,
   type AllowedChatModel,
 } from './shared.ts';
@@ -102,10 +102,8 @@ export function registerAiMediaRoutes(app: Express): void {
         return;
       }
 
-      const requestedModel = String(body.model || 'gemini-4-hydrogen') as AllowedChatModel;
-      const model: AllowedChatModel = ALLOWED_CHAT_MODELS.has(requestedModel)
-        ? requestedModel
-        : 'gemini-4-hydrogen';
+      const requestedModel = String(body.model || 'gemini-4-hydrogen');
+      const model: AllowedChatModel = resolveFreeGeminiChatModel(requestedModel);
       const grounding = body.grounding === 'search' || body.grounding === 'maps' ? body.grounding : 'none';
       const contents: Content[] = cleanedMessages.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
 
@@ -116,7 +114,7 @@ export function registerAiMediaRoutes(app: Express): void {
           : `Eres RiffanAI Director, el copiloto experto en cine, series, rodajes, música, fútbol y creación audiovisual dentro de RiffanTV. Responde siempre en ${resolveChatLangLabel(body.lang)} (o en el idioma en que el usuario escriba), con formato claro, preciso y útil.`,
       };
 
-      if (model !== 'gemini-3.1-flash-lite') {
+      if (model !== 'gemini-3.1-flash-lite' && model !== 'gemini-3.5-flash-lite') {
         const thinkingMap: Record<string, ThinkingLevel> = {
           low: ThinkingLevel.LOW,
           medium: ThinkingLevel.MEDIUM,

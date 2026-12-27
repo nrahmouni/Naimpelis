@@ -12,16 +12,40 @@ import { isFeatureFlagEnabledSync } from '../../services/featureFlags.ts';
 
 export type AllowedChatModel =
   | 'gemini-4-hydrogen'
-  | 'gemini-4-argon'
-  | 'gemini-4-carbon'
+  | 'gemini-3.8-flash'
+  | 'gemini-3.5-flash-lite'
   | 'gemini-3.1-flash-lite';
+
+export const FREE_GEMINI_CHAT_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+] as const;
+
+export const PAID_ONLY_GEMINI_MODELS = new Set([
+  'gemini-4-argon',
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-4-boron',
+]);
 
 export const ALLOWED_CHAT_MODELS = new Set<AllowedChatModel>([
   'gemini-4-hydrogen',
-  'gemini-4-argon',
-  'gemini-4-carbon',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
 ]);
+
+export function isPaidOnlyGeminiModel(model: string): boolean {
+  return PAID_ONLY_GEMINI_MODELS.has(model);
+}
+
+export function resolveFreeGeminiChatModel(model: string): AllowedChatModel {
+  if (ALLOWED_CHAT_MODELS.has(model as AllowedChatModel) && !isPaidOnlyGeminiModel(model)) {
+    return model as AllowedChatModel;
+  }
+  return 'gemini-4-hydrogen';
+}
 
 // Per-model temporary cooldown when a model hits 429 quota or 503 overload
 const MODEL_COOLDOWN_UNTIL = new Map<string, number>();
@@ -166,15 +190,14 @@ export function isTransientAiCapacityError(err: unknown): boolean {
 
 const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function buildModelCascade(primaryModel: string): string[] {
-  const baseOrder =
-    primaryModel === 'gemini-3.1-flash-lite'
-      ? ['gemini-3.1-flash-lite', 'gemini-4-argon', 'gemini-4-hydrogen']
-      : primaryModel === 'gemini-4-argon'
-        ? ['gemini-4-argon', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen']
-        : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-4-argon'];
+export function buildModelCascade(primaryModel: string): string[] {
+  const primary = resolveFreeGeminiChatModel(primaryModel);
+  const baseOrder = [primary, ...FREE_GEMINI_CHAT_MODELS.filter((model) => model !== primary)];
+  if (primary === 'gemini-3.1-flash-lite') {
+    baseOrder.splice(1, 0, 'gemini-3.8-flash');
+  }
 
-  const deduped = Array.from(new Set(baseOrder));
+  const deduped = Array.from(new Set(baseOrder)).filter((model) => !isPaidOnlyGeminiModel(model));
   const healthy = deduped.filter((m) => !isModelInCooldown(m));
   return healthy.length > 0 ? healthy : deduped;
 }
@@ -183,7 +206,7 @@ function adaptConfigForModel(
   model: string,
   config: Parameters<GoogleGenAI['models']['generateContent']>[0]['config']
 ): Parameters<GoogleGenAI['models']['generateContent']>[0]['config'] {
-  if (!config || model !== 'gemini-3.1-flash-lite') return config;
+  if (!config || (model !== 'gemini-3.1-flash-lite' && model !== 'gemini-3.5-flash-lite')) return config;
   const copy = { ...(config as Record<string, unknown>) };
   if ('thinkingConfig' in copy) {
     delete copy.thinkingConfig;
@@ -196,7 +219,7 @@ export async function generateContentWithResilience(
   params: Parameters<GoogleGenAI['models']['generateContent']>[0]
 ) {
   let lastError: unknown;
-  const cascade = buildModelCascade(params.model);
+  const cascade = buildModelCascade(resolveFreeGeminiChatModel(String(params.model || 'gemini-4-hydrogen')));
 
   for (let i = 0; i < cascade.length; i++) {
     const candidateModel = cascade[i];
