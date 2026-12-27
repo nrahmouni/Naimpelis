@@ -16,23 +16,23 @@ model=cv2.CascadeClassifier(os.path.join(root,"haarcascade_frontalface_default.x
 assert cap.isOpened() and not model.empty()
 def sample(start,duration):
     points=[]
-    for f in (0.15,0.5,0.85):
+    for f in (0.1,0.3,0.5,0.7,0.9):
         cap.set(cv2.CAP_PROP_POS_MSEC,start+duration*f)
         ok,img=cap.read()
-        if not ok: return []
+        if not ok: continue
         gray=cv2.cvtColor(cv2.resize(img,(416,round(img.shape[0]*416/img.shape[1]))),cv2.COLOR_BGR2GRAY)
-        rects=model.detectMultiScale(gray,1.1,5,minSize=(30,30))
-        if len(rects)!=1:return []
-        x,y,w,h=map(float,rects[0])
+        rects=model.detectMultiScale(gray,1.1,4,minSize=(24,24))
+        if len(rects)==0: continue
+        x,y,w,h=map(float,max(rects,key=lambda r:r[2]*r[3]))
         points.append([(x+w/2)/416,(y+h/2)/len(gray),w/416,h/len(gray)])
-    return points
+    return points if len(points)>=3 else []
 print(json.dumps([sample(*args) for args in json.loads(sys.argv[2])]))
 `;
 
 export function safeZoom(points: number[][]) {
-  if (points.length !== 3 || points.some((p) => p.length !== 4 || !p.every(Number.isFinite))) return '';
+  if (points.length < 3 || points.some((p) => p.length !== 4 || !p.every(Number.isFinite))) return '';
   const [x, y] = [0, 1].map((i) => points.reduce((s, p) => s + p[i], 0) / points.length);
-  if (points.some(([a, b, w, h]) => Math.abs(a - x) > 0.08 || Math.abs(b - y) > 0.08 || w > 0.48 || h > 0.56))
+  if (points.some(([a, b, w, h]) => Math.abs(a - x) > 0.15 || Math.abs(b - y) > 0.15 || w > 0.55 || h > 0.62))
     return '';
   const left = Math.max(0, Math.min(0.14, x - 0.43));
   const top = Math.max(0, Math.min(0.14, y - 0.4));
