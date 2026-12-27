@@ -16,6 +16,7 @@ import {
   Tv,
   User,
   Users,
+  Video,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 import type { ClipboxTabKey } from './AppClipboxNav';
@@ -56,15 +57,15 @@ export function DesktopNavigationRail({
       return stored === '1' ? true : stored === '0' ? false : null;
     } catch { return null; }
   });
-  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1440);
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1280);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') {
-      const update = () => setCompact(window.innerWidth < 1440);
+      const update = () => setCompact(window.innerWidth < 1280);
       window.addEventListener('resize', update);
       update();
       return () => window.removeEventListener('resize', update);
     }
-    const query = window.matchMedia('(max-width: 1439px)');
+    const query = window.matchMedia('(max-width: 1279px)');
     const update = () => setCompact(query.matches);
     update();
     if (query.addEventListener) {
@@ -91,8 +92,8 @@ export function DesktopNavigationRail({
     ...(isOwner
       ? [
           { id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
-          { id: 'cinestudio' as const, icon: Sparkles, text: 'CineStudio Pro' },
-          { id: 'reelsstudio' as const, icon: Clapperboard, text: 'ReelsStudio' },
+          { id: 'cinestudio' as const, icon: Sparkles, text: 'CineStudio' },
+          { id: 'reelsstudio' as const, icon: Video, text: 'ReelsStudio' },
         ]
       : []),
   ] as const;
@@ -100,6 +101,24 @@ export function DesktopNavigationRail({
   const select = (id: ClipboxTabKey) => {
     triggerHaptic('light');
     onSelectTab(id);
+  };
+
+  const renderDestination = ({ id, icon: Icon, text }: (typeof destinations)[number]) => {
+    const selected = id === activeTab || (id === 'peliculas' && activeTab === 'series');
+    return (
+      <a
+        key={id}
+        href={tabHref(id)}
+        title={text}
+        aria-label={text}
+        aria-current={selected ? 'page' : undefined}
+        data-nav-id={id}
+        onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();select(id);}}}
+      >
+        <Icon aria-hidden="true" size={18} className="shrink-0" />
+        <span className="rtv-rail-label">{text}</span>
+      </a>
+    );
   };
 
   return (
@@ -141,23 +160,17 @@ export function DesktopNavigationRail({
         </div>
 
         <nav className="rtv-rail-group" aria-label={pickLang(lang, { es: 'Explorar', ca: 'Explorar', en: 'Explore' })}>
-          {destinations.map(({ id, icon: Icon, text }) => {
-            const selected = id === activeTab || (id === 'peliculas' && activeTab === 'series');
-            return (
-              <a
-                key={id}
-                href={tabHref(id)}
-                title={text}
-                aria-label={text}
-                aria-current={selected ? 'page' : undefined}
-                onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();select(id);}}}
-              >
-                <Icon aria-hidden="true" size={18} className="shrink-0" />
-                <span className="rtv-rail-label">{text}</span>
-              </a>
-            );
-          })}
+          {destinations.filter(({ id }) => id !== 'cinestudio' && id !== 'reelsstudio').map(renderDestination)}
         </nav>
+
+        {isOwner && (
+          <nav className="rtv-rail-group rtv-rail-create" aria-label={pickLang(lang, { es: 'Crear', ca: 'Crear', en: 'Create' })}>
+            <p className="rtv-rail-heading">
+              {pickLang(lang, { es: 'Crear', ca: 'Crear', en: 'Create' })}
+            </p>
+            {destinations.filter(({ id }) => id === 'cinestudio' || id === 'reelsstudio').map(renderDestination)}
+          </nav>
+        )}
 
         <nav className="rtv-rail-group" aria-label={pickLang(lang, { es: 'Tu espacio', ca: 'El teu espai', en: 'Your space' })}>
           <p className="rtv-rail-heading">

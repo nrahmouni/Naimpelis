@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AmbientTopBackdrop } from './ui/AmbientTopBackdrop';
 import { useIsOwnerFullAccess } from '../hooks/useOwnerAccess';
 import type { AmbientRgb } from '../utils/ambientBackdrop';
-import { Bookmark, ChevronRight, Clock, Gamepad2, Music2, Play, Radio, Trophy, Tv, Users } from 'lucide-react';
+import { Bookmark, ChevronRight, Clock, Gamepad2, Music2, Play, Radio, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -387,7 +387,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 : pickLang(lang, { es: 'Sesión individual', ca: 'Sessió individual', en: 'Solo session' })}
             </span>
           </span>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="rtv-home-account-actions flex flex-wrap items-center gap-2 min-w-0">
             <a
               href="/ver-en-compania"
               onClick={e => {
@@ -431,6 +431,24 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
           )}
           <div className="rtv-home-worlds-grid">
+            {isOwner && (
+              <a
+                href="/cinestudio"
+                data-testid="home-cinestudio"
+                className="rtv-home-world-card rtv-home-studio-card"
+                onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('cinestudio',event);}}}
+                onPointerEnter={() => onPreloadWorld?.('cinestudio')}
+              >
+                <span className="rtv-home-world-icon">
+                  <Sparkles size={20} aria-hidden="true" />
+                </span>
+                <span className="rtv-home-world-copy">
+                  <strong>CineStudio</strong>
+                  <span>{pickLang(lang, { es: 'Crea vídeos y clips de películas', ca: 'Crea vídeos i clips de pel·lícules', en: 'Create movie videos and clips' })}</span>
+                </span>
+                <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
+              </a>
+            )}
             <button
               type="button"
               className="rtv-home-world-card"

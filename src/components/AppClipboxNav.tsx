@@ -217,7 +217,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             }}
             title="RiffanTV"
             aria-label="RiffanTV — Inicio"
-            className="h-10 px-1 flex items-center cursor-pointer active:scale-95 transition-transform shrink-0"
+            className="rtv-header-brand h-10 px-1 flex items-center cursor-pointer active:scale-95 transition-transform shrink-0"
           >
             <span className="sm:hidden flex items-center">
               <RiffanBrandLogo variant="wordmark" size={24} withFrame={false} />
@@ -279,6 +279,26 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
 
         {/* Zone 3: Consolidated Glass Search, Optional Watch Party & Profile */}
         <div className="rtv-head-tools flex items-center gap-1.5 shrink-0">
+          {isOwner && onSelectTab && (
+            <a
+              href={tabHref('cinestudio')}
+              data-testid="header-cinestudio"
+              data-tv-focusable="true"
+              aria-label="CineStudio"
+              title="CineStudio"
+              aria-current={activeTab === 'cinestudio' ? 'page' : undefined}
+              onClick={e => {
+                if (!shouldHandleNavigation(e)) return;
+                e.preventDefault();
+                triggerHaptic('light');
+                onSelectTab('cinestudio');
+              }}
+              className="rtv-header-studio items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RiffanStudioIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>CineStudio</span>
+            </a>
+          )}
           {onOpenSala && (
             <button
               type="button"
@@ -398,7 +418,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               {unreadNotificationsCount > 0 && (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#38BDF8] ring-2 ring-[#000000]"
+                  className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#38BDF8] ring-2 ring-[#000000]"
                 />
               )}
             </span>
@@ -472,22 +492,28 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     subtitle: string;
     Icon: React.FC<RiffanIconProps>;
   }> = [
-    {
-      world: 'sala',
-      label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
-      subtitle: pickLang(lang, { es: 'Ver juntos en tiempo real', ca: 'Veure junts en directe', en: 'Watch together live' }),
-      Icon: RiffanPartyIcon,
-    },
     ...(isOwner
       ? [
           {
             world: 'cinestudio' as const,
-            label: 'CineStudio Pro',
-            subtitle: pickLang(lang, { es: 'Edición y clips', ca: 'Edició i clips', en: 'Clips & studio' }),
+            label: 'CineStudio',
+            subtitle: pickLang(lang, { es: 'Crea vídeos y clips de películas', ca: 'Crea vídeos i clips de pel·lícules', en: 'Create movie videos and clips' }),
             Icon: RiffanStudioIcon,
+          },
+          {
+            world: 'reelsstudio' as const,
+            label: 'ReelsStudio',
+            subtitle: pickLang(lang, { es: 'Crea reels verticales', ca: 'Crea reels verticals', en: 'Create vertical reels' }),
+            Icon: Clapperboard,
           },
         ]
       : []),
+    {
+      world: 'sala',
+      label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
+      subtitle: pickLang(lang, { es: 'Salas sincronizadas con chat', ca: 'Sales sincronitzades amb xat', en: 'Synced rooms with chat' }),
+      Icon: RiffanPartyIcon,
+    },
   ];
 
   const sourceAndSpecialWorlds: Array<{
@@ -579,7 +605,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
 
           <div className="px-3 space-y-1">
             <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500">
-              {pickLang(lang, { es: 'Social y creación', ca: 'Social i creació', en: 'Social & studio' })}
+              {pickLang(lang, { es: isOwner ? 'Crear y compartir' : 'Compartir', ca: isOwner ? 'Crear i compartir' : 'Compartir', en: isOwner ? 'Create & share' : 'Share' })}
             </p>
             {creativeAndSocialWorlds.map(({ world, label, subtitle, Icon }) => {
               const isActive = activeWorld === world;
@@ -612,7 +638,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
           {sourceAndSpecialWorlds.length > 0 && (
           <div className="px-3 pb-2 space-y-1">
             <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500">
-              {pickLang(lang, { es: 'Especiales', ca: 'Especials', en: 'Specials' })}
+              {pickLang(lang, { es: 'Biblioteca', ca: 'Biblioteca', en: 'Library' })}
             </p>
             {sourceAndSpecialWorlds.map(({ world, label, Icon }) => {
               const isActive =
@@ -687,7 +713,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             className="w-full min-h-11 px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] flex items-center gap-2.5 text-sm font-semibold text-zinc-100 cursor-pointer transition-colors"
           >
             <Settings className="w-4 h-4 text-zinc-400 shrink-0" />
-            <span>{pickLang(lang, { es: 'Configuración', ca: 'Configuració', en: 'Settings' })}</span>
+            <span>{pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}</span>
           </button>
 
           <div className="px-1 pt-0.5 flex items-center justify-between text-[11px] text-zinc-500">
@@ -727,7 +753,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
   const items = useMemo<
     Array<{
-      id: 'inicio' | 'peliculas' | 'tv' | 'futbol' | 'music';
+      id: 'inicio' | 'peliculas' | 'tv' | 'futbol' | 'music' | 'cinestudio';
       label: string;
       Icon: React.FC<RiffanIconProps>;
     }>
@@ -737,22 +763,31 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
       { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
       { id: 'tv', label: 'TV', Icon: RiffanTvIcon },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
-      ...(!isOwner
-        ? [{ id: 'music' as const, label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: RiffanMusicIcon }]
-        : []),
+      ...(isOwner
+        ? [{ id: 'cinestudio' as const, label: 'CineStudio', Icon: RiffanStudioIcon }]
+        : [{ id: 'music' as const, label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: RiffanMusicIcon }]),
     ],
     [lang, isOwner]
   );
 
   const isMoreSectionActive =
     moreOpen ||
-    activeTab === 'cinestudio' ||
     activeTab === 'reelsstudio' ||
-    activeTab === 'music' ||
+    (isOwner && activeTab === 'music') ||
     activeTab === 'trailers' ||
     activeTab === 'juegos' ||
     activeTab === 'mi_lista' ||
-    activeTab === 'sala';
+    activeTab === 'sala' ||
+    activeTab === 'servidores';
+
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [moreOpen]);
   const moreDestinations: Array<{
     id: ClipboxTabKey | 'ajustes';
     label: string;
@@ -762,22 +797,12 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     ...(isOwner
       ? [
           {
-            id: 'cinestudio' as const,
-            label: 'CineStudio Pro',
-            subtitle: pickLang(lang, {
-              es: 'Editor de pelis, clips virales y MP4 HD',
-              ca: 'Editor de pel·lícules, clips virals i MP4 HD',
-              en: 'Movie editor, viral clips & HD MP4',
-            }),
-            Icon: RiffanStudioIcon,
-          },
-          {
             id: 'reelsstudio' as const,
             label: 'ReelsStudio',
             subtitle: pickLang(lang, {
-              es: 'Reels verticales 9:16 con HyperFrames, FFmpeg, Whisper y Edge TTS',
-              ca: 'Reels verticals 9:16 amb HyperFrames, FFmpeg, Whisper i Edge TTS',
-              en: 'Vertical 9:16 reels with HyperFrames, FFmpeg, Whisper & Edge TTS',
+              es: 'Crea y edita reels verticales 9:16',
+              ca: 'Crea i edita reels verticals 9:16',
+              en: 'Create and edit vertical 9:16 reels',
             }),
             Icon: Clapperboard,
           },
@@ -844,7 +869,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
             exit={reduceMotion ? undefined : { y: 48, opacity: 0 }}
             transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 36 }}
             onClick={(e) => e.stopPropagation()}
-            className="mg-glass-elevated w-full rounded-t-[28px] px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3"
+            className="rtv-more-sheet mg-glass-elevated w-full rounded-t-[28px] px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3"
           >
             <div className="mx-auto w-9 h-1 rounded-full bg-white/20 mb-1" aria-hidden="true" />
             <div className="flex items-center justify-between gap-2 pb-1">
@@ -860,12 +885,12 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                 <X className="w-4.5 h-4.5" aria-hidden="true" />
               </button>
             </div>
-            <div className="grid grid-cols-1 gap-2 max-h-[60dvh] overflow-y-auto">
+            <div className="rtv-more-list grid grid-cols-1 gap-2 max-h-[60dvh] overflow-y-auto">
               {isOwner && onOpenRiffi && <button type="button" onClick={()=>{setMoreOpen(false);onOpenRiffi();}} className="w-full min-h-14 px-3.5 py-3 rounded-2xl flex items-center gap-3 text-left bg-violet-500/15 border border-violet-400/30 text-white active:scale-[0.98] transition-all cursor-pointer">
                 <Bot className="w-6 h-6 text-violet-300 shrink-0" aria-hidden="true"/>
                 <span className="min-w-0"><span className="block text-sm font-bold">Riffi</span><span className="block text-xs text-zinc-300">{pickLang(lang,{es:'Tu mascota 3D · Modo caos',ca:'La teva mascota 3D · Mode caos',en:'Your 3D pet · Chaos mode'})}</span></span>
               </button>}
-              {moreDestinations.map(({ id, label, subtitle, Icon }) => {
+              {moreDestinations.filter(({ id }) => !items.some((item) => item.id === id)).map(({ id, label, subtitle, Icon }) => {
                 const selected = id !== 'ajustes' && activeTab === id;
                 const Destination=id==='ajustes'?'button':'a';
                 return (
@@ -893,7 +918,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                     <Icon className="w-5 h-5 text-zinc-200 shrink-0" />
                     <span className="min-w-0">
                       <span className="block text-sm font-semibold text-white leading-tight">{label}</span>
-                      <span className="block text-[13px] text-zinc-400 truncate">{subtitle}</span>
+                      <span className="block text-[13px] text-zinc-400 leading-snug break-words">{subtitle}</span>
                     </span>
                   </Destination>
                 );
@@ -909,10 +934,13 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
         className="md:hidden pointer-events-none fixed bottom-0 inset-x-0 h-14 z-20 bg-gradient-to-t from-black/90 via-black/45 to-transparent"
       />
       <nav
+        data-testid="app-main-bottom-nav"
         aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(8px,env(safe-area-inset-bottom))] flex justify-center"
+        className="rtv-main-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(8px,env(safe-area-inset-bottom))] flex justify-center"
       >
-        <div className="rtv-premium-bottom-nav rtv-floating-tabs pointer-events-auto relative w-full max-w-[404px] h-[54px] p-1 rounded-full grid grid-cols-5 items-center">
+        <div
+          data-count={items.length + (isOwner ? 1 : 0)}
+          className="rtv-premium-bottom-nav rtv-floating-tabs pointer-events-auto relative w-full max-w-[404px] h-[54px] p-1 rounded-full grid grid-cols-5 items-center">
           {items.map(({ id, label, Icon }) => {
             const isActive = !moreOpen && (activeTab === id || (id === 'peliculas' && activeTab === 'series'));
             return (
@@ -920,6 +948,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                 key={id}
                 href={tabHref(id)}
                 data-tv-focusable="true"
+                data-nav-id={id}
                 onClick={e => {
                   if(!shouldHandleNavigation(e))return;
                   e.preventDefault();
