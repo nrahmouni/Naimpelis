@@ -13,12 +13,16 @@ export class CineStudioFallbackAiError extends Error {
 
 export type FreeCascadeProviderId =
   | 'amd'
-  | 'openrouter'
+  | 'requesty'
   | 'cloudflare'
+  | 'openrouter'
   | 'groq'
   | 'nvidia'
   | 'sambanova'
   | 'zai'
+  | 'kilo'
+  | 'vaaya'
+  | 'ovhcloud'
   | 'custom';
 
 export interface FreeCascadeAttempt {
@@ -26,6 +30,7 @@ export interface FreeCascadeAttempt {
   baseUrl: string;
   apiKey: string;
   model: string;
+  anonymous?: boolean;
 }
 
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -41,6 +46,30 @@ const ZAI_DEFAULT_BASE_URL = 'https://api.z.ai/api/paas/v4';
 const ZAI_DEFAULT_MODEL = 'glm-4.7-flash';
 const ZAI_FREE_MODELS = new Set(['glm-4.7-flash', 'glm-4.5-flash', 'glm-4.6v-flash']);
 const CLOUDFLARE_DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const REQUESTY_BASE_URL = 'https://router.requesty.ai/v1';
+const REQUESTY_DEFAULT_MODEL = 'google/gemma-4-31b-it';
+const REQUESTY_FREE_MODELS = new Set([
+  'google/gemma-4-31b-it',
+  'gemma-4-31b-it',
+  'nvidia/nemotron-3-ultra-550b-a55b',
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+]);
+const KILO_BASE_URL = 'https://ai-gateway.kilo.ai/api/v1';
+const KILO_DEFAULT_MODEL = 'kilo-auto/free';
+const VAAYA_DEFAULT_BASE_URL = 'https://vaaya.ai/api/llm/v1';
+const VAAYA_DEFAULT_MODEL = 'vaaya/free';
+const OVH_BASE_URL = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
+const OVH_DEFAULT_MODEL = 'Qwen3.8-27B';
+const OVH_FREE_MODELS = new Set([
+  'gpt-oss-120b',
+  'gpt-oss-20b',
+  'Qwen3.8-27B',
+  'Qwen3.6-27B',
+  'qwen-3-8-27b',
+  'qwen-3-6-27b',
+]);
+const ovhRecentRequests: number[] = [];
 
 export function isOpenRouterFallbackUrl(baseUrl: string): boolean {
   try {
@@ -67,6 +96,47 @@ export function isCloudflareFallbackUrl(baseUrl: string): boolean {
   }
 }
 
+export function isRequestyFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().endsWith('requesty.ai');
+  } catch {
+    return /requesty\.ai/i.test(baseUrl);
+  }
+}
+
+export function isKiloFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().includes('kilo.ai');
+  } catch {
+    return /kilo\.ai/i.test(baseUrl);
+  }
+}
+
+export function isVaayaFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().endsWith('vaaya.ai');
+  } catch {
+    return /vaaya\.ai/i.test(baseUrl);
+  }
+}
+
+export function isOvhFallbackUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host.includes('ovh.net') || host.includes('ovhcloud.com');
+  } catch {
+    return /ovh\.net|ovhcloud\.com/i.test(baseUrl);
+  }
+}
+
+export function isKiloFreeModel(model: string): boolean {
+  return model === 'kilo-auto/free' || model.endsWith(':free');
+}
+
+export function isVaayaFreeModel(model: string): boolean {
+  return model === 'vaaya/free' || model.endsWith(':free');
+}
+
 export function assertFreeFallbackModel(baseUrl: string, model: string): void {
   if (isOpenRouterFallbackUrl(baseUrl) && !model.endsWith(':free')) {
     throw new CineStudioFallbackAiError(
@@ -86,6 +156,44 @@ export function assertFreeFallbackModel(baseUrl: string, model: string): void {
       'El modelo de Cloudflare Workers AI debe usar el prefijo @cf/ para permanecer en el cupo gratuito.'
     );
   }
+  if (isRequestyFallbackUrl(baseUrl) && !REQUESTY_FREE_MODELS.has(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Requesty debe estar en la lista gratuita (google/gemma-4-31b-it y equivalentes $0).'
+    );
+  }
+  if (isKiloFallbackUrl(baseUrl) && !isKiloFreeModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Kilo debe ser kilo-auto/free o terminar en :free.'
+    );
+  }
+  if (isVaayaFallbackUrl(baseUrl) && !isVaayaFreeModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Vaaya debe ser vaaya/free o terminar en :free.'
+    );
+  }
+  if (isOvhFallbackUrl(baseUrl) && !OVH_FREE_MODELS.has(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo anónimo de OVHcloud debe estar en la lista gratuita.'
+    );
+  }
+}
+
+export function ovhAnonymousRequestsAllowed(): boolean {
+  const now = Date.now();
+  while (ovhRecentRequests.length && ovhRecentRequests[0] <= now - 60_000) ovhRecentRequests.shift();
+  return ovhRecentRequests.length < 2;
+}
+
+export function noteOvhAnonymousRequest(): void {
+  ovhRecentRequests.push(Date.now());
+}
+
+export function resetOvhAnonymousRateLimitForTests(): void {
+  ovhRecentRequests.length = 0;
 }
 
 function trimSlash(value: string): string {
@@ -137,6 +245,27 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
     }
   }
 
+  const requestyKey = env('REQUESTY_API_KEY');
+  if (requestyKey) {
+    pushAttempt(attempts, {
+      provider: 'requesty',
+      baseUrl: REQUESTY_BASE_URL,
+      apiKey: requestyKey,
+      model: env('REQUESTY_AI_MODEL') || REQUESTY_DEFAULT_MODEL,
+    });
+  }
+
+  const cloudflareAccount = env('CLOUDFLARE_ACCOUNT_ID');
+  const cloudflareToken = env('CLOUDFLARE_API_TOKEN');
+  if (cloudflareAccount && cloudflareToken) {
+    pushAttempt(attempts, {
+      provider: 'cloudflare',
+      baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccount)}/ai/v1`,
+      apiKey: cloudflareToken,
+      model: env('CLOUDFLARE_AI_MODEL') || CLOUDFLARE_DEFAULT_MODEL,
+    });
+  }
+
   const openRouterKey = env('OPENROUTER_API_KEY');
   if (openRouterKey) {
     const primary = env('OPENROUTER_AI_MODEL') || OPENROUTER_DEFAULT_MODEL;
@@ -151,17 +280,6 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
       baseUrl: OPENROUTER_BASE_URL,
       apiKey: openRouterKey,
       model: OPENROUTER_SECONDARY_MODEL,
-    });
-  }
-
-  const cloudflareAccount = env('CLOUDFLARE_ACCOUNT_ID');
-  const cloudflareToken = env('CLOUDFLARE_API_TOKEN');
-  if (cloudflareAccount && cloudflareToken) {
-    pushAttempt(attempts, {
-      provider: 'cloudflare',
-      baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccount)}/ai/v1`,
-      apiKey: cloudflareToken,
-      model: env('CLOUDFLARE_AI_MODEL') || CLOUDFLARE_DEFAULT_MODEL,
     });
   }
 
@@ -205,6 +323,38 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
     });
   }
 
+  const kiloKey = env('KILO_API_KEY');
+  const kiloEnabled = Boolean(kiloKey) || /^(1|true|yes)$/i.test(env('KILO_FREE_ENABLED'));
+  if (kiloEnabled) {
+    pushAttempt(attempts, {
+      provider: 'kilo',
+      baseUrl: KILO_BASE_URL,
+      apiKey: kiloKey,
+      model: env('KILO_AI_MODEL') || KILO_DEFAULT_MODEL,
+      anonymous: !kiloKey,
+    });
+  }
+
+  const vaayaKey = env('VAAYA_API_KEY');
+  if (vaayaKey) {
+    pushAttempt(attempts, {
+      provider: 'vaaya',
+      baseUrl: trimSlash(env('VAAYA_BASE_URL') || VAAYA_DEFAULT_BASE_URL),
+      apiKey: vaayaKey,
+      model: env('VAAYA_MODEL') || VAAYA_DEFAULT_MODEL,
+    });
+  }
+
+  if (/^(1|true|yes)$/i.test(env('OVHCLOUD_ANON_ENABLED'))) {
+    pushAttempt(attempts, {
+      provider: 'ovhcloud',
+      baseUrl: OVH_BASE_URL,
+      apiKey: '',
+      model: env('OVHCLOUD_AI_MODEL') || OVH_DEFAULT_MODEL,
+      anonymous: true,
+    });
+  }
+
   try {
     const custom = getCineStudioFallbackAiConfig();
     if (custom) {
@@ -229,6 +379,12 @@ export function getCineStudioFallbackAiConfig(): { baseUrl: string; apiKey: stri
   const apiKey = env('CINESTUDIO_FALLBACK_AI_API_KEY');
   const model = env('CINESTUDIO_FALLBACK_AI_MODEL');
   if (!baseUrl || !apiKey || !model) return null;
+  if (isOvhFallbackUrl(baseUrl)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'OVHcloud solo se usa en modo anónimo con OVHCLOUD_ANON_ENABLED=true, nunca con una clave de pago.'
+    );
+  }
   assertFreeFallbackModel(baseUrl, model);
   return { baseUrl: trimSlash(baseUrl), apiKey, model };
 }
@@ -276,11 +432,19 @@ async function openAiCompatibleChat(
 ): Promise<{ text: string; model: string; provider: FreeCascadeProviderId }> {
   const started = Date.now();
   const timeout = AbortSignal.timeout(opts.timeoutMs);
+  if (attempt.provider === 'ovhcloud') {
+    if (!ovhAnonymousRequestsAllowed()) {
+      throw new CineStudioFallbackAiError(429, 'OVHcloud anónimo alcanzó el límite de 2 solicitudes por minuto.');
+    }
+    noteOvhAnonymousRequest();
+  }
   const headers: Record<string, string> = {
-    Authorization: 'Bearer ' + attempt.apiKey,
     'Content-Type': 'application/json',
   };
-  if (attempt.provider === 'openrouter') {
+  if (!attempt.anonymous && attempt.apiKey) {
+    headers.Authorization = 'Bearer ' + attempt.apiKey;
+  }
+  if (attempt.provider === 'openrouter' || attempt.provider === 'requesty') {
     headers['HTTP-Referer'] = env('PUBLIC_BASE_URL') || 'https://riffantv.duckdns.org';
     headers['X-Title'] = 'CineStudio';
   }

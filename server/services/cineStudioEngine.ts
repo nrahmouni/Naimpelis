@@ -941,6 +941,39 @@ export async function synthesizeNarrationWithTimestamps(opts: {
   const edge = await tryEdgeTts();
   if (edge) return edge;
 
+  const tryConfiguredFreeTts = async (): Promise<SynthesizedSpeechResult | null> => {
+    if (opts.signal?.aborted) return null;
+    try {
+      const { synthesizeFreeFallbackTts } = await import('./cineStudioFreeTts.ts');
+      const free = await synthesizeFreeFallbackTts({
+        text: ttsText,
+        voiceId: resolvedVoiceId,
+        speed: rateNum,
+        signal: opts.signal,
+      });
+      if (!free?.audioBuffer.length) return null;
+      const mp3Path = path.join(opts.outputDir, `${opts.fileStem}.mp3`);
+      await fs.promises.writeFile(mp3Path, free.audioBuffer);
+      const probed = await probeClipDurationSec(mp3Path);
+      if (!probed || probed <= 0.1) {
+        await fs.promises.rm(mp3Path, { force: true }).catch(() => {});
+        return null;
+      }
+      return {
+        ok: true,
+        audioPath: mp3Path,
+        durationSec: Number(probed.toFixed(2)),
+        wordTimestamps: estimateWordTimestampsProportional(cleanText, probed),
+        providerUsed: 'edge',
+        voiceUsed: `${free.provider}:${resolvedVoiceId}`,
+      };
+    } catch {
+      return null;
+    }
+  };
+  const freeTts = await tryConfiguredFreeTts();
+  if (freeTts) return freeTts;
+
   if (!strictVoiceLock || Date.now() < primaryCircuit.brokenUntil) {
     const httpTts = await tryGoogleHttpTts();
     if (httpTts) return httpTts;
@@ -1793,8 +1826,8 @@ export interface CineStudioSfxAssets {
 let sfxGenerationPromise: Promise<CineStudioSfxAssets> | null = null;
 
 /**
- * Generates deterministic WAV SFX assets under `/assets/sfx/` on first use (idempotent).
- * Zero external downloads or generative AI.
+ * Generates WAV SFX assets under `/assets/sfx/` on first use (idempotent).
+ * Optional Freesound downloads are used only when FREESOUND_API_KEY is set; otherwise local synthesis.
  */
 export async function ensureCineStudioSfxAssets(): Promise<CineStudioSfxAssets> {
   const sfxDir = path.join(ROOT_DIR, 'assets', 'sfx');
@@ -1812,6 +1845,34 @@ export async function ensureCineStudioSfxAssets(): Promise<CineStudioSfxAssets> 
 
   if (isValidWav(hookBoomPath) && isValidWav(whooshPath) && isValidWav(riserPath)) {
     return { hookBoomPath, whooshPath, riserPath };
+  }
+
+  if (process.env.FREESOUND_API_KEY?.trim()) {
+    try {
+      const { downloadFreesoundEffect } = await import('./cineStudioFreeMedia.ts');
+      await fs.promises.mkdir(sfxDir, { recursive: true });
+      const fetchSfx = async (query: string, wavPath: string) => {
+        if (isValidWav(wavPath)) return;
+        const mp3Path = wavPath.replace(/\.wav$/i, '.freesound.mp3');
+        if (!(await downloadFreesoundEffect({ query, outputPath: mp3Path }))) return;
+        try {
+          await runFfmpegClipRender(
+            ['-y', '-i', mp3Path, '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', wavPath],
+            8_000
+          );
+        } finally {
+          await fs.promises.rm(mp3Path, { force: true }).catch(() => {});
+        }
+      };
+      await fetchSfx('cinematic boom hit', hookBoomPath);
+      await fetchSfx('whoosh transition', whooshPath);
+      await fetchSfx('riser tension', riserPath);
+      if (isValidWav(hookBoomPath) && isValidWav(whooshPath) && isValidWav(riserPath)) {
+        return { hookBoomPath, whooshPath, riserPath };
+      }
+    } catch {
+      // Fall through to deterministic local SFX generation.
+    }
   }
 
   if (sfxGenerationPromise) return sfxGenerationPromise;
@@ -7145,7 +7206,30 @@ export async function extractCoverFrameWithBannerPng(opts: {
   preferLang?: string;
   signal?: AbortSignal;
 }): Promise<boolean> {
-  if (!fs.existsSync(opts.mp4Path)) return false;
+  if (!fs.existsSync(opts.mp4Path)) {
+    if (!process.env.PIXABAY_API_KEY?.trim()) return false;
+    try {
+      const { searchPixabayMedia } = await import('./cineStudioFreeMedia.ts');
+      const hits = await searchPixabayMedia({ query: opts.hookTitle || 'cinematic movie still', kind: 'image', signal: opts.signal });
+      const imageUrl = hits[0]?.url;
+      if (!imageUrl) return false;
+      const imageRes = await fetch(imageUrl, {
+        signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000),
+      });
+      if (!imageRes.ok) return false;
+      const imagePath = opts.outputPngPath + '.pixabay.jpg';
+      await fs.promises.writeFile(imagePath, Buffer.from(await imageRes.arrayBuffer()));
+      await runFfmpegClipRender(
+        ['-y', '-i', imagePath, '-vf', 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280', opts.outputPngPath],
+        8_000,
+        { signal: opts.signal }
+      );
+      await fs.promises.rm(imagePath, { force: true }).catch(() => {});
+      return fs.existsSync(opts.outputPngPath) && fs.statSync(opts.outputPngPath).size > 2048;
+    } catch {
+      return false;
+    }
+  }
   const dur = (await probeClipDurationSec(opts.mp4Path).catch(() => null)) || 12;
   const spec = await probeClipVideoSpec(opts.mp4Path).catch(() => null);
   const w = spec?.width || 720;
