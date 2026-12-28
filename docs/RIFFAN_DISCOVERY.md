@@ -8,9 +8,9 @@ Este documento no contiene claves ni secretos.
 
 1. El cliente envía la consulta a `GET /api/v1/discovery/search`.
 2. El parser local (`shared/riffanDiscovery.ts`) extrae género, década/año, duración, variante de audio y palabras clave.
-3. Si `RIFFAN_DISCOVERY_AI_ENABLED` no está activo, el intent heurístico se consulta directamente en PostgreSQL (`movies` / `series`).
+3. Si `RIFFAN_DISCOVERY_AI_ENABLED` no está activo, el intent heurístico se consulta directamente en PostgreSQL (`movies` / `series`). Si PostgreSQL no está listo o no devuelve filas, se usa el índice local `riffan-catalog-index-v1.json` y se infieren géneros desde título y sinopsis.
 4. Si la IA está activa, se intenta enriquecer el intent con la cascada gratuita (máximo 2 proveedores por consulta) y, si NVIDIA está configurado, un rerank semántico opcional.
-5. El historial de visionado excluye títulos ya vistos por defecto y refuerza géneros frecuentes.
+5. El historial de visionado excluye títulos con progreso ≥ 80 % por defecto y refuerza géneros frecuentes.
 6. Resultados y intents se cachean (Redis si está disponible; LRU en memoria si Redis no responde).
 
 La búsqueda universal existente (`/api/v1/search/universal`) y las rutas de catálogo no cambian.

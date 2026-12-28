@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ffmpeg, inspect } from './renderProcess.ts';
@@ -89,6 +89,7 @@ async function decodeGray(path: string, signal?: AbortSignal): Promise<{ pixels:
     signal,
   );
   const pixels = await readFile(rawPath);
+  await unlink(rawPath).catch(() => {});
   return { pixels, width, height };
 }
 

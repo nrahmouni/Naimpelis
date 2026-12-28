@@ -1,9 +1,14 @@
 import { isPostgresReady, pgQuery } from '../db/postgresClient.ts';
 import {
   audioMatchesVariant,
+  inferGenresFromText,
   normalizeDiscoveryText,
   type DiscoveryIntent,
 } from '../../shared/riffanDiscovery.ts';
+import { getIndexedCatalogEntriesSnapshot } from './catalogRefreshService.ts';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { ROOT_DIR } from '../config/env.ts';
 
 export interface DiscoveryCatalogItem {
   id: string;
@@ -82,7 +87,8 @@ export function itemMatchesIntent(item: DiscoveryCatalogItem, intent: DiscoveryI
   if (intent.maxRuntimeMin && item.runtimeMin != null && item.runtimeMin > intent.maxRuntimeMin) return false;
   if (intent.minRuntimeMin && item.runtimeMin != null && item.runtimeMin < intent.minRuntimeMin) return false;
   if (intent.genres.length) {
-    const genres = item.genres.map((g) => normalizeDiscoveryText(g));
+    const inferred = item.genres.length ? item.genres : inferGenresFromText(item.title + ' ' + item.overview);
+    const genres = inferred.map((g) => normalizeDiscoveryText(g));
     const wanted = intent.genres.map((g) => normalizeDiscoveryText(g));
     const aliases: Record<string, string[]> = {
       horror: ['horror', 'terror'],
@@ -130,8 +136,65 @@ export function scoreDiscoveryItem(
   return score;
 }
 
+function mapIndexedEntry(entry: {
+  id: string;
+  tmdbId?: number;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  originalTitle?: string;
+  year: string;
+  rating: string;
+  overview: string;
+  poster: string;
+  backdrop: string;
+  popularity: number;
+  genres?: string[];
+  languages: string[];
+}): DiscoveryCatalogItem {
+  const yearNum = Number.parseInt(String(entry.year || ''), 10);
+  const genres = Array.isArray(entry.genres) && entry.genres.length
+    ? entry.genres
+    : inferGenresFromText((entry.title || '') + ' ' + (entry.overview || ''));
+  return {
+    id: entry.id,
+    tmdbId: entry.tmdbId && entry.tmdbId > 0 ? entry.tmdbId : null,
+    mediaType: entry.mediaType === 'tv' ? 'tv' : 'movie',
+    title: entry.title,
+    originalTitle: entry.originalTitle || null,
+    year: Number.isFinite(yearNum) ? yearNum : null,
+    overview: entry.overview || '',
+    poster: entry.poster || '',
+    backdrop: entry.backdrop || '',
+    rating: Number(entry.rating) || 0,
+    popularity: Number(entry.popularity) || 0,
+    runtimeMin: null,
+    genres,
+    languages: Array.isArray(entry.languages) ? entry.languages : [],
+    audioTracks: Array.isArray(entry.languages) ? entry.languages : [],
+  };
+}
+
+async function loadDiskCatalogFallback(): Promise<DiscoveryCatalogItem[]> {
+  try {
+    const raw = await readFile(path.resolve(ROOT_DIR, 'data', 'riffan-catalog-index-v1.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { entries?: Array<Parameters<typeof mapIndexedEntry>[0]> };
+    return Array.isArray(parsed.entries) ? parsed.entries.map(mapIndexedEntry) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function loadFallbackDiscoveryCatalog(): Promise<DiscoveryCatalogItem[]> {
+  const live = getIndexedCatalogEntriesSnapshot(400).map(mapIndexedEntry);
+  if (live.length) return live;
+  return loadDiskCatalogFallback();
+}
+
 export async function searchDiscoveryCatalog(intent: DiscoveryIntent, limit = 48): Promise<DiscoveryCatalogItem[]> {
-  if (!isPostgresReady()) return [];
+  if (!isPostgresReady()) {
+    const fallback = await loadFallbackDiscoveryCatalog();
+    return fallback.filter((item) => itemMatchesIntent(item, intent)).slice(0, limit * 2);
+  }
   const movieWanted = intent.mediaType !== 'tv';
   const seriesWanted = intent.mediaType !== 'movie';
   const items: DiscoveryCatalogItem[] = [];
@@ -215,7 +278,10 @@ export async function searchDiscoveryCatalog(intent: DiscoveryIntent, limit = 48
     items.push(...(res?.rows || []).map(mapSeries));
   }
 
-  return items.filter((item) => itemMatchesIntent(item, intent)).slice(0, limit * 2);
+  const matched = items.filter((item) => itemMatchesIntent(item, intent)).slice(0, limit * 2);
+  if (matched.length) return matched;
+  const fallback = await loadFallbackDiscoveryCatalog();
+  return fallback.filter((item) => itemMatchesIntent(item, intent)).slice(0, limit * 2);
 }
 
 export async function loadDiscoveryWatchHistory(uid: string): Promise<DiscoveryWatchSignal[]> {
@@ -243,7 +309,14 @@ export async function recommendDiscoveryCatalog(
   excludeIds: Set<string>,
   limit = 24,
 ): Promise<DiscoveryCatalogItem[]> {
-  if (!isPostgresReady()) return [];
+  if (!isPostgresReady()) {
+    const fallback = await loadFallbackDiscoveryCatalog();
+    return fallback
+      .filter((item) => !excludeIds.has(item.id))
+      .filter((item) => !preferredGenres.length || item.genres.some((genre) => preferredGenres.includes(genre)))
+      .sort((a, b) => b.popularity - a.popularity)
+      .slice(0, limit);
+  }
   const params: unknown[] = [];
   const conds = ['is_active = TRUE', 'merged_into_id IS NULL'];
   let idx = 1;
@@ -265,5 +338,12 @@ export async function recommendDiscoveryCatalog(
     params,
     'riffan_discovery_recommend',
   );
-  return (res?.rows || []).map(mapMovie).filter((item) => !excludeIds.has(item.id)).slice(0, limit);
+  const rows = (res?.rows || []).map(mapMovie).filter((item) => !excludeIds.has(item.id)).slice(0, limit);
+  if (rows.length) return rows;
+  const fallback = await loadFallbackDiscoveryCatalog();
+  return fallback
+    .filter((item) => !excludeIds.has(item.id))
+    .filter((item) => !preferredGenres.length || item.genres.some((genre) => preferredGenres.includes(genre)))
+    .sort((a, b) => b.popularity - a.popularity)
+    .slice(0, limit);
 }

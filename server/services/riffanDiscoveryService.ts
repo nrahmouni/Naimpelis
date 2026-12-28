@@ -15,6 +15,7 @@ import {
 import {
   itemMatchesIntent,
   loadDiscoveryWatchHistory,
+  loadFallbackDiscoveryCatalog,
   recommendDiscoveryCatalog,
   scoreDiscoveryItem,
   searchDiscoveryCatalog,
@@ -101,7 +102,7 @@ function toHit(item: DiscoveryCatalogItem, score: number): DiscoverySearchHit {
 function watchedSet(history: DiscoveryWatchSignal[], extraIds: string[]): Set<string> {
   const set = new Set(extraIds);
   for (const row of history) {
-    if (row.progressPct >= 80 || row.progressPct === 0) {
+    if (row.progressPct >= 80) {
       set.add(row.itemId);
       if (row.tmdbId) set.add('tmdb:' + row.tmdbId);
     }
@@ -118,9 +119,11 @@ function isWatched(item: DiscoveryCatalogItem, watched: Set<string>): boolean {
 function preferredGenresFromHistory(history: DiscoveryWatchSignal[], catalog: DiscoveryCatalogItem[]): string[] {
   const counts = new Map<string, number>();
   const byId = new Map(catalog.map((item) => [item.id, item]));
+  const byTmdb = new Map(catalog.filter((item) => item.tmdbId).map((item) => [item.tmdbId as number, item]));
   for (const row of history) {
-    const item = byId.get(row.itemId);
-    for (const genre of item?.genres || []) counts.set(genre, (counts.get(genre) || 0) + 1);
+    const item = byId.get(row.itemId) || (row.tmdbId ? byTmdb.get(row.tmdbId) : undefined);
+    const genres = item?.genres?.length ? item.genres : [];
+    for (const genre of genres) counts.set(genre, (counts.get(genre) || 0) + 1);
   }
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([genre]) => genre);
 }
@@ -163,7 +166,8 @@ export async function executeDiscoverySearch(options: {
 
   const history = options.history ?? (options.uid ? await deps.loadHistory(options.uid) : []);
   const catalog = await resolveCatalog(intent, limit * 2);
-  const preferred = preferredGenresFromHistory(history, catalog);
+  const historyCatalog = catalog.length ? catalog : memoryCatalog ?? (await loadFallbackDiscoveryCatalog().catch(() => []));
+  const preferred = preferredGenresFromHistory(history, historyCatalog);
   const watched = watchedSet(history, options.watchedIds || []);
 
   let ranked = catalog
@@ -211,7 +215,7 @@ export async function executeDiscoveryRecommendations(options: {
   const limit = Math.max(4, Math.min(40, options.limit ?? 16));
   const excludeWatched = options.excludeWatched !== false;
   const history = options.history ?? (options.uid ? await deps.loadHistory(options.uid) : []);
-  const seed = options.seedCatalog ?? memoryCatalog ?? [];
+  const seed = options.seedCatalog ?? memoryCatalog ?? (await loadFallbackDiscoveryCatalog().catch(() => []));
   const preferred = preferredGenresFromHistory(history, seed);
   const watched = watchedSet(history, options.watchedIds || []);
   const excludeIds = excludeWatched ? new Set([...watched].filter((id) => !id.startsWith('tmdb:'))) : new Set<string>();

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   audioMatchesVariant,
+  inferGenresFromText,
   looksLikeDiscoveryQuery,
   parseDiscoveryQuery,
 } from '../shared/riffanDiscovery.ts';
+import { loadFallbackDiscoveryCatalog, searchDiscoveryCatalog } from '../server/services/riffanDiscoveryCatalog.ts';
 import {
   allowDiscoveryProviderRequest,
   discoveryAiMaxAttempts,
@@ -161,6 +163,11 @@ describe('Riffan Discovery parser', () => {
     expect(audioMatchesVariant('latino', ['Latino'], ['es-MX']).exact).toBe(true);
     expect(audioMatchesVariant('latino', ['Castellano'], ['es-ES']).match).toBe(false);
   });
+
+  it('infers genres from Spanish and English catalog text', () => {
+    expect(inferGenresFromText('Una noche de terror en el pueblo')).toContain('Horror');
+    expect(inferGenresFromText('Fast action chase across the city')).toContain('Action');
+  });
 });
 
 describe('Riffan Discovery search path', () => {
@@ -206,6 +213,14 @@ describe('Riffan Discovery search path', () => {
     expect(hidden.movies.map((movie) => movie.id)).not.toContain('m-watched');
     expect(hidden.movies.map((movie) => movie.id)).toContain('m-horror-90-es');
     expect(hidden.movies.map((movie) => movie.id)).not.toContain('m-horror-90-lat');
+  });
+
+  it('falls back to the on-disk catalog when PostgreSQL is unavailable', async () => {
+    const fallback = await loadFallbackDiscoveryCatalog();
+    expect(fallback.length).toBeGreaterThan(10);
+    const nineties = await searchDiscoveryCatalog(parseDiscoveryQuery('peliculas de los 90'), 12);
+    expect(nineties.length).toBeGreaterThan(0);
+    expect(nineties.every((item) => item.year == null || (item.year >= 1990 && item.year <= 1999))).toBe(true);
   });
 
   it('boosts recommendations from watch-history genres', async () => {
