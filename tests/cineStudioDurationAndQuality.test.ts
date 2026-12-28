@@ -264,7 +264,7 @@ test('master prompt and TokenLab prompt enforce minimum duration and calibrated 
       partCount: 1,
       targetPartDurationSec: 55,
       viralClipCount: 1,
-      viralClipDurationSec: 35,
+      viralClipDurationSec: 40,
       spoilerFree: false,
       exportProfile: 'viral_growth_55s',
     },

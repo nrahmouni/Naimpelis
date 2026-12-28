@@ -445,7 +445,7 @@ test('buildCineStudioV3MasterPrompt v3.2 embeds Viral Studio context and clips-o
     includeRecapParts: false,
     includeViralClips: true,
     viralClipCount: 5,
-    viralClipDurationSec: 55,
+    viralClipDurationSec: 40,
     editingProfileId: 'suspense',
     endingMode: 'cliffhanger_cut',
     captionPreset: 'mrbeast_style',

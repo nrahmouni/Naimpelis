@@ -24,7 +24,7 @@ test('buildCineStudioV3MasterPrompt (ES) enforces Phase 1 internet viral researc
     includeRecapParts: true,
     includeViralClips: true,
     viralClipCount: 3,
-    viralClipDurationSec: 35,
+    viralClipDurationSec: 40,
   };
   const prompt = buildCineStudioV3MasterPrompt(promptOptions);
 
@@ -56,7 +56,7 @@ test('buildCineStudioV3MasterPrompt (EN) enforces internet viral scene research 
     includeRecapParts: true,
     includeViralClips: true,
     viralClipCount: 2,
-    viralClipDurationSec: 35,
+    viralClipDurationSec: 40,
   });
 
   assert.match(prompt, /PHASE 1 — MANDATORY INTERNET RESEARCH/i);
@@ -95,7 +95,7 @@ test('buildTokenLabStudioPrompt enforces peak-moment selection and clean SRT mar
       lang: 'ES',
       partCount: 1,
       viralClipCount: 1,
-      viralClipDurationSec: 35,
+      viralClipDurationSec: 40,
       targetPartDurationSec: 55,
       exportProfile: 'viral_growth_55s',
       spoilerFree: false,
@@ -107,6 +107,7 @@ test('buildTokenLabStudioPrompt enforces peak-moment selection and clean SRT mar
   assert.match(prompt, /\+0\.25 s antes/);
   assert.match(prompt, /\+0\.35 s después/);
   assert.match(prompt, /MÁS de 55 s/);
+  assert.match(prompt, /al menos 40 s/);
 });
 
 test('alignTrimmedWordTimestamps preserves real opening onset without collapsing words on framing mismatch', () => {
