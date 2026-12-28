@@ -1,0 +1,29 @@
+{
+  "fps": 24,
+  "frames": 240,
+  "jobs": [
+    {
+      "title": "Staff duel",
+      "start_frame": 0,
+      "frames_used": 240,
+      "anchor": "first.png",
+      "anchor_sha256": "21e1629d5a3e428fbd59dd5cf34f136ae1467236ba65398676949fa586cb3644",
+      "seed": 137,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-0.58s] A continuous tracking shot in the shaded forest. The small monkey warrior in gold armor and red silk runs straight toward the towering horned bull guardian, gripping his long staff in both hands.\n[0.58s-1.67s] The monkey plants his lead foot and whips his staff across the bull's armor three times, right, left, then a rising blow. Each impact spits a separate bright fan of gold sparks. Thin amber crescents trail the spinning staff. The bull recoils.\n[1.67s-2.92s] The small red-clad monkey steadies his long staff with both hands. The huge gray bull leaps toward him with the black poleaxe raised. The camera follows both fighters from behind the monkey in one smoothly tilting shot.\n[2.92s-3.21s] The solid gray bull crashes down in the middle, his dark armored back fully visible. The red monkey dodges quickly to screen right.\n[3.21s-3.50s] The giant stays solid gray, head down and axe buried in dirt. The small red monkey is already on the right, gripping the staff with both hands.\n[3.50s-3.96s] The red monkey turns and lunges with his staff. A sharp burst of sparks jumps from its tip against the bull’s dark chest plate. The bull staggers backward.\n[3.96s-5.04s] The bull plants a foot and charges across the clearing with his poleaxe thrust forward. The small monkey warrior steadies his stance.\n[5.04s-5.17s] The monkey snaps his staff crosswise in both hands. The axe hits the staff. A brilliant white-gold starburst and an expanding golden ring flare precisely where the weapons cross. The blade bounces back."
+        },
+        {
+          "start_frame": 90,
+          "prompt": "[0.00s-0.21s] The red monkey turns and lunges with his staff. A sharp burst of sparks jumps from its tip against the bull’s dark chest plate. The bull staggers backward.\n[0.21s-1.29s] The bull plants a foot and charges across the clearing with his poleaxe thrust forward. The small monkey warrior steadies his stance.\n[1.29s-1.71s] The monkey snaps his staff crosswise in both hands. The axe hits the staff. A brilliant white-gold starburst and an expanding golden ring flare precisely where the weapons cross. The blade bounces back.\n[1.71s-2.29s] He twists through his hips to counter with a two-handed staff thrust into the bull's breastplate. Hot gold sparks spray out and the giant is thrown backwards through the dust.\n[2.29s-3.21s] The monkey closes in on foot, holding his staff low. The bull twists into a wide horizontal axe sweep, its blade drawing a thin icy blue arc.\n[3.21s-3.50s] The solid gray bull sweeps the poleaxe across the clearing, leaving a brief blue crescent along the blade. The small red monkey slips low to screen left, staff held tight.\n[3.50s-3.83s] The red-clad monkey plants his feet on the left and turns to counter with his staff. The gray giant finishes his swing to the side, feet planted.\n[3.83s-4.46s] The small monkey in red pushes off the ground and stabs his staff into the gray bull’s armor with both hands. A compact white flash and sparks fly from the point of impact. The bull reels.\n[4.46s-5.08s] The monkey steps in, winding the long staff back in a firm two-handed grip. The tip of his staff glows fiery orange as the bull attempts a spinning attack.\n[5.08s-5.17s] The monkey snaps his glowing staff forward into the charging bull’s breastplate. A brilliant fan of yellow sparks bursts at contact. The blow stops the guard mid-turn and forces him backwards."
+        },
+        {
+          "start_frame": 180,
+          "prompt": "[0.00s-0.08s] The red-clad monkey plants his feet on the left and turns to counter with his staff. The gray giant finishes his swing to the side, feet planted.\n[0.08s-0.71s] The small monkey in red pushes off the ground and stabs his staff into the gray bull’s armor with both hands. A compact white flash and sparks fly from the point of impact. The bull reels.\n[0.71s-1.33s] The monkey steps in, winding the long staff back in a firm two-handed grip. The tip of his staff glows fiery orange as the bull attempts a spinning attack.\n[1.33s-1.92s] The monkey snaps his glowing staff forward into the charging bull’s breastplate. A brilliant fan of yellow sparks bursts at contact. The blow stops the guard mid-turn and forces him backwards.\n[1.92s-2.50s] Both fighters recover their footing facing each other. The monkey lowers his long staff to guard. The last embers drift down to the grass.\n[2.50s-5.17s] Hold the final pose and location."
+        }
+      ]
+    }
+  ]
+}

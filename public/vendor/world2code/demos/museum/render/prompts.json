@@ -1,0 +1,37 @@
+{
+  "fps": 24,
+  "frames": 398,
+  "jobs": [
+    {
+      "title": "Climb and descent",
+      "start_frame": 0,
+      "frames_used": 398,
+      "anchor": "first.png",
+      "anchor_sha256": "5e0a5355cc4b1866d07fc20439589b74c3ac7c2b00a3c759aeedfc5f9012ee07",
+      "seed": 137,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-1.65s] One continuous live action shot inside a brightly lit museum atrium with a large dinosaur skeleton on the polished floor. The child in the mustard yellow top walks down the sloping stairs, alternating feet, hand skimming the railing.\n[1.65s-2.79s] The child slows on the staircase, looking toward the dinosaur as the camera moves closer.\n[2.79s-5.17s] The child continues down to floor level, stepping lightly with natural opposite arm swings. The camera tracks alongside, panning smoothly."
+        },
+        {
+          "start_frame": 90,
+          "prompt": "[0.00s-2.05s] The child continues down to floor level, stepping lightly with natural opposite arm swings. The camera tracks alongside, panning smoothly.\n[2.05s-3.67s] The child approaches the mounted dinosaur skeleton and looks up at the bony ridge above.\n[3.67s-5.17s] The child grips a low bone with both hands, sets a foot against a solid foothold, then bends the elbows and pushes upward."
+        },
+        {
+          "start_frame": 180,
+          "prompt": "[0.00s-1.67s] The child grips a low bone with both hands, sets a foot against a solid foothold, then bends the elbows and pushes upward.\n[1.67s-2.79s] The boy in yellow steps up the fossil from the near side. Hands on the bony ridge, he pushes through a planted left foot and raises his waist above the spine. He looks left toward the dinosaur skull.\n[2.79s-4.12s] In one smooth mounting motion he swings his right leg completely across the narrow back, then lowers himself into a riding position, one knee on either side. The far leg passes behind the ribs.\n[4.12s-5.17s] He is riding astride the dinosaur skeleton like a jockey, in strict left-facing profile. The bony spine passes between his thighs. His knees point forward to the left, his seat rests on the back and his torso is upright. Just the near bent leg and one white sneaker are visible."
+        },
+        {
+          "start_frame": 270,
+          "prompt": "[0.00s-0.38s] In one smooth mounting motion he swings his right leg completely across the narrow back, then lowers himself into a riding position, one knee on either side. The far leg passes behind the ribs.\n[0.38s-1.50s] He is riding astride the dinosaur skeleton like a jockey, in strict left-facing profile. The bony spine passes between his thighs. His knees point forward to the left, his seat rests on the back and his torso is upright. Just the near bent leg and one white sneaker are visible.\n[1.50s-2.04s] With both hands braced on the ridge, the boy in yellow keeps his hips low and slides toward the camera side. He folds his far knee across close to the bones and turns to face the skeleton.\n[2.04s-2.50s] He climbs down close against the fossil, his back towards us. His hands keep their grip as he lowers one sneaker onto the bent leg bone.\n[2.50s-2.67s] He bears his weight on that foothold, bent knee and hands steady on the bones.\n[2.67s-3.25s] He steps down to the museum floor one foot at a time. His hands slide down the bone supporting his weight until his shoes reach the ground.\n[3.25s-3.50s] Both shoes planted, his knees flex gently as he takes his weight and releases his hands.\n[3.50s-4.54s] He turns and takes two short steps to the left along the polished floor, arms relaxed. The dinosaur exhibit stays perfectly still.\n[4.54s-5.17s] He stands still with both feet planted and looks up at the dinosaur."
+        },
+        {
+          "start_frame": 360,
+          "prompt": "[0.00s-0.79s] He turns and takes two short steps to the left along the polished floor, arms relaxed. The dinosaur exhibit stays perfectly still.\n[0.79s-5.17s] He stands still with both feet planted and looks up at the dinosaur."
+        }
+      ]
+    }
+  ]
+}

@@ -112,7 +112,7 @@ import { registerMasterCatalogPublicRoutes } from './server/routes/masterCatalog
 import { registerExternalCatalogExportRoutes } from './server/routes/externalCatalogExportRoutes.ts';
 import { registerUniversalSearchRoutes } from './server/routes/universalSearchRoutes.ts';
 import { registerRiffanDiscoveryRoutes } from './server/routes/riffanDiscoveryRoutes.ts';
-import { registerAiChatRoutes } from './server/routes/aichatRoutes.ts'; import { registerAuthRoutes } from './server/routes/authRoutes.ts';
+import { registerAiChatRoutes } from './server/routes/aichatRoutes.ts'; import { registerWorld2CodeRoutes } from './server/routes/world2codeRoutes.ts'; import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
@@ -317,7 +317,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/ai', express.json({ limit: '10mb' }));
-app.use('/api/aichat', express.json({ limit: '12mb' })); app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
+app.use('/api/aichat', express.json({ limit: '12mb' })); app.use('/api/world2code', express.json({ limit: '8mb' })); app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api')) return next();
@@ -496,7 +496,7 @@ registerCineStudioRoutes(app);
 registerReelsStudioRoutes(app);
 registerMoneyPrinterRoutes(app);
 registerCineticRoutes(app);
-registerAiChatRoutes(app);
+registerAiChatRoutes(app); registerWorld2CodeRoutes(app);
 registerMarketingRoutes(app);
 registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {

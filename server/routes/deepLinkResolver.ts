@@ -1174,6 +1174,9 @@ export async function resolveDeepLinkTarget(
         aichat: isEnRoute
           ? 'AICHAT — Free AI playground for every configured model'
           : 'AICHAT — Laboratorio de chat con todas las IAs gratuitas',
+        world2code: isEnRoute
+          ? 'World2Code — Playable 3D worlds and AI world studio'
+          : 'World2Code — Mundos 3D jugables y estudio de mundos con IA',
         reelsstudio: 'ReelsStudio — Estudio 9:16 gratuito',
         moneyprinter: 'MoneyPrinter Turbo — Generador cortos 100% gratis',
         cinetic: 'Cinetic Studio — Animación IA, música y código editable',

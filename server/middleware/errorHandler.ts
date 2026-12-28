@@ -21,7 +21,7 @@ export function buildContentSecurityPolicy(options?: {
     .filter(Boolean)
     .join(' ');
 
-  const scriptTokens = ["'self'", 'https:', "'unsafe-inline'", ...(allowUnsafeEval ? ["'unsafe-eval'"] : [])];
+  const scriptTokens = ["'self'", 'https:', "'unsafe-inline'", "'wasm-unsafe-eval'", ...(allowUnsafeEval ? ["'unsafe-eval'"] : [])];
 
   return [
     "default-src 'self' https:",
@@ -91,6 +91,7 @@ const STREAM_OR_LONG_POLL_API_PREFIXES = [
 const HEAVY_API_PREFIXES = [
   '/api/extract',
   '/api/ai',
+  '/api/world2code',
   '/api/clipbox',
   '/api/apk',
   '/api/marketing',

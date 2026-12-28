@@ -760,6 +760,7 @@ export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'moneyprinter',
   'cinetic',
   'aichat',
+  'world2code',
   'resumen-pro',
   'especial-partido',
   'especial',
@@ -794,6 +795,7 @@ export const VALID_APP_ROUTE_PATTERNS = [
   '/moneyprinter',
   '/cinetic',
   '/aichat',
+  '/world2code',
   '/especial-partido',
   '/mi-lista',
   '/ver-en-compania',
@@ -967,6 +969,7 @@ export type DedicatedWorldId =
   | 'moneyprinter'
   | 'cinetic'
   | 'aichat'
+  | 'world2code'
   | 'especial'
   | 'mi_lista'
   | 'sala';
@@ -1413,6 +1416,9 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'aichat' || seg0 === 'ai-chat') {
     return { kind: 'world', world: 'aichat', roomId: queryRoomId };
   }
+  if (seg0 === 'world2code' || seg0 === 'world-2-code') {
+    return { kind: 'world', world: 'world2code', roomId: queryRoomId };
+  }
   if (seg0 === 'especial-partido' || seg0 === 'especial' || seg0 === 'barca-city') {
     return { kind: 'world', world: 'especial', roomId: queryRoomId };
   }
@@ -1542,6 +1548,8 @@ export function buildCanonicalRoute(
         basePath = '/cinetic';
       } else if (input.world === 'aichat') {
         basePath = '/aichat';
+      } else if (input.world === 'world2code') {
+        basePath = '/world2code';
       } else if (input.world === 'especial') {
         basePath = '/especial-partido';
       }

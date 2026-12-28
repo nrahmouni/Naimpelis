@@ -96,6 +96,11 @@ const AiChatWorldView = lazyWithRetry(() =>
     default: m.AiChatWorldView,
   }))
 );
+const World2CodeWorldView = lazyWithRetry(() =>
+  import('./world2code/World2CodeWorldView').then((m) => ({
+    default: m.World2CodeWorldView,
+  }))
+);
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
   import('./sports/SpecialMatchRoomWorldView').then((m) => ({
     default: m.SpecialMatchRoomWorldView,
@@ -359,6 +364,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'aichat') {
       target = { kind: 'world', world: 'aichat' };
       title = 'RiffanTV · AICHAT';
+    } else if (activeWorld === 'world2code') {
+      target = { kind: 'world', world: 'world2code' };
+      title = 'RiffanTV · World2Code';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -1242,6 +1250,28 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <AiChatWorldView lang={lang} />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'world2code') {
+    return (
+      <WorldShell
+        world="world2code"
+        title="World2Code"
+        hideHeader
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <World2CodeWorldView lang={lang} />
       </WorldShell>
     );
   }

@@ -618,6 +618,8 @@ export function useDeepLinkRouter({
       nextRoute = '/cinetic';
     } else if (activeWorld === 'aichat') {
       nextRoute = '/aichat';
+    } else if (activeWorld === 'world2code') {
+      nextRoute = '/world2code';
     } else if (activeWorld === 'drive') {
       nextRoute = '/drive';
     } else if (activeWorld === 'especial') {
@@ -752,6 +754,7 @@ export function useDeepLinkRouter({
       moneyprinter: 'RiffanTV · MoneyPrinter Turbo',
       cinetic: 'RiffanTV · Cinetic Studio',
       aichat: 'RiffanTV · AICHAT',
+      world2code: 'RiffanTV · World2Code',
       especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',
     };

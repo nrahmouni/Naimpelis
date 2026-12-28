@@ -186,6 +186,8 @@ export function useWorldNavigation({
       void import('../components/cinetic/CineticWorldView').catch(noop);
     } else if (world === 'aichat') {
       void import('../components/aichat/AiChatWorldView').catch(noop);
+    } else if (world === 'world2code') {
+      void import('../components/world2code/World2CodeWorldView').catch(noop);
     } else if (world === 'especial') {
       void import('../components/sports/SpecialMatchRoomWorldView').catch(noop);
     }

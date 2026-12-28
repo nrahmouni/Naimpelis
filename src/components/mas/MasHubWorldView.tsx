@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ChevronRight,
   Bot,
+  Box,
   Clapperboard,
   Banknote,
   Download,
@@ -230,6 +231,21 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-emerald-400/60',
+    },
+    {
+      id: 'world2code',
+      title: 'World2Code',
+      subtitle: pickLang(lang, {
+        es: 'Mundos 3D jugables, Replay, Take over y estudio IA',
+        ca: 'Mons 3D jugables, Replay, Take over i estudi IA',
+        en: 'Playable 3D worlds, Replay, Take over & AI studio',
+      }),
+      icon: (
+        <span className="w-11 h-11 rounded-xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center text-teal-300 shrink-0">
+          <Box className="w-5 h-5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-teal-400/60',
     },
     {
       id: 'rbtv',

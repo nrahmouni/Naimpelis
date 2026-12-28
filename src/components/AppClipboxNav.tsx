@@ -49,6 +49,7 @@ export type ClipboxTabKey =
   | 'moneyprinter'
   | 'cinetic'
   | 'aichat'
+  | 'world2code'
   | 'servidores'
   | 'mi_lista'
   | 'sala';
@@ -72,6 +73,7 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'moneyprinter') return 'moneyprinter';
   if (activeWorld === 'cinetic') return 'cinetic';
   if (activeWorld === 'aichat') return 'aichat';
+  if (activeWorld === 'world2code') return 'world2code';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
   if (activeWorld === 'sala') return 'sala';
@@ -533,6 +535,12 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
         ]
       : []),
     {
+      world: 'world2code',
+      label: 'World2Code',
+      subtitle: pickLang(lang, { es: 'Mundos 3D jugables y estudio con IA', ca: 'Mons 3D jugables i estudi amb IA', en: 'Playable 3D worlds and AI studio' }),
+      Icon: RiffanGamesIcon,
+    },
+    {
       world: 'sala',
       label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
       subtitle: pickLang(lang, { es: 'Salas sincronizadas con chat', ca: 'Sales sincronitzades amb xat', en: 'Synced rooms with chat' }),
@@ -800,6 +808,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     activeTab === 'moneyprinter' ||
     activeTab === 'cinetic' ||
     activeTab === 'aichat' ||
+    activeTab === 'world2code' ||
     (isOwner && activeTab === 'music') ||
     activeTab === 'trailers' ||
     activeTab === 'juegos' ||
@@ -865,6 +874,16 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
           },
         ]
       : []),
+    {
+      id: 'world2code',
+      label: 'World2Code',
+      subtitle: pickLang(lang, {
+        es: 'Mundos 3D jugables, Replay, Take over y estudio IA',
+        ca: 'Mons 3D jugables, Replay, Take over i estudi IA',
+        en: 'Playable 3D worlds, Replay, Take over & AI studio',
+      }),
+      Icon: RiffanGamesIcon,
+    },
     {
       id: 'music',
       label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),

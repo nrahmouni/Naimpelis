@@ -1,0 +1,37 @@
+{
+  "fps": 24,
+  "frames": 465,
+  "jobs": [
+    {
+      "title": "Through the park",
+      "start_frame": 0,
+      "frames_used": 465,
+      "anchor": "first.png",
+      "anchor_sha256": "2c5c830c8f381b7a6f3c2b1ce33f7b92794a7e7ec1c4952b4b5da504bace0e1f",
+      "seed": 137,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-0.62s] Continuous live action in a leafy park. The young man in a dark green sweatshirt, gray trousers and white sneakers shifts back to the wooden bench. A white bicycle rests behind it.\n[0.62s-1.79s] He bends both knees and lowers his hips smoothly onto the bench, keeping both feet flat on the ground. His hands move toward his thighs.\n[1.79s-2.25s] He rests on the seat with his knees bent and his hands on his thighs.\n[2.25s-3.17s] He leans over his knees and pushes through his feet to stand upright, straightening his knees and hips.\n[3.17s-5.17s] He turns and walks around the end of the bench toward the white bicycle. His feet take relaxed alternating heel-to-toe steps, arms swinging opposite the legs, gaze on the handlebars. The camera follows smoothly."
+        },
+        {
+          "start_frame": 90,
+          "prompt": "[0.00s-3.58s] He turns and walks around the end of the bench toward the white bicycle. His feet take relaxed alternating heel-to-toe steps, arms swinging opposite the legs, gaze on the handlebars. The camera follows smoothly.\n[3.58s-5.00s] He reaches to the bicycle, closes his hands around the grips and straightens it away from the back of the bench.\n[5.00s-5.17s] Walking beside the bicycle he draws it clear of the bench and guides it out onto the path. The front wheel turns with the handlebars and both wheels roll along the ground."
+        },
+        {
+          "start_frame": 180,
+          "prompt": "[0.00s-1.25s] He reaches to the bicycle, closes his hands around the grips and straightens it away from the back of the bench.\n[1.25s-5.17s] Walking beside the bicycle he draws it clear of the bench and guides it out onto the path. The front wheel turns with the handlebars and both wheels roll along the ground."
+        },
+        {
+          "start_frame": 270,
+          "prompt": "[0.00s-1.58s] Walking beside the bicycle he draws it clear of the bench and guides it out onto the path. The front wheel turns with the handlebars and both wheels roll along the ground.\n[1.58s-2.13s] He slows the bicycle to a stop, steadies it by both grips and shifts his weight onto one leg.\n[2.13s-2.68s] With both hands on the bars he swings his free leg over the saddle, sits astride it and finds the pedals with his shoes.\n[2.68s-5.17s] He rides away upright along the path. His knees rise and fall alternately, one foot pressing down as the opposite pedal comes up in smooth circles. Both hands steer and the wheels spin freely."
+        },
+        {
+          "start_frame": 360,
+          "prompt": "[0.00s-1.42s] The man in the dark green jacket is already pedaling the white bicycle on a broad expanse of green grass, turning toward the smoothly tracking camera. The narrow paved path is well behind him. The grass extends beyond both wheels.\n[1.42s-3.25s] In one continuous tracking shot the cyclist completes the sweeping turn and travels to screen right across the same unbroken grassy lawn. His feet alternate pushing the pedals, the spinning wheels roll forward over grass the entire time. The distant path, trees and bench stay firmly in the background, well separated from him by a broad strip of lawn. Grass moves left beneath the tires with a natural parallax.\n[3.25s-4.38s] He slows to a gentle stop still on the grass, plants a foot on the lawn, swings his other leg back over the saddle and stands beside the bicycle holding the handlebars. The camera settles. The path stays far in the background.\n[4.38s-5.17s] He steadies the bicycle on the lawn."
+        }
+      ]
+    }
+  ]
+}

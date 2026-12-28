@@ -1,0 +1,9 @@
+{
+  "entities": {
+    "actor-1": {
+      "motor": {
+        "steeringResponse": 0.1456
+      }
+    }
+  }
+}
