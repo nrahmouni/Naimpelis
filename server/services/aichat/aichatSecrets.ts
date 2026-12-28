@@ -16,6 +16,16 @@ export function envFlag(name: string): boolean {
   return /^(1|true|yes)$/i.test(envValue(name));
 }
 
+export function envFlagDefaultOn(name: string): boolean {
+  const raw = envValue(name);
+  if (!raw) return true;
+  return !/^(0|false|no|off)$/i.test(raw);
+}
+
+export function amdTokenLabApiKey(): string {
+  return envValue('AMD_TOKENLAB_API_KEY') || envValue('AMD_TOKEN_LAB_API_KEY') || envValue('CINESTUDIO_TOKENLAB_API_KEY');
+}
+
 export function redactSecrets(raw: unknown, extraSecrets: string[] = []): string {
   let text = String(raw ?? '');
   for (const secret of extraSecrets) {
@@ -40,6 +50,7 @@ export function collectConfiguredSecrets(): string[] {
     'CLOUDFLARE_API_TOKEN',
     'CLOUDFLARE_ACCOUNT_ID',
     'AMD_TOKENLAB_API_KEY',
+    'AMD_TOKEN_LAB_API_KEY',
     'CINESTUDIO_TOKENLAB_API_KEY',
     'KAGGLE_TPU_API_KEY',
     'REQUESTY_API_KEY',

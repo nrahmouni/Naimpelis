@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Menu,
   Plus,
+  Power,
   RefreshCw,
   Send,
   Settings2,
@@ -15,12 +16,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
-import type { AiChatProviderHealth, AiChatPublicModel } from '../../../shared/aichat';
+import type { AiChatLiveStatus, AiChatProviderHealth, AiChatPublicModel } from '../../../shared/aichat';
+import { createSseParser, extractDeltaContent } from '../../../shared/aichatSse';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { BottomSheet } from '../ui/DesignSystem';
 import { AiChatMarkdown } from './AiChatMarkdown';
 import { AICHAT_PRESETS } from './aichatPresets';
+import { compressImageFile, formatBytes } from './aichatImage';
 import {
   createThread,
   downloadMarkdown,
@@ -43,15 +46,20 @@ interface ModelsPayload {
   auto: { id: 'auto'; label: string; cascade: string[] };
 }
 
-const VISION_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+const FILE_ACCEPT = 'image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif';
 
-async function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
-    reader.readAsDataURL(file);
-  });
+function historyForApi(messages: AiChatStoredMessage[]): Array<{ role: 'user' | 'assistant'; content: string }> {
+  return messages
+    .filter((message) => !message.error)
+    .map((message) => ({ role: message.role, content: message.content }));
+}
+
+function kaggleStatusLabel(live: AiChatLiveStatus | undefined): string {
+  if (live === 'online') return 'TPU lista';
+  if (live === 'idle' || live === 'stopped') return 'En espera · Encender';
+  if (live === 'queued' || live === 'starting') return 'En cola / iniciando (6–22 min)';
+  if (live === 'offline' || live === 'error') return 'TPU no disponible';
+  return 'TPU';
 }
 
 export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
@@ -65,8 +73,11 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   const [systemPrompt, setSystemPrompt] = useState(AICHAT_PRESETS[0].systemPrompt);
   const [temperature, setTemperature] = useState(0.6);
   const [includeCatalog, setIncludeCatalog] = useState(false);
+  const [deepReasoning, setDeepReasoning] = useState(false);
+  const [autoFallback, setAutoFallback] = useState(false);
   const [draft, setDraft] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
+  const [imageBytes, setImageBytes] = useState(0);
   const [busy, setBusy] = useState(false);
   const [arena, setArena] = useState(false);
   const [arenaPicks, setArenaPicks] = useState<string[]>([]);
@@ -75,6 +86,9 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [lastLatency, setLastLatency] = useState<number | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
   const abortRef = useRef<AbortController | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -105,7 +119,13 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
 
   useEffect(() => {
     scrollerRef.current?.scrollTo({ top: scrollerRef.current.scrollHeight, behavior: 'smooth' });
-  }, [active?.messages.length, busy, arenaResults.length]);
+  }, [active?.messages.length, busy, arenaResults.length, streamingText]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   const groupedModels = useMemo(() => {
     const groups = new Map<string, AiChatPublicModel[]>();
@@ -118,6 +138,9 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   }, [models]);
 
   const selectedModel = models.find((item) => item.providerId === provider && item.modelId === model) || null;
+  const visibleProviders = providers.filter((item) => item.configured || !item.optional);
+  const optionalUnconfigured = providers.filter((item) => item.optional && !item.configured);
+  const kaggle = providers.find((item) => item.providerId === 'kaggle');
 
   const applyPreset = (id: string) => {
     const preset = AICHAT_PRESETS.find((item) => item.id === id) || AICHAT_PRESETS[0];
@@ -125,26 +148,54 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
     if (preset.id !== 'custom') setSystemPrompt(preset.systemPrompt);
     setIncludeCatalog(preset.includeCatalogContext);
     if (preset.preferVision) {
-      const vision = models.find((item) => item.vision && item.providerId === 'nvidia') || models.find((item) => item.vision);
-      if (vision) {
-        setProvider(vision.providerId);
-        setModel(vision.modelId);
-      }
+      setProvider('auto');
+      setModel('');
     }
   };
 
-  const updateActive = (updater: (thread: AiChatThread) => AiChatThread) => {
-    persist(threads.map((thread) => (thread.id === active.id ? updater(thread) : thread)));
+  const attachImage = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file);
+      setImageDataUrl(compressed.dataUrl);
+      setImageBytes(compressed.bytes);
+      setProvider('auto');
+      setModel('');
+      setErrorBanner(null);
+    } catch (error) {
+      setErrorBanner(error instanceof Error ? error.message : 'No se pudo adjuntar la imagen.');
+    }
   };
 
-  const attachImage = async (file: File | null) => {
-    if (!file || !file.type.startsWith('image/')) return;
-    const dataUrl = await fileToDataUrl(file);
-    setImageDataUrl(dataUrl);
-    const vision = models.find((item) => item.modelId === VISION_MODEL) || models.find((item) => item.vision);
-    if (vision) {
-      setProvider(vision.providerId);
-      setModel(vision.modelId);
+  const onFilePicked = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0] || null;
+    event.currentTarget.value = '';
+    void attachImage(file);
+  };
+
+  const controlTpu = async (action: 'start' | 'stop', confirmRestart = false) => {
+    try {
+      const selectedKaggle = provider === 'kaggle' ? model : models.find((item) => item.providerId === 'kaggle')?.modelId;
+      const res = await fetch(`/api/aichat/kaggle/${action}`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: selectedKaggle, confirmRestart }),
+      });
+      const data = await res.json().catch(() => null) as { ok?: boolean; error?: string; needsConfirmation?: boolean; detail?: string } | null;
+      if (res.status === 409 && data?.needsConfirmation) {
+        const ok = window.confirm(data.detail || data.error || 'La TPU está usando otro modelo. ¿Reiniciar?');
+        if (ok) await controlTpu(action, true);
+        return;
+      }
+      if (!res.ok || data?.ok === false) {
+        setToast(data?.error || data?.detail || `No se pudo ${action === 'start' ? 'encender' : 'apagar'} la TPU.`);
+        return;
+      }
+      setToast(action === 'start' ? 'Encendiendo TPU… puede tardar 6–22 min.' : 'TPU detenida.');
+      await refreshModels();
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Error al controlar la TPU.');
     }
   };
 
@@ -157,6 +208,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
     triggerHaptic('medium');
     setBusy(true);
     setErrorBanner(null);
+    setStreamingText('');
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -169,21 +221,28 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
       imageDataUrl: imageDataUrl || undefined,
     };
 
-    let history = active.messages;
+    let history = active.messages.filter((message) => !message.error);
     if (opts?.regenerate) {
-      history = [...active.messages];
+      history = [...history];
       while (history.length && history[history.length - 1].role === 'assistant') history.pop();
     } else {
-      history = [...active.messages, userMessage];
+      history = [...history, userMessage];
     }
 
-    updateActive((thread) => ({
-      ...thread,
-      title: thread.messages.length === 0 ? text.slice(0, 42) || thread.title : thread.title,
-      updatedAt: Date.now(),
-      messages: history,
-    }));
+    persist(threads.map((thread) => (
+      thread.id === active.id
+        ? {
+          ...thread,
+          title: thread.messages.length === 0 ? text.slice(0, 42) || thread.title : thread.title,
+          updatedAt: Date.now(),
+          messages: history,
+        }
+        : thread
+    )));
     if (!opts?.regenerate) setDraft('');
+
+    const requestProvider = opts?.retryProvider || (imageDataUrl && provider !== 'auto' && !selectedModel?.vision ? 'auto' : provider);
+    const requestModel = requestProvider === 'auto' ? undefined : (opts?.retryModel || model || undefined);
 
     try {
       if (arena && arenaPicks.length >= 2) {
@@ -197,11 +256,12 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
-            messages: history.map((message) => ({ role: message.role, content: message.content })),
+            messages: historyForApi(history),
             systemPrompt,
             temperature,
             imageDataUrl,
             includeCatalogContext: includeCatalog,
+            deepReasoning,
             targets,
           }),
         });
@@ -229,51 +289,127 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
           );
         }
       } else {
+        const started = Date.now();
         const res = await fetch('/api/aichat/chat', {
           method: 'POST',
           credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           signal: controller.signal,
           body: JSON.stringify({
-            provider: opts?.retryProvider || provider,
-            model: opts?.retryModel || model || undefined,
-            messages: history.map((message) => ({ role: message.role, content: message.content })),
+            provider: requestProvider,
+            model: requestModel,
+            messages: historyForApi(history),
             systemPrompt,
             temperature,
             imageDataUrl,
             includeCatalogContext: includeCatalog,
+            stream: true,
+            deepReasoning,
+            autoFallback,
           }),
         });
-        const data = await res.json();
-        if (!res.ok || !data?.ok) {
+
+        const contentType = String(res.headers.get('content-type') || '');
+        if (!res.ok || !contentType.includes('text/event-stream') || !res.body) {
+          const data = await res.json().catch(() => null) as { error?: string; retryWithAuto?: boolean } | null;
+          const message = data?.error || 'El modelo no pudo responder.';
           const assistant: AiChatStoredMessage = {
             id: `m_${Date.now()}_err`,
             role: 'assistant',
-            content: data?.error || 'El modelo no pudo responder.',
+            content: message,
             createdAt: Date.now(),
-            error: data?.error || 'error',
-            providerUsed: opts?.retryProvider || provider,
-            modelUsed: opts?.retryModel || model,
+            error: message,
+            providerUsed: requestProvider,
+            modelUsed: requestModel,
           };
           persist(
             loadThreads().map((thread) =>
               thread.id === active.id ? { ...thread, messages: [...history, assistant] } : thread,
             ),
           );
-          setErrorBanner(data?.error || 'El modelo forzado falló. Puedes reintentar con Auto.');
+          setErrorBanner(`${message} Puedes reintentar con Auto.`);
           return;
         }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        const parser = createSseParser();
+        let reply = '';
+        let providerUsed = requestProvider;
+        let modelUsed = requestModel || '';
+        let streamError: string | null = null;
+
+        const consume = (chunk: string) => {
+          for (const event of parser.push(chunk)) {
+            if (event.event === 'meta') {
+              try {
+                const meta = JSON.parse(event.data) as { providerUsed?: string; modelUsed?: string };
+                providerUsed = meta.providerUsed || providerUsed;
+                modelUsed = meta.modelUsed || modelUsed;
+              } catch {
+                // ignore malformed meta
+              }
+              continue;
+            }
+            if (event.event === 'error') {
+              try {
+                const payload = JSON.parse(event.data) as { error?: string };
+                streamError = payload.error || event.data;
+              } catch {
+                streamError = event.data || 'El stream se interrumpió.';
+              }
+              continue;
+            }
+            if (event.event === 'done') continue;
+            const delta = extractDeltaContent(event.data);
+            if (delta) {
+              reply += delta;
+              setStreamingText(reply);
+            }
+          }
+        };
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          consume(decoder.decode(value, { stream: true }));
+        }
+        consume(decoder.decode());
+        for (const event of parser.flush()) {
+          if (event.event === 'error') streamError = event.data;
+          else reply += extractDeltaContent(event.data);
+        }
+
+        if (streamError && !reply.trim()) {
+          const assistant: AiChatStoredMessage = {
+            id: `m_${Date.now()}_err`,
+            role: 'assistant',
+            content: streamError,
+            createdAt: Date.now(),
+            error: streamError,
+            providerUsed,
+            modelUsed,
+          };
+          persist(
+            loadThreads().map((thread) =>
+              thread.id === active.id ? { ...thread, messages: [...history, assistant] } : thread,
+            ),
+          );
+          setErrorBanner(`${streamError} Puedes reintentar con Auto.`);
+          return;
+        }
+
         const assistant: AiChatStoredMessage = {
           id: `m_${Date.now()}_a`,
           role: 'assistant',
-          content: data.reply,
+          content: reply.trim() || streamError || 'Sin respuesta.',
           createdAt: Date.now(),
-          providerUsed: data.providerUsed,
-          modelUsed: data.modelUsed,
-          latencyMs: data.latencyMs,
-          fallbackChain: data.fallbackChain,
+          providerUsed,
+          modelUsed,
+          latencyMs: Date.now() - started,
+          error: reply.trim() ? undefined : (streamError || 'empty'),
         };
-        setLastLatency(data.latencyMs ?? null);
+        setLastLatency(assistant.latencyMs ?? null);
         persist(
           loadThreads().map((thread) =>
             thread.id === active.id
@@ -281,6 +417,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               : thread,
           ),
         );
+        if (!reply.trim()) setErrorBanner('El modelo no devolvió texto visible. Puedes reintentar con Auto.');
       }
     } catch (error) {
       if ((error as { name?: string }).name !== 'AbortError') {
@@ -288,11 +425,11 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
       }
     } finally {
       setBusy(false);
+      setStreamingText('');
       setImageDataUrl(null);
+      setImageBytes(0);
     }
   };
-
-  const kaggle = providers.find((item) => item.providerId === 'kaggle');
 
   const sidebar = (
     <div className="flex flex-col h-full min-h-0">
@@ -388,30 +525,55 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         <input type="checkbox" checked={includeCatalog} onChange={(e) => setIncludeCatalog(e.target.checked)} />
         {pickLang(lang, { es: 'Usar catálogo RiffanTV', ca: 'Usar catàleg RiffanTV', en: 'Use RiffanTV catalog' })}
       </label>
-      {kaggle?.configured ? (
-        <div className="flex gap-2">
-          <button type="button" className="min-h-10 px-3 rounded-xl bg-emerald-500/15 text-emerald-200 text-sm" onClick={() => void fetch('/api/aichat/kaggle/start', { method: 'POST', credentials: 'include' }).then(() => refreshModels())}>
-            Start TPU
-          </button>
-          <button type="button" className="min-h-10 px-3 rounded-xl bg-rose-500/15 text-rose-200 text-sm" onClick={() => void fetch('/api/aichat/kaggle/stop', { method: 'POST', credentials: 'include' }).then(() => refreshModels())}>
-            Stop TPU
-          </button>
-        </div>
+      <label className="flex items-center gap-2 text-sm text-zinc-200">
+        <input type="checkbox" checked={deepReasoning} onChange={(e) => setDeepReasoning(e.target.checked)} />
+        {pickLang(lang, { es: 'Razonamiento profundo', ca: 'Raonament profund', en: 'Deep reasoning' })}
+      </label>
+      <label className="flex items-center gap-2 text-sm text-zinc-200">
+        <input type="checkbox" checked={autoFallback} onChange={(e) => setAutoFallback(e.target.checked)} />
+        {pickLang(lang, { es: 'Si falla el modelo, pasar a Auto', ca: 'Si falla el model, passar a Auto', en: 'Fallback to Auto on failure' })}
+      </label>
+      {optionalUnconfigured.length ? (
+        <details className="aichat-optional">
+          <summary className="cursor-pointer text-sm text-zinc-200">Proveedores opcionales (sin configurar)</summary>
+          <ul className="mt-2 space-y-1 text-xs text-zinc-400">
+            {optionalUnconfigured.map((item) => (
+              <li key={item.providerId}>
+                {item.label}: configura <code>{item.envHint || item.providerId}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
     </div>
   );
 
   return (
-    <div className="aichat-root" data-testid="aichat-workspace">
+    <div
+      className={`aichat-root ${dragOver ? 'aichat-drop-active' : ''}`}
+      data-testid="aichat-workspace"
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragOver(false);
+        const file = Array.from(event.dataTransfer.files).find((item) => item) || null;
+        void attachImage(file);
+      }}
+    >
       <div className="aichat-health" aria-label="Estado de IAs gratuitas">
         <span className="aichat-health-pill">
           <Sparkles className="w-3.5 h-3.5 text-[#C4B5FD]" />
           AICHAT · 100% free
         </span>
-        {providers.map((item) => (
+        {visibleProviders.map((item) => (
           <span key={item.providerId} className="aichat-health-pill" title={item.detail}>
             <span className={`aichat-dot ${item.live}`} />
             {item.label}
+            {item.providerId === 'kaggle' ? ` · ${kaggleStatusLabel(item.live)}` : ''}
             {item.configured ? (item.latencyMs != null ? ` · ${item.latencyMs}ms` : '') : ' · off'}
           </span>
         ))}
@@ -470,6 +632,29 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 </optgroup>
               ))}
             </select>
+            {kaggle?.configured ? (
+              <>
+                <button
+                  type="button"
+                  className="aichat-tpu-btn bg-slate-500/15 text-slate-100"
+                  onClick={() => void controlTpu('start')}
+                >
+                  <Power className="w-3.5 h-3.5 inline mr-1" />
+                  Encender TPU
+                </button>
+                <button
+                  type="button"
+                  className="aichat-tpu-btn bg-white/5 text-zinc-200"
+                  onClick={() => void controlTpu('stop')}
+                >
+                  Apagar TPU
+                </button>
+              </>
+            ) : null}
+            <label className="flex items-center gap-1 text-[11px] text-zinc-300 whitespace-nowrap">
+              <input type="checkbox" checked={deepReasoning} onChange={(e) => setDeepReasoning(e.target.checked)} />
+              Razonamiento profundo
+            </label>
             <button
               type="button"
               data-tv-focusable="true"
@@ -537,6 +722,12 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
             </div>
           ) : null}
 
+          {toast ? (
+            <div className="mx-3 mt-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-sm text-sky-100">
+              {toast}
+            </div>
+          ) : null}
+
           {errorBanner ? (
             <div className="mx-3 mt-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100 flex items-center justify-between gap-2">
               <span>{errorBanner}</span>
@@ -555,9 +746,9 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 <h2 className="font-display text-xl font-bold text-white">AICHAT</h2>
                 <p className="text-sm text-zinc-400 mt-2">
                   {pickLang(lang, {
-                    es: 'Prueba todos tus modelos gratuitos: Auto, Kaggle TPU, NVIDIA Vision, Groq, Cloudflare y AMD Token Lab.',
-                    ca: 'Prova tots els teus models gratuïts: Auto, Kaggle TPU, NVIDIA Vision, Groq, Cloudflare i AMD Token Lab.',
-                    en: 'Test every free model: Auto, Kaggle TPU, NVIDIA Vision, Groq, Cloudflare and AMD Token Lab.',
+                    es: 'Prueba todos tus modelos gratuitos: Auto, Kaggle TPU, NVIDIA Vision, Groq, Cloudflare, AMD, Kilo y OVHcloud.',
+                    ca: 'Prova tots els teus models gratuïts: Auto, Kaggle TPU, NVIDIA Vision, Groq, Cloudflare, AMD, Kilo i OVHcloud.',
+                    en: 'Test every free model: Auto, Kaggle TPU, NVIDIA Vision, Groq, Cloudflare, AMD, Kilo and OVHcloud.',
                   })}
                 </p>
               </div>
@@ -570,7 +761,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 ) : null}
                 {message.role === 'assistant' ? <AiChatMarkdown content={message.content} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.content}</p>}
                 <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-zinc-400">
-                  {message.providerUsed ? <span>{message.providerUsed}</span> : null}
+                  {message.providerUsed ? <span>Respondió: {message.providerUsed}</span> : null}
                   {message.modelUsed ? <span>{message.modelUsed}</span> : null}
                   {message.latencyMs != null ? <span>{message.latencyMs} ms</span> : null}
                   {message.role === 'assistant' ? (
@@ -591,6 +782,12 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 </div>
               </article>
             ))}
+
+            {busy && streamingText ? (
+              <article className="aichat-bubble assistant">
+                <AiChatMarkdown content={streamingText} />
+              </article>
+            ) : null}
 
             {arenaResults.length ? (
               <div className="aichat-arena">
@@ -615,33 +812,40 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               </div>
             ) : null}
 
-            {busy ? <p className="text-xs text-zinc-400 px-1">Pensando…</p> : null}
+            {busy && !streamingText ? <p className="text-xs text-zinc-400 px-1">Pensando…</p> : null}
           </div>
 
           <div className="aichat-composer">
             {imageDataUrl ? (
               <div className="flex items-center gap-2 mb-2">
-                <img src={imageDataUrl} alt="" className="h-14 w-14 object-cover rounded-lg border border-white/10" />
-                <button type="button" className="text-xs text-zinc-300" onClick={() => setImageDataUrl(null)}>Quitar imagen</button>
+                <img src={imageDataUrl} alt="Vista previa" className="h-14 w-14 object-cover rounded-lg border border-white/10" />
+                <div className="text-xs text-zinc-300">
+                  Imagen lista · {formatBytes(imageBytes)}
+                  <div className="text-[11px] text-zinc-500">Se enviará por Auto Vision (NVIDIA VL u OVHcloud Qwen3 VL).</div>
+                </div>
+                <button
+                  type="button"
+                  className="ml-auto min-h-9 px-3 rounded-lg bg-white/10 text-xs text-zinc-100"
+                  onClick={() => {
+                    setImageDataUrl(null);
+                    setImageBytes(0);
+                  }}
+                >
+                  Quitar imagen
+                </button>
               </div>
             ) : null}
             <div className="flex items-end gap-2">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => void attachImage(e.target.files?.[0] || null)}
-              />
-              <button
-                type="button"
-                data-tv-focusable="true"
-                className="min-h-12 min-w-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center tv-focus-ring"
-                onClick={() => fileRef.current?.click()}
-                aria-label="Adjuntar imagen"
-              >
-                <ImagePlus className="w-4 h-4" />
-              </button>
+              <label className="aichat-attach min-h-12 min-w-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center tv-focus-ring" aria-label="Adjuntar imagen">
+                <ImagePlus className="w-4 h-4 pointer-events-none" />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept={FILE_ACCEPT}
+                  className="aichat-file-input"
+                  onChange={onFilePicked}
+                />
+              </label>
               <textarea
                 data-tv-focusable="true"
                 className="aichat-input tv-focus-ring"
@@ -650,7 +854,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 placeholder={pickLang(lang, { es: 'Escribe o pega una imagen…', ca: 'Escriu o enganxa una imatge…', en: 'Write or paste an image…' })}
                 onChange={(e) => setDraft(e.target.value)}
                 onPaste={(e) => {
-                  const file = Array.from(e.clipboardData.files).find((item) => item.type.startsWith('image/'));
+                  const file = Array.from(e.clipboardData.files).find((item) => item) || null;
                   if (file) {
                     e.preventDefault();
                     void attachImage(file);

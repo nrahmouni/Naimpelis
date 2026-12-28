@@ -6,6 +6,7 @@ import {
 import {
   AICHAT_AUTO_CASCADE,
   AICHAT_AUTO_EXTRAS,
+  AICHAT_OPTIONAL_PROVIDER_ENV,
   type AiChatCapability,
   type AiChatLiveStatus,
   type AiChatProviderHealth,
@@ -18,7 +19,7 @@ import {
   kaggleTpuConfigured,
   kaggleTpuModel,
 } from '../kaggleTpuProvider.ts';
-import { envFlag, envValue } from './aichatSecrets.ts';
+import { amdTokenLabApiKey, envFlagDefaultOn, envValue } from './aichatSecrets.ts';
 
 export const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 export const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
@@ -31,31 +32,45 @@ export const ZAI_DEFAULT_BASE_URL = 'https://api.z.ai/api/paas/v4';
 export const VAAYA_DEFAULT_BASE_URL = 'https://vaaya.ai/api/llm/v1';
 
 export const NVIDIA_VISION_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-export const NVIDIA_ULTRA_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+export const NVIDIA_LIGHTNING_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 export const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
+export const GROQ_FAST_MODEL = 'openai/gpt-oss-20b';
+export const GROQ_QWEN_MODEL = 'qwen/qwen3.8-27b';
 export const CLOUDFLARE_DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+export const KILO_DEFAULT_MODEL = 'kilo-auto/free';
+export const OVH_DEFAULT_MODEL = 'Qwen3.8-27B';
+export const OVH_VISION_MODEL = 'qwen3-vl-30b-a3b';
 export const KAGGLE_MODELS = ['glm-5.3-flash', 'qwen3.8-27b'] as const;
 
 const GROQ_FREE_MODELS = new Set([
-  'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b',
-  'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
-  'qwen/qwen3-32b',
-  'qwen/qwen3.8-27b',
-  'moonshotai/kimi-k2-instruct',
+  GROQ_DEFAULT_MODEL,
+  GROQ_FAST_MODEL,
+  GROQ_QWEN_MODEL,
+]);
+
+const NVIDIA_FREE_MODELS = new Set([
+  NVIDIA_VISION_MODEL,
+  NVIDIA_LIGHTNING_MODEL,
 ]);
 
 const REQUESTY_FREE_MODELS = new Set([
   'google/gemma-4-31b-it',
   'gemma-4-31b-it',
-  'nvidia/nemotron-3-ultra-550b-a55b',
   'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
 ]);
 
 const ZAI_FREE_MODELS = new Set(['glm-4.7-flash', 'glm-4.5-flash', 'glm-4.6v-flash']);
-const OVH_FREE_MODELS = new Set(['gpt-oss-120b', 'gpt-oss-20b', 'Qwen3.8-27B', 'Qwen3.6-27B', 'qwen-3-8-27b', 'qwen-3-6-27b']);
+const OVH_FREE_MODELS = new Set([
+  'gpt-oss-120b',
+  'gpt-oss-20b',
+  'Qwen3.8-27B',
+  'Qwen3.6-27B',
+  'qwen-3-8-27b',
+  'qwen-3-6-27b',
+  OVH_VISION_MODEL,
+]);
+const OVH_DEFAULT_MODELS = [OVH_DEFAULT_MODEL, OVH_VISION_MODEL] as const;
 
 export interface AiChatRuntimeTarget {
   providerId: Exclude<AiChatProviderId, 'auto'>;
@@ -104,6 +119,11 @@ function looksPaidModel(modelId: string): boolean {
   return /(^|\/)(gpt-4|gpt-5|o1-|o3-|claude-3|claude-4|gemini-1\.5-pro|gemini-2)/i.test(id);
 }
 
+function isDisabledBrokenModel(modelId: string): boolean {
+  const id = modelId.toLowerCase();
+  return id.includes('nemotron-3-ultra-550b') || id.includes('sambanova');
+}
+
 export function kaggleBaseUrl(): string {
   return kaggleTpuBaseUrl();
 }
@@ -125,6 +145,16 @@ export function cloudflareBaseUrl(): string {
   return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/v1`;
 }
 
+export function cloudflareHealthUrl(): string {
+  const account = envValue('CLOUDFLARE_ACCOUNT_ID');
+  if (!account) return '';
+  return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/models/search?name=llama-3.3-70b-instruct-fp8-fast`;
+}
+
+export function isOptionalProvider(providerId: Exclude<AiChatProviderId, 'auto'>): boolean {
+  return AICHAT_AUTO_EXTRAS.includes(providerId);
+}
+
 export function isProviderConfigured(providerId: Exclude<AiChatProviderId, 'auto'>): boolean {
   switch (providerId) {
     case 'kaggle':
@@ -136,7 +166,7 @@ export function isProviderConfigured(providerId: Exclude<AiChatProviderId, 'auto
     case 'cloudflare':
       return Boolean(envValue('CLOUDFLARE_ACCOUNT_ID') && envValue('CLOUDFLARE_API_TOKEN'));
     case 'amd':
-      return Boolean(envValue('AMD_TOKENLAB_API_KEY') || envValue('CINESTUDIO_TOKENLAB_API_KEY'));
+      return Boolean(amdTokenLabApiKey());
     case 'requesty':
       return Boolean(envValue('REQUESTY_API_KEY'));
     case 'openrouter':
@@ -144,11 +174,11 @@ export function isProviderConfigured(providerId: Exclude<AiChatProviderId, 'auto
     case 'zai':
       return Boolean(envValue('ZAI_API_KEY'));
     case 'kilo':
-      return Boolean(envValue('KILO_API_KEY')) || envFlag('KILO_FREE_ENABLED');
+      return Boolean(envValue('KILO_API_KEY')) || envFlagDefaultOn('KILO_FREE_ENABLED');
     case 'vaaya':
       return Boolean(envValue('VAAYA_API_KEY'));
     case 'ovhcloud':
-      return envFlag('OVHCLOUD_ANON_ENABLED');
+      return envFlagDefaultOn('OVHCLOUD_ANON_ENABLED');
     default:
       return false;
   }
@@ -156,20 +186,22 @@ export function isProviderConfigured(providerId: Exclude<AiChatProviderId, 'auto
 
 function nvidiaModels(): string[] {
   return unique([
-    envValue('NVIDIA_NIM_MODEL') || NVIDIA_VISION_MODEL,
+    envValue('NVIDIA_NIM_MODEL'),
+    NVIDIA_LIGHTNING_MODEL,
     NVIDIA_VISION_MODEL,
-    NVIDIA_ULTRA_MODEL,
     ...splitList(envValue('NVIDIA_NIM_MODELS')),
-  ]).filter((model) => !looksPaidModel(model));
+  ]).filter((model) => NVIDIA_FREE_MODELS.has(model) && !looksPaidModel(model) && !isDisabledBrokenModel(model));
 }
 
 function groqModels(): string[] {
   const configured = unique([
     envValue('GROQ_AI_MODEL') || GROQ_DEFAULT_MODEL,
     GROQ_DEFAULT_MODEL,
+    GROQ_FAST_MODEL,
+    GROQ_QWEN_MODEL,
     ...splitList(envValue('GROQ_AI_MODELS')),
   ]);
-  return configured.filter((model) => GROQ_FREE_MODELS.has(model) || model === envValue('GROQ_AI_MODEL'));
+  return configured.filter((model) => GROQ_FREE_MODELS.has(model) && !looksPaidModel(model));
 }
 
 function kaggleModels(): string[] {
@@ -177,7 +209,7 @@ function kaggleModels(): string[] {
     kaggleTpuModel(),
     ...KAGGLE_MODELS,
     ...splitList(envValue('KAGGLE_TPU_MODELS')),
-  ]);
+  ]).filter((model) => (KAGGLE_MODELS as readonly string[]).includes(model) || model === kaggleTpuModel());
 }
 
 function cloudflareModels(): string[] {
@@ -185,7 +217,7 @@ function cloudflareModels(): string[] {
     envValue('CLOUDFLARE_AI_MODEL') || CLOUDFLARE_DEFAULT_MODEL,
     CLOUDFLARE_DEFAULT_MODEL,
     ...splitList(envValue('CLOUDFLARE_AI_MODELS')),
-  ]).filter((model) => model.startsWith('@cf/'));
+  ]).filter((model) => model.startsWith('@cf/') && !looksPaidModel(model));
 }
 
 function amdModels(): string[] {
@@ -193,7 +225,15 @@ function amdModels(): string[] {
     envValue('AMD_TOKENLAB_TEXT_MODEL') || AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL,
     ...AMD_TOKENLAB_SCRIPT_MODELS,
     envValue('AMD_TOKENLAB_VISION_MODEL') || AMD_TOKENLAB_DEFAULT_VISION_MODEL,
-  ]);
+  ]).filter((model) => !looksPaidModel(model));
+}
+
+function ovhModels(): string[] {
+  const preferred = envValue('OVHCLOUD_AI_MODEL');
+  return unique([
+    preferred && OVH_FREE_MODELS.has(preferred) ? preferred : OVH_DEFAULT_MODEL,
+    ...OVH_DEFAULT_MODELS,
+  ]).filter((model) => OVH_FREE_MODELS.has(model));
 }
 
 function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): ModelDraft[] {
@@ -212,22 +252,20 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
       }));
     case 'nvidia':
       return nvidiaModels().map((modelId, index) => {
-        const vision = /vl|vision|omni/i.test(modelId) || modelId === NVIDIA_VISION_MODEL;
-        const ultra = modelId.includes('550b') || modelId.includes('ultra');
+        const vision = modelId === NVIDIA_VISION_MODEL || /vl|vision|omni/i.test(modelId);
+        const lightning = modelId === NVIDIA_LIGHTNING_MODEL || modelId.includes('lightning');
         return {
           providerId,
           providerLabel: 'NVIDIA NIM',
           modelId,
-          label: ultra ? 'Nemotron Ultra 550B' : vision ? 'Nemotron Super VL 120B' : modelId,
-          capabilities: ultra
-            ? (['text', 'reasoning', 'long-context'] as AiChatCapability[])
-            : vision
-              ? (['text', 'vision', 'reasoning', 'fast'] as AiChatCapability[])
-              : (['text', 'fast'] as AiChatCapability[]),
-          contextWindow: ultra ? 131072 : 128000,
-          contextLabel: ultra ? '128k+' : '128k',
+          label: vision ? 'Nemotron Super VL 120B' : lightning ? 'Nemotron Lightning 30B' : modelId,
+          capabilities: vision
+            ? (['text', 'vision', 'reasoning', 'fast'] as AiChatCapability[])
+            : (['text', 'fast', 'reasoning'] as AiChatCapability[]),
+          contextWindow: 128000,
+          contextLabel: '128k',
           priority: 20 + index,
-          tags: ultra ? ['Ultra 550B', 'Reasoning'] : vision ? ['Vision', '120B'] : ['NIM'],
+          tags: vision ? ['Vision', '120B'] : lightning ? ['Lightning', '30B MoE'] : ['NIM'],
         };
       });
     case 'groq':
@@ -235,7 +273,13 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         providerId,
         providerLabel: 'Groq',
         modelId,
-        label: modelId,
+        label: modelId === GROQ_DEFAULT_MODEL
+          ? 'GPT-OSS 120B'
+          : modelId === GROQ_FAST_MODEL
+            ? 'GPT-OSS 20B'
+            : modelId === GROQ_QWEN_MODEL
+              ? 'Qwen 3.8 27B'
+              : modelId,
         capabilities: ['text', 'fast', 'reasoning'],
         contextWindow: 131072,
         contextLabel: '128k',
@@ -270,13 +314,13 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
       }));
     case 'requesty': {
       const modelId = envValue('REQUESTY_AI_MODEL') || 'google/gemma-4-31b-it';
-      if (!REQUESTY_FREE_MODELS.has(modelId)) return [];
+      if (!REQUESTY_FREE_MODELS.has(modelId) || isDisabledBrokenModel(modelId)) return [];
       return [{
         providerId,
         providerLabel: 'Requesty',
         modelId,
         label: modelId,
-        capabilities: ['text', 'fast'],
+        capabilities: /omni|vl|vision/i.test(modelId) ? ['text', 'vision', 'fast'] : ['text', 'fast'],
         contextWindow: 128000,
         contextLabel: '128k',
         priority: 60,
@@ -287,7 +331,7 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
       const models = unique([
         envValue('OPENROUTER_AI_MODEL') || 'z-ai/glm-5.3:free',
         'google/gemma-4-31b-it:free',
-      ]).filter((model) => model.endsWith(':free'));
+      ]).filter((model) => model.endsWith(':free') && !looksPaidModel(model));
       return models.map((modelId, index) => ({
         providerId,
         providerLabel: 'OpenRouter Free',
@@ -315,18 +359,21 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         tags: ['Flash', 'Free'],
       }];
     }
-    case 'kilo':
+    case 'kilo': {
+      const modelId = envValue('KILO_AI_MODEL') || KILO_DEFAULT_MODEL;
+      if (modelId !== KILO_DEFAULT_MODEL && !modelId.endsWith(':free') && !modelId.endsWith('/free')) return [];
       return [{
         providerId,
         providerLabel: 'Kilo Free',
-        modelId: envValue('KILO_AI_MODEL') || 'kilo-auto/free',
-        label: envValue('KILO_AI_MODEL') || 'kilo-auto/free',
+        modelId,
+        label: modelId,
         capabilities: ['text', 'fast'],
         contextWindow: 128000,
         contextLabel: '128k',
         priority: 90,
         tags: ['Free', 'No card'],
       }];
+    }
     case 'vaaya': {
       const modelId = envValue('VAAYA_MODEL') || 'vaaya/free';
       if (modelId !== 'vaaya/free' && !modelId.endsWith(':free')) return [];
@@ -342,21 +389,21 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         tags: ['Free'],
       }];
     }
-    case 'ovhcloud': {
-      const modelId = envValue('OVHCLOUD_AI_MODEL') || 'Qwen3.8-27B';
-      if (!OVH_FREE_MODELS.has(modelId)) return [];
-      return [{
-        providerId,
-        providerLabel: 'OVHcloud Anonymous',
-        modelId,
-        label: modelId,
-        capabilities: ['text', 'fast'],
-        contextWindow: 128000,
-        contextLabel: '128k',
-        priority: 110,
-        tags: ['Anonymous', 'Free'],
-      }];
-    }
+    case 'ovhcloud':
+      return ovhModels().map((modelId, index) => {
+        const vision = modelId === OVH_VISION_MODEL || /vl|vision/i.test(modelId);
+        return {
+          providerId,
+          providerLabel: 'OVHcloud Anonymous',
+          modelId,
+          label: vision ? 'Qwen3 VL 30B' : modelId,
+          capabilities: vision ? (['text', 'vision', 'fast'] as AiChatCapability[]) : (['text', 'fast'] as AiChatCapability[]),
+          contextWindow: 128000,
+          contextLabel: '128k',
+          priority: 110 + index,
+          tags: vision ? ['Vision', 'Anonymous', 'Free'] : ['Anonymous', 'Free'],
+        };
+      });
     default:
       return [];
   }
@@ -372,7 +419,10 @@ export function resolveRuntimeTarget(
 ): AiChatRuntimeTarget | null {
   if (!isProviderConfigured(providerId)) return null;
   const drafts = draftsForProvider(providerId);
-  const selected = drafts.find((draft) => draft.modelId === modelId) || drafts[0];
+  if (!drafts.length) return null;
+  const selected = modelId
+    ? drafts.find((draft) => draft.modelId === modelId) || null
+    : drafts[0];
   if (!selected) return null;
 
   const vision = selected.capabilities.includes('vision');
@@ -420,7 +470,7 @@ export function resolveRuntimeTarget(
         providerLabel: selected.providerLabel,
         modelId: selected.modelId,
         baseUrl: AMD_BASE_URL,
-        apiKey: envValue('AMD_TOKENLAB_API_KEY') || envValue('CINESTUDIO_TOKENLAB_API_KEY'),
+        apiKey: amdTokenLabApiKey(),
         vision,
       };
     case 'requesty':
@@ -484,26 +534,32 @@ export function resolveRuntimeTarget(
   }
 }
 
-export function listPublicModels(liveByProvider: Partial<Record<string, AiChatLiveStatus>> = {}): AiChatPublicModel[] {
+export function listPublicModels(
+  liveByProvider: Partial<Record<string, AiChatLiveStatus>> = {},
+  liveByModel: Partial<Record<string, { live: AiChatLiveStatus; detail?: string }>> = {},
+): AiChatPublicModel[] {
   const models: AiChatPublicModel[] = [];
   for (const providerId of [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS]) {
     const configured = isProviderConfigured(providerId);
     const live = configured ? liveByProvider[providerId] || 'unknown' : 'unconfigured';
     for (const draft of draftsForProvider(providerId)) {
+      const modelKey = `${draft.providerId}:${draft.modelId}`;
+      const overlay = liveByModel[modelKey];
       models.push({
-        id: `${draft.providerId}:${draft.modelId}`,
+        id: modelKey,
         providerId: draft.providerId,
         providerLabel: draft.providerLabel,
         modelId: draft.modelId,
         label: draft.label,
         configured,
-        live: configured ? live : 'unconfigured',
+        live: configured ? overlay?.live || live : 'unconfigured',
         capabilities: draft.capabilities,
         contextWindow: draft.contextWindow,
         contextLabel: draft.contextLabel,
         priority: draft.priority,
         vision: draft.capabilities.includes('vision'),
         tags: draft.tags,
+        liveDetail: overlay?.detail,
       });
     }
   }
@@ -514,19 +570,37 @@ export function defaultModelForProvider(providerId: Exclude<AiChatProviderId, 'a
   return draftsForProvider(providerId)[0]?.modelId || null;
 }
 
+export function findVisionTarget(providerId?: Exclude<AiChatProviderId, 'auto'>): AiChatRuntimeTarget | null {
+  const order = providerId ? [providerId] : [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS];
+  for (const id of order) {
+    const visionModel = draftsForProvider(id).find((draft) => draft.capabilities.includes('vision'));
+    if (!visionModel) continue;
+    const target = resolveRuntimeTarget(id, visionModel.modelId);
+    if (target) return target;
+  }
+  return null;
+}
+
 export function autoCascadeTargets(options?: { vision?: boolean }): AiChatRuntimeTarget[] {
   const order = [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS];
   const targets: AiChatRuntimeTarget[] = [];
   for (const providerId of order) {
     if (options?.vision) {
-      const visionModel = draftsForProvider(providerId).find((draft) => draft.capabilities.includes('vision'));
-      if (!visionModel) continue;
-      const target = resolveRuntimeTarget(providerId, visionModel.modelId);
-      if (target) targets.push(target);
+      const visionModels = draftsForProvider(providerId).filter((draft) => draft.capabilities.includes('vision'));
+      for (const visionModel of visionModels) {
+        const target = resolveRuntimeTarget(providerId, visionModel.modelId);
+        if (target) targets.push(target);
+      }
       continue;
     }
     const target = resolveRuntimeTarget(providerId);
     if (target) targets.push(target);
+  }
+  if (options?.vision) {
+    const ovhVision = resolveRuntimeTarget('ovhcloud', OVH_VISION_MODEL);
+    if (ovhVision && !targets.some((item) => item.providerId === 'ovhcloud' && item.modelId === OVH_VISION_MODEL)) {
+      targets.push(ovhVision);
+    }
   }
   return targets;
 }
@@ -535,6 +609,7 @@ export function publicProviderHealthSkeleton(): AiChatProviderHealth[] {
   return [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS].map((providerId) => {
     const configured = isProviderConfigured(providerId);
     const label = draftsForProvider(providerId)[0]?.providerLabel || providerId;
+    const optional = isOptionalProvider(providerId);
     return {
       providerId,
       label,
@@ -542,6 +617,8 @@ export function publicProviderHealthSkeleton(): AiChatProviderHealth[] {
       live: configured ? 'unknown' : 'unconfigured',
       latencyMs: null,
       detail: configured ? 'Pendiente de comprobar' : 'Sin configurar',
+      optional,
+      envHint: AICHAT_OPTIONAL_PROVIDER_ENV[providerId],
     };
   });
 }
@@ -561,4 +638,18 @@ export function isKnownProviderId(value: unknown): value is AiChatProviderId {
     value === 'vaaya' ||
     value === 'ovhcloud'
   );
+}
+
+export function listCatalogDraftsForAudit(): Array<{ providerId: string; modelId: string; vision: boolean }> {
+  const rows: Array<{ providerId: string; modelId: string; vision: boolean }> = [];
+  for (const providerId of [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS]) {
+    for (const draft of draftsForProvider(providerId)) {
+      rows.push({
+        providerId,
+        modelId: draft.modelId,
+        vision: draft.capabilities.includes('vision'),
+      });
+    }
+  }
+  return rows;
 }

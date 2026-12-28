@@ -60,7 +60,7 @@ const REQUESTY_DEFAULT_MODEL = 'google/gemma-4-31b-it';
 const REQUESTY_FREE_MODELS = new Set([
   'google/gemma-4-31b-it',
   'gemma-4-31b-it',
-  'nvidia/nemotron-3-ultra-550b-a55b',
+  'nvidia/nemotron-3.5-super-vl-120b-a12b',
   'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
 ]);
@@ -77,6 +77,7 @@ const OVH_FREE_MODELS = new Set([
   'Qwen3.6-27B',
   'qwen-3-8-27b',
   'qwen-3-6-27b',
+  'qwen3-vl-30b-a3b',
 ]);
 const ovhRecentRequests: number[] = [];
 
@@ -266,7 +267,10 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
       provider: 'nvidia',
       baseUrl: NVIDIA_BASE_URL,
       apiKey: nvidiaKey,
-      model: env('NVIDIA_NIM_MODEL') || NVIDIA_DEFAULT_MODEL,
+      model: (() => {
+        const requested = env('NVIDIA_NIM_MODEL') || NVIDIA_DEFAULT_MODEL;
+        return /nemotron-3-ultra-550b/i.test(requested) ? NVIDIA_DEFAULT_MODEL : requested;
+      })(),
     });
   }
 
