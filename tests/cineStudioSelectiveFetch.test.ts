@@ -9,11 +9,14 @@ import {
   downloadSelectiveWindows,
   mergeNearbyWindows,
   parseAcceptRanges,
+  mirrorAllowsSelectiveFetch,
   probeHttpRangeSupport,
+  probeSeekCapability,
   rankMirrorsBySeekability,
   remapSrtToLocalTimeline,
   shouldUseSelectiveFetch,
   budgetWindowsFromSrt,
+  isHlsPlaylistUrl,
   sourceWindowBudgetMs,
   windowsCoverage,
   windowsFromSrt,
@@ -71,12 +74,88 @@ describe('CineStudio SRT selective fetch', () => {
     expect(parseAcceptRanges({}, 200)).toBe(false);
 
     const ranked = rankMirrorsBySeekability([
-      { id: 'seq', seekable: false, priority: 0 },
-      { id: 'seek', seekable: true, priority: 2 },
+      { id: 'seq', seekable: false, rangeSupported: false, httpRange: false, priority: 0 },
+      { id: 'seek', seekable: true, rangeSupported: true, httpRange: true, priority: 2 },
     ]);
     expect(ranked[0].id).toBe('seek');
     expect(discardNonSeekableMirrors(ranked).map((row) => row.id)).toEqual(['seek']);
     expect(discardNonSeekableMirrors([{ id: 'only', seekable: false, priority: 1 }])).toHaveLength(1);
+    expect(isHlsPlaylistUrl('https://riffantv.example/api/hls-proxy/stream.m3u8?url=abc')).toBe(true);
+    expect(
+      mirrorAllowsSelectiveFetch({
+        seekable: true,
+        httpRange: false,
+        rangeSupported: false,
+        url: 'https://cdn.example/movie/index.m3u8',
+      }),
+    ).toBe(true);
+    expect(
+      mirrorAllowsSelectiveFetch({
+        seekable: true,
+        httpRange: false,
+        rangeSupported: false,
+        url: 'https://cdn.example/movie.mp4',
+      }),
+    ).toBe(false);
+  });
+
+  it('marks a 200 non-Range mirror sequential-only and ranks a 206 Range mirror strictly ahead', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/range.mp4') {
+        res.setHeader('accept-ranges', 'bytes');
+        if (req.headers.range) {
+          res.statusCode = 206;
+          res.setHeader('content-range', 'bytes 0-1/8');
+          res.end('ab');
+          return;
+        }
+        res.end('abcdefgh');
+        return;
+      }
+      res.statusCode = 200;
+      res.end('no-range');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const signal = new AbortController().signal;
+    try {
+      const sequential = await probeSeekCapability({
+        url: `http://127.0.0.1:${port}/plain.mp4`,
+        inputArgs: ['-i', `http://127.0.0.1:${port}/plain.mp4`],
+        durationSec: 120,
+        signal,
+      });
+      expect(sequential.rangeSupported).toBe(false);
+      expect(sequential.httpRange).toBe(false);
+      expect(sequential.seekable).toBe(false);
+      expect(sequential.method).toBe('sequential');
+      expect(
+        mirrorAllowsSelectiveFetch({
+          ...sequential,
+          url: `http://127.0.0.1:${port}/plain.mp4`,
+        }),
+      ).toBe(false);
+
+      const ranged = await probeSeekCapability({
+        url: `http://127.0.0.1:${port}/range.mp4`,
+        inputArgs: ['-i', `http://127.0.0.1:${port}/range.mp4`],
+        durationSec: 120,
+        signal,
+      });
+      expect(ranged.rangeSupported).toBe(true);
+      expect(ranged.seekable).toBe(true);
+      expect(ranged.method).toBe('http-range');
+      expect(mirrorAllowsSelectiveFetch({ ...ranged, url: `http://127.0.0.1:${port}/range.mp4` })).toBe(true);
+
+      const ranked = rankMirrorsBySeekability([
+        { id: 'plain-200', seekable: sequential.seekable, rangeSupported: sequential.rangeSupported, httpRange: sequential.httpRange, priority: 0 },
+        { id: 'range-206', seekable: ranged.seekable, rangeSupported: ranged.rangeSupported, httpRange: ranged.httpRange, priority: 3 },
+      ]);
+      expect(ranked.map((row) => row.id)).toEqual(['range-206', 'plain-200']);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    }
   });
 
   it('probes HTTP Range support and remaps SRT onto the concatenated timeline', async () => {

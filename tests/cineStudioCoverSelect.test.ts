@@ -2,7 +2,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   candidateSeekTimes,
   extractCoverCandidates,
@@ -64,6 +64,7 @@ describe('CineStudio cover selection and NVIDIA Vision', () => {
       const cover = join(dir, 'cover.png');
       const selected = await selectCoverFrame(mp4, cover);
       expect(selected.method).toBe('heuristic');
+      expect(selected.fallbackReason).toBe('nvidia_unconfigured');
       expect(selected.seekSec).toBeGreaterThan(2);
       expect((await stat(cover)).size).toBeGreaterThan(200);
     } finally {
@@ -107,6 +108,61 @@ describe('CineStudio cover selection and NVIDIA Vision', () => {
       expect(scores?.[0]).toMatchObject({ index: 0, score: 8.5 });
     } finally {
       await rm(dir, { recursive: true, force:true });
+    }
+  });
+
+  it('logs NVIDIA HTTP 503 without leaking keys and falls back to the local heuristic cover', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cine-cover-503-'));
+    const mp4 = join(dir, 'clip.mp4');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=black:s=180x320:r=10:d=2',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=size=180x320:rate=10:duration=6',
+          '-filter_complex',
+          '[0:v][1:v]concat=n=2:v=1:a=0,format=yuv420p',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          mp4,
+        ],
+        { timeout: 30_000 },
+      );
+      process.env.NVIDIA_NIM_API_KEY = 'nvapi-secret-test-key-do-not-log';
+      setNvidiaVisionFetchForTests(async () => {
+        return new Response(
+          JSON.stringify({
+            error: 'content safety screening is temporarily unavailable',
+            authorization: 'Bearer nvapi-secret-test-key-do-not-log',
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } },
+        );
+      });
+      const selected = await selectCoverFrame(mp4, join(dir, 'cover.png'));
+      expect(selected.method).toBe('heuristic');
+      expect(selected.fallbackReason).toBe('nvidia_http_503');
+      expect(selected.reason).toBe('nvidia_http_503');
+      expect(selected.seekSec).toBeGreaterThan(2);
+      expect(warn).toHaveBeenCalled();
+      const logged = warn.mock.calls.map((call) => JSON.stringify(call)).join('\n');
+      expect(logged).toContain('503');
+      expect(logged).not.toContain('nvapi-secret-test-key-do-not-log');
+      expect(logged.toLowerCase()).not.toContain('bearer nvapi-secret');
+    } finally {
+      warn.mockRestore();
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

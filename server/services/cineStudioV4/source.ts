@@ -14,6 +14,7 @@ import { ffmpeg, inspect } from './renderProcess.ts';
 import type { Input, SourceManifest } from './types.ts';
 import {
   downloadSelectiveWindows,
+  mirrorAllowsSelectiveFetch,
   probeSeekCapability,
   budgetWindowsFromSrt,
   sourceWindowBudgetMs,
@@ -193,11 +194,13 @@ export async function prepareSource(
     seconds: number;
     allowance: number;
     seekable: boolean;
+    rangeSupported: boolean;
+    priority: number;
   };
   const sequentialFallback: ProbedCandidate[] = [];
 
   async function materialize(probed: ProbedCandidate): Promise<SourceManifest | null> {
-    const { candidate: c, provider, args, videoIndex, audioIndex, seconds, allowance, seekable } = probed;
+    const { candidate: c, provider, args, videoIndex, audioIndex, seconds, allowance, seekable, rangeSupported } = probed;
     let step = 'descarga';
     try {
       const durationMsFull = Math.round(seconds * 1000);
@@ -214,7 +217,13 @@ export async function prepareSource(
       const windows = srt
         ? budgetWindowsFromSrt(srt, durationMsFull, sourceWindowBudgetMs(input, durationMsFull))
         : [];
-      const selective = Boolean(longSource && seekable && srt && windows.length);
+      const selective = Boolean(
+        longSource &&
+          seekable &&
+          mirrorAllowsSelectiveFetch({ seekable, httpRange: rangeSupported, rangeSupported, url: c.streamUrl }) &&
+          srt &&
+          windows.length,
+      );
       if (selective) {
         step = 'descarga selectiva';
         report(provider + ' · SRT sincronizado · ' + windows.length + ' ventanas', 4);
@@ -392,6 +401,7 @@ export async function prepareSource(
         durationSec: seconds,
         signal,
       });
+      const rangeSupported = Boolean(seek.rangeSupported || seek.httpRange);
       const probed: ProbedCandidate = {
         candidate: c,
         provider,
@@ -401,10 +411,12 @@ export async function prepareSource(
         seconds,
         allowance,
         seekable: seek.seekable,
+        rangeSupported,
+        priority: priority(c),
       };
       if (!seek.seekable) {
         report(provider + ' · sin seek/range, se pospone frente a espejos seekable', 3);
-        sequentialFallback.push(probed);
+        sequentialFallback.push({ ...probed, seekable: false, rangeSupported: false });
         continue;
       }
       const ready = await materialize(probed);

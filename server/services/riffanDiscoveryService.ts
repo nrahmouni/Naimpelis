@@ -150,11 +150,20 @@ export async function executeDiscoverySearch(options: {
     limit,
   ].join(':');
   const cached = await discoveryCacheGet<DiscoverySearchResult>(cacheKey);
-  if (cached) return { ...cached, cache: 'hit' };
+  if (cached) {
+    const staleAiMiss =
+      isDiscoveryAiEnabled() &&
+      cached.aiEnabled &&
+      !cached.aiProvider &&
+      Boolean(cached.intent?.structured || (cached.intent?.keywords?.length ?? 0) >= 3);
+    if (!staleAiMiss) return { ...cached, cache: 'hit' };
+  }
 
   let aiProvider: string | null = null;
   let path: DiscoverySearchResult['path'] = 'postgres';
+  let aiAttempted = false;
   if (isDiscoveryAiEnabled() && (intent.structured || intent.keywords.length >= 3)) {
+    aiAttempted = true;
     const enriched = await enrichDiscoveryIntentWithAi(query, intent);
     intent = enriched.intent;
     aiProvider = enriched.provider;
@@ -196,7 +205,9 @@ export async function executeDiscoverySearch(options: {
     total: hits.length,
     cache: 'miss',
   };
-  await discoveryCacheSet(cacheKey, result, DISCOVERY_RESULT_TTL_MS);
+  if (!(aiAttempted && !aiProvider)) {
+    await discoveryCacheSet(cacheKey, result, DISCOVERY_RESULT_TTL_MS);
+  }
   return result;
 }
 

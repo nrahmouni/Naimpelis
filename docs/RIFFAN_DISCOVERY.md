@@ -50,13 +50,12 @@ Recomendaciones según géneros del historial. Excluye vistos salvo `includeWatc
 | `RIFFAN_DISCOVERY_AI_ENABLED` | `false` | Activa enriquecimiento IA y rerank semántico |
 | `RIFFAN_DISCOVERY_AI_RPM` | `4` | Tope de peticiones por minuto y proveedor |
 | `RIFFAN_DISCOVERY_AI_MAX_ATTEMPTS` | `2` | Máximo de proveedores IA por consulta |
-| `NVIDIA_NIM_API_KEY` | — | Cascada y embeddings |
+| `GROQ_API_KEY` / `GROQ_AI_MODEL` | `openai/gpt-oss-120b` | Primer eslabón de la cascada |
+| `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | — | Segundo eslabón |
+| `NVIDIA_NIM_API_KEY` | — | Tercer eslabón y embeddings |
 | `NVIDIA_NIM_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | Chat NVIDIA |
 | `NVIDIA_NIM_EMBED_MODEL` | `nvidia/nemotron-3.5-embed-8b` | Rerank semántico |
-| `SAMBANOVA_API_KEY` / `SAMBANOVA_AI_MODEL` | `gemma-4-31B-it` | Segundo eslabón |
-| `GROQ_API_KEY` / `GROQ_AI_MODEL` | `openai/gpt-oss-120b` | Tercer eslabón |
-| `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` | — | Cuarto eslabón |
-| `KILO_FREE_ENABLED` / `KILO_API_KEY` | — | Quinto eslabón |
+| `KILO_FREE_ENABLED` / `KILO_API_KEY` | — | Cuarto eslabón |
 | `OVHCLOUD_ANON_ENABLED` | — | Último recurso anónimo |
 
 No hay fallback de pago.
@@ -65,14 +64,15 @@ No hay fallback de pago.
 
 | Dato | TTL |
 |---|---|
-| Intent parseado por IA | 24 h |
+| Intent parseado por IA (solo si un proveedor respondió) | 24 h |
 | Resultados de catálogo / recomendaciones | 10 min |
 
 Si Redis no está listo o falla un comando, se usa el LRU en memoria del proceso.
+Si `RIFFAN_DISCOVERY_AI_ENABLED=true` y el enriquecimiento IA falla (`aiProvider: null`), no se guarda el fallo en la caché de 24 h ni se reutiliza el resultado de búsqueda, para reintentar en la siguiente consulta.
 
 ## Cascada gratuita
 
-Orden fijo: **NVIDIA NIM → SambaNova → Groq → Cloudflare → Kilo → OVH**.
+Orden fijo: **Groq → Cloudflare → NVIDIA NIM → Kilo → OVH**. SambaNova queda fuera de la cascada por defecto de Discovery.
 
 Protecciones:
 
@@ -86,5 +86,5 @@ En el buscador de inicio y en Command Search, las consultas estructuradas (`terr
 
 ## CineStudio relacionado
 
-- La descarga de fuente V4 usa el SRT sincronizado para bajar solo las ventanas necesarias cuando el espejo permite seek/range.
+- La descarga de fuente V4 usa el SRT sincronizado para bajar solo las ventanas necesarias cuando el espejo confirma HTTP Range (`206`). Los espejos `200` sin Range se tratan como lectura secuencial.
 - La portada ya no se toma siempre en `0.6s`: se extraen 6 fotogramas del MP4 renderizado y se elige con NVIDIA Vision o heurística local.
