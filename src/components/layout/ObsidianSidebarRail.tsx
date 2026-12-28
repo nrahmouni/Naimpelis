@@ -158,6 +158,11 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       icon: Clapperboard,
     },
     {
+      id: 'moneyprinter',
+      label: 'MoneyPrinter',
+      icon: Sparkles,
+    },
+    {
       id: 'aichat',
       label: 'AICHAT',
       icon: Sparkles,

@@ -612,6 +612,8 @@ export function useDeepLinkRouter({
       nextRoute = '/cinestudio';
     } else if (activeWorld === 'reelsstudio') {
       nextRoute = '/reelsstudio';
+    } else if (activeWorld === 'moneyprinter') {
+      nextRoute = '/moneyprinter';
     } else if (activeWorld === 'aichat') {
       nextRoute = '/aichat';
     } else if (activeWorld === 'drive') {
@@ -745,6 +747,7 @@ export function useDeepLinkRouter({
       drive: isEnDoc ? 'RiffanTV · My Drive & Recaps' : 'RiffanTV · Mi Drive y Resúmenes',
       cinestudio: isEnDoc ? 'RiffanTV · CineStudio Pro' : 'RiffanTV · Estudio',
       reelsstudio: 'RiffanTV · ReelsStudio',
+      moneyprinter: 'RiffanTV · MoneyPrinter Turbo',
       aichat: 'RiffanTV · AICHAT',
       especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',

@@ -206,7 +206,7 @@ export function App() {
         } else if (tab === 'cinestudio') {
           setShowWatchlistOnly(false);
           enterWorld('cinestudio');
-        } else if (tab === 'reelsstudio' || tab === 'aichat') {
+        } else if (tab === 'reelsstudio' || tab === 'moneyprinter' || tab === 'aichat') {
           setShowWatchlistOnly(false);
           enterWorld(tab);
         } else if (tab === 'servidores') {

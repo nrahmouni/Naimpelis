@@ -217,6 +217,21 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
       accentClass: 'hover:border-[#9146FF]/50',
     },
     {
+      id: 'moneyprinter',
+      title: 'MoneyPrinter Turbo',
+      subtitle: pickLang(lang, {
+        es: 'Shorts 1 clic con IA y stock gratis',
+        ca: 'Shorts 1 clic amb IA i stock gratuït',
+        en: '1-click shorts with free AI & stock',
+      }),
+      icon: (
+        <span className="w-9 h-9 rounded-xl bg-lime-500/15 text-lime-300 flex items-center justify-center shrink-0">
+          <Clapperboard className="w-4 h-4" />
+        </span>
+      ),
+      accentClass: 'hover:border-lime-400/50',
+    },
+    {
       id: 'reelsstudio',
       title: 'ReelsStudio',
       subtitle: pickLang(lang, {

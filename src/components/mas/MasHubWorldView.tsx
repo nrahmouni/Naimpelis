@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Bot,
   Clapperboard,
+  Banknote,
   Download,
   Gamepad2,
   HardDrive,
@@ -186,6 +187,21 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       accentBorder: 'hover:border-[#9146FF]/60',
     },
     {
+      id: 'moneyprinter',
+      title: 'MoneyPrinter Turbo',
+      subtitle: pickLang(lang, {
+        es: 'Vídeos cortos 1 clic: guion IA, voz, stock y FFmpeg 100% gratis',
+        ca: 'Vídeos curts 1 clic: guió IA, veu, stock i FFmpeg 100% gratuït',
+        en: '1-click shorts: free AI script, voice, stock clips & FFmpeg',
+      }),
+      icon: (
+        <span className="w-11 h-11 rounded-xl bg-lime-500/15 border border-lime-400/35 flex items-center justify-center text-lime-300 shrink-0">
+          <Banknote className="w-5 h-5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-lime-400/60',
+    },
+    {
       id: 'reelsstudio',
       title: 'ReelsStudio',
       subtitle: pickLang(lang, {
@@ -360,6 +376,29 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
           </p>
         </div>
         <ChevronRight className="w-5 h-5 text-[#C4B5FD] shrink-0" />
+      </button>
+
+      <button
+        type="button"
+        data-tv-focusable="true"
+        onPointerEnter={() => onPreloadWorld?.('moneyprinter')}
+        onClick={(e) => handleWorldClick('moneyprinter', e)}
+        className="w-full min-h-[88px] p-4 rounded-2xl bg-gradient-to-r from-lime-500/18 via-[#151822] to-[#0e1016] border border-lime-400/35 hover:border-lime-400/65 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-all tv-focus-ring"
+      >
+        <span className="w-12 h-12 rounded-2xl bg-lime-500/18 border border-lime-400/40 flex items-center justify-center text-lime-300 shrink-0">
+          <Banknote className="w-6 h-6" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-display font-bold text-lg text-white">MoneyPrinter Turbo</p>
+          <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">
+            {pickLang(lang, {
+              es: 'Tema → guion editable → clips de stock + voz Edge → MP4 listo',
+              ca: 'Tema → guió editable → clips stock + veu Edge → MP4 llest',
+              en: 'Topic → editable script → stock clips + Edge voice → ready MP4',
+            })}
+          </p>
+        </div>
+        <ChevronRight className="w-5 h-5 text-lime-300 shrink-0" />
       </button>
 
       <section className="space-y-3">
