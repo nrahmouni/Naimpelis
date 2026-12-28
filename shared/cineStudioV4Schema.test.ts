@@ -75,7 +75,7 @@ test('V4 schema accepts a five-part recap with clips over 55 seconds', () => {
 
 test('V4 schema rejects short clips, generic openings, and unknown scenes', () => {
   const script = sample();
-  script.clips[0].targetDurationSec = 40 as 55;
+  script.clips[0].targetDurationSec = 30 as 40;
   script.parts[0].beats[0].narration = 'En esta película todo comienza cuando alguien llega tarde.';
   script.parts[1].beats[0].ids = ['missing'];
   const parsed = validateCineStudioV4Script(script, ['s10']);

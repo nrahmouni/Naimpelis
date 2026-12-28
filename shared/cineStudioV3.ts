@@ -3079,14 +3079,14 @@ export function validateCineStudioV3Script(
           message: `El clip viral "${vcId}" no tiene cortes válidos.`,
           suggestedAction: 'Añade al menos 1 corte válido en cuts[].',
         });
-      } else if (totalCutDurSec < 55 || totalCutDurSec > 90) {
+      } else if (totalCutDurSec < 40 || totalCutDurSec > 90) {
         issues.push({
           severity: 'error',
           part: 0,
           segmentId: vcId,
           code: 'VIRAL_CLIP_DURATION_OUTLIER',
-          message: `El clip viral "${vcId}" dura ~${totalCutDurSec.toFixed(1)}s. Cada clip debe durar al menos 55 s y como máximo 90 s.`,
-          suggestedAction: 'Amplía cuts[] con diálogo y acción reales hasta cubrir 55–90 s.',
+          message: `El clip viral "${vcId}" dura ~${totalCutDurSec.toFixed(1)}s. Cada clip debe durar al menos 40 s y como máximo 90 s.`,
+          suggestedAction: 'Amplía cuts[] con diálogo y acción reales hasta cubrir 40–90 s.',
         });
       }
 
@@ -3867,7 +3867,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     : 0;
   const viralClipTargetSec = Math.max(
     18,
-    Math.min(90, Math.max(55, Math.round(opts.viralClipDurationSec ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec)))
+    Math.min(90, Math.max(40, Math.round(opts.viralClipDurationSec ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec)))
   );
   const includeHookB = opts.includeHookB !== false && includeRecapParts;
   const hideMovieTitleInSeo = opts.hideMovieTitleInSeo ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo;

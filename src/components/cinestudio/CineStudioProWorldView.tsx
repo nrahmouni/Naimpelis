@@ -97,9 +97,13 @@ type ContentPresetId =
   | 'pack_viral'
   | 'clips_only'
   | 'recap_only'
+  | 'recap_2_parts'
+  | 'recap_4_parts'
   | 'recap_5_parts'
+  | 'pack_5_parts'
   | 'marathon_5x90'
   | 'creator_90_pack'
+  | 'clips_5'
   | 'clips_mega_5';
 
 interface ProbedMovieMeta {
@@ -145,13 +149,13 @@ const PRESETS: Array<{
   partCount: 1 | 2 | 3 | 4 | 5 | 6;
   partDurationSec: number;
   clipCount: 1 | 2 | 3 | 4 | 5;
-  clipDurationSec: 55 | 60 | 75;
+  clipDurationSec: 40 | 45 | 55 | 60 | 75;
   exportProfile: 'viral_growth_55s' | 'viral_standard_75s' | 'classic';
 }> = [
   {
     id: 'express',
     label: { es: 'Express 1+1', en: 'Express 1+1' },
-    desc: { es: '1 parte (≥55s) + 1 clip viral', en: '1 part (≥55s) + 1 viral clip' },
+    desc: { es: '1 parte (≥55s) + 1 clip (≥40s)', en: '1 part (≥55s) + 1 clip (≥40s)' },
     includeRecap: true,
     includeClips: true,
     partCount: 1,
@@ -163,7 +167,7 @@ const PRESETS: Array<{
   {
     id: 'pack_viral',
     label: { es: 'Pack Viral', en: 'Viral Pack' },
-    desc: { es: '3 partes (≥55s) + 3 clips virales', en: '3 parts (≥55s) + 3 viral clips' },
+    desc: { es: '3 partes (≥55s) + 3 clips (≥40s)', en: '3 parts (≥55s) + 3 clips (≥40s)' },
     includeRecap: true,
     includeClips: true,
     partCount: DEFAULT_CINESTUDIO_CONTENT_PLAN.partCount,
@@ -200,9 +204,33 @@ const PRESETS: Array<{
     exportProfile: 'viral_growth_55s',
   },
   {
+    id: 'recap_2_parts',
+    label: { es: 'Resumen 2 Partes', en: '2-Part Recap' },
+    desc: { es: '2 partes narradas (≥55s c/u)', en: '2 narrated parts (≥55s each)' },
+    includeRecap: true,
+    includeClips: false,
+    partCount: 2,
+    partDurationSec: 55,
+    clipCount: 1,
+    clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
+    exportProfile: 'viral_growth_55s',
+  },
+  {
+    id: 'recap_4_parts',
+    label: { es: 'Resumen 4 Partes', en: '4-Part Recap' },
+    desc: { es: '4 partes narradas (≥55s c/u)', en: '4 narrated parts (≥55s each)' },
+    includeRecap: true,
+    includeClips: false,
+    partCount: 4,
+    partDurationSec: 55,
+    clipCount: 1,
+    clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
+    exportProfile: 'viral_growth_55s',
+  },
+  {
     id: 'recap_5_parts',
     label: { es: 'Resumen 5 Partes', en: '5-Part Recap' },
-    desc: { es: '5 partes narradas (>55s c/u)', en: '5 narrated parts (>55s each)' },
+    desc: { es: '5 partes narradas (≥55s c/u)', en: '5 narrated parts (≥55s each)' },
     badge: { es: '5×55s', en: '5×55s' },
     includeRecap: true,
     includeClips: false,
@@ -211,6 +239,19 @@ const PRESETS: Array<{
     clipCount: 1,
     clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     exportProfile: 'viral_standard_75s',
+  },
+  {
+    id: 'pack_5_parts',
+    label: { es: 'Pack 5 Partes', en: '5-Part Pack' },
+    desc: { es: '5 partes (≥55s) + 3 clips (≥40s)', en: '5 parts (≥55s) + 3 clips (≥40s)' },
+    badge: { es: '5+3', en: '5+3' },
+    includeRecap: true,
+    includeClips: true,
+    partCount: 5,
+    partDurationSec: 55,
+    clipCount: 3,
+    clipDurationSec: 40,
+    exportProfile: 'viral_growth_55s',
   },
   {
     id: 'marathon_5x90',
@@ -237,6 +278,18 @@ const PRESETS: Array<{
     clipCount: 3,
     clipDurationSec: 60,
     exportProfile: 'classic',
+  },
+  {
+    id: 'clips_5',
+    label: { es: '5 Clips', en: '5 Clips' },
+    desc: { es: '5 clips virales (≥40s c/u)', en: '5 viral clips (≥40s each)' },
+    includeRecap: false,
+    includeClips: true,
+    partCount: 1,
+    partDurationSec: 55,
+    clipCount: 5,
+    clipDurationSec: 40,
+    exportProfile: 'viral_growth_55s',
   },
   {
     id: 'clips_mega_5',
@@ -1390,14 +1443,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         {studioV4.enabled && p.includeClips
           ? [
               p.includeRecap && `${p.partCount} × ≥${p.partDurationSec} s`,
-              `${p.clipCount} ${p.clipCount === 1 ? 'clip' : 'clips'} · ${p.clipDurationSec} ±5 s`,
+              `${p.clipCount} ${p.clipCount === 1 ? 'clip' : 'clips'} · ≥${p.clipDurationSec} s`,
             ].filter(Boolean).join(' + ')
           : isEn ? p.desc.en : p.desc.es}
       </div>
     </button>
   );
 
-  const essentialPresetIds: ContentPresetId[] = ['express', 'pack_viral', 'clips_only', 'recap_only'];
+  const essentialPresetIds: ContentPresetId[] = [
+    'express',
+    'pack_viral',
+    'clips_only',
+    'recap_only',
+    'recap_2_parts',
+    'recap_4_parts',
+    'recap_5_parts',
+    'pack_5_parts',
+    'clips_5',
+  ];
   const selectedExtraPreset = !essentialPresetIds.includes(presetId);
 
   const hasV4View =

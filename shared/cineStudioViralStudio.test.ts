@@ -508,7 +508,7 @@ test('TikTok defaults align with strict viral_fast montage rules', () => {
   assert.equal(plan.partCount, 3);
   assert.equal(plan.targetPartDurationSec, 55);
   assert.equal(plan.viralClipCount, 3);
-  assert.equal(plan.viralClipDurationSec, 55);
+  assert.equal(plan.viralClipDurationSec, 40);
   assert.equal(plan.editingProfileId, 'viral_fast');
   assert.equal(plan.endingMode, 'cliffhanger_cut');
   assert.equal(plan.includeHookB, true);

@@ -175,7 +175,7 @@ export interface BuildLightweightPackOptions {
   includeRecapParts?: boolean;
   includeViralClips?: boolean;
   viralClipCount?: number;
-  viralClipDurationSec?: 55 | 60 | 75;
+  viralClipDurationSec?: 40 | 45 | 55 | 60 | 75;
   editingProfileId?: ViralEditingProfileId;
   endingMode?: CineStudioEndingMode;
   captionPreset?: CineStudioSubtitlePreset;
@@ -837,10 +837,13 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   const viralClipCount = effectiveIncludeViral
     ? Math.max(1, Math.min(5, Math.round(opts.viralClipCount ?? 3)))
     : 0;
-  const viralClipDurationSec: 55 | 60 | 75 =
-    opts.viralClipDurationSec === 60 || opts.viralClipDurationSec === 75
+  const viralClipDurationSec: 40 | 45 | 55 | 60 | 75 =
+    opts.viralClipDurationSec === 45 ||
+    opts.viralClipDurationSec === 55 ||
+    opts.viralClipDurationSec === 60 ||
+    opts.viralClipDurationSec === 75
       ? opts.viralClipDurationSec
-      : 55;
+      : 40;
   const editingProfileId: ViralEditingProfileId = opts.editingProfileId || 'viral_fast';
   const endingMode: CineStudioEndingMode = opts.endingMode || 'cliffhanger_cut';
   const captionPreset: CineStudioSubtitlePreset = opts.captionPreset || 'viral_karaoke';

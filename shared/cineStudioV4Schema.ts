@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const CINESTUDIO_V4_SCHEMA_VERSION = '4.0' as const;
 export const CINESTUDIO_V4_MIN_DURATION_SEC = 55;
+export const CINESTUDIO_V4_MIN_CLIP_SEC = 40;
 
 const sceneId = z.string().min(1).max(64);
 const hookText = z.string().trim().min(2).max(80);
@@ -11,6 +12,10 @@ export const cineStudioV4BeatSchema = z.object({
   narration: z.string().trim().min(12).max(650),
   purpose: z.enum(['hook', 'cause', 'conflict', 'turn', 'payoff', 'cliffhanger']),
   visual: z.string().trim().max(180).optional(),
+  startMs: z.number().int().nonnegative().optional(),
+  endMs: z.number().int().positive().optional(),
+  wordCount: z.number().int().nonnegative().optional(),
+  dialogue: z.string().trim().max(280).optional(),
 });
 
 export const cineStudioV4PartSchema = z.object({
@@ -25,6 +30,11 @@ export const cineStudioV4PartSchema = z.object({
   openLoop: z.string().trim().min(4).max(180),
   cliffhanger: z.string().trim().min(4).max(180),
   stakes: z.string().trim().max(180).optional(),
+  wordCount: z.number().int().nonnegative().optional(),
+  shots: z
+    .array(z.object({ startMs: z.number().int().nonnegative(), durationMs: z.number().int().positive() }))
+    .max(40)
+    .optional(),
   beats: z.array(cineStudioV4BeatSchema).min(4).max(9),
 });
 
@@ -35,11 +45,20 @@ export const cineStudioV4ClipSchema = z.object({
   hook: hookText,
   copy: z.string().trim().min(5).max(500),
   sceneId,
-  targetDurationSec: z.number().int().min(55).max(90),
+  targetDurationSec: z.number().int().min(40).max(90),
   measuredDurationMs: z.number().int().nonnegative().optional(),
   standalone: z.literal(true),
+  startMs: z.number().int().nonnegative().optional(),
+  durationMs: z.number().int().positive().optional(),
   dialogue: z.string().trim().max(500).optional(),
   score: z.number().min(0).max(100).optional(),
+  arc: z
+    .object({
+      setup: z.string().trim().min(4).max(180),
+      escalation: z.string().trim().min(4).max(180),
+      payoff: z.string().trim().min(4).max(180),
+    })
+    .optional(),
 });
 
 export const cineStudioV4ScriptSchema = z.object({
@@ -68,8 +87,9 @@ export const cineStudioV4ScriptSchema = z.object({
     partCount: z.number().int().min(0).max(5),
     partDurationSec: z.number().int().min(55).max(90),
     clipCount: z.number().int().min(0).max(5),
-    clipDurationSec: z.number().int().min(55).max(90),
+    clipDurationSec: z.number().int().min(40).max(90),
     minDurationSec: z.literal(55),
+    minClipDurationSec: z.literal(40).optional(),
     voiceId: z.string().max(90).optional(),
     framing: z.enum(['cinema', 'smart']).optional(),
     musicMood: z.enum(['auto', 'dark_thriller', 'emotional_drama', 'epic_tension', 'none']).optional(),
@@ -80,6 +100,7 @@ export const cineStudioV4ScriptSchema = z.object({
       coldOpen: z.string().trim().min(8).max(180),
       promise: z.string().trim().min(8).max(180),
       stakes: z.string().trim().max(180).optional(),
+      payoff: z.string().trim().max(180).optional(),
     })
     .optional(),
   facts: z
@@ -88,6 +109,8 @@ export const cineStudioV4ScriptSchema = z.object({
         id: sceneId,
         fact: z.string().trim().min(2).max(180),
         importance: z.number().min(0).max(10),
+        startMs: z.number().int().nonnegative().optional(),
+        endMs: z.number().int().positive().optional(),
       }),
     )
     .max(80)
@@ -103,6 +126,14 @@ export const cineStudioV4ScriptSchema = z.object({
         message: z.string().max(240),
       }),
     ),
+    checks: z
+      .object({
+        durations: z.boolean(),
+        grounding: z.boolean(),
+        hooks: z.boolean(),
+        continuity: z.boolean(),
+      })
+      .optional(),
   }),
 });
 
@@ -205,6 +236,13 @@ export function inspectCineStudioV4Script(
           message: 'Un bloque cita una escena que no existe en la película.',
         });
       }
+      if (typeof beat.startMs === 'number' && typeof beat.endMs === 'number' && beat.endMs <= beat.startMs) {
+        issues.push({
+          code: 'BEAT_TIME',
+          itemId: part.id,
+          message: 'Un bloque tiene un final anterior o igual al inicio.',
+        });
+      }
     }
   }
 
@@ -213,8 +251,8 @@ export function inspectCineStudioV4Script(
     if (wordCount(clip.hook) > 7) {
       issues.push({ code: 'CLIP_HOOK_LONG', itemId: clip.id, message: 'El gancho del clip supera 7 palabras.' });
     }
-    if (clip.targetDurationSec < CINESTUDIO_V4_MIN_DURATION_SEC) {
-      issues.push({ code: 'CLIP_SHORT', itemId: clip.id, message: 'El clip viral dura menos de 55 segundos.' });
+    if (clip.targetDurationSec < CINESTUDIO_V4_MIN_CLIP_SEC) {
+      issues.push({ code: 'CLIP_SHORT', itemId: clip.id, message: 'El clip viral dura menos de 40 segundos.' });
     }
     if (typeof clip.measuredDurationMs === 'number' && clip.measuredDurationMs < clip.targetDurationSec * 1000) {
       issues.push({
@@ -251,5 +289,15 @@ export function validateCineStudioV4Script(raw: unknown, knownSceneIds?: Iterabl
     };
   }
   const issues = inspectCineStudioV4Script(parsed.data, knownSceneIds);
-  return { ok: issues.length === 0, script: parsed.data, issues };
+  return {
+    ok: issues.length === 0,
+    script: parsed.data,
+    issues,
+    checks: {
+      durations: !issues.some((issue) => /SHORT|THIN|DURATION/.test(issue.code)),
+      grounding: !issues.some((issue) => /SCENE|TIME/.test(issue.code)),
+      hooks: !issues.some((issue) => /HOOK|GENERIC/.test(issue.code)),
+      continuity: !issues.some((issue) => /REPEAT|COUNT/.test(issue.code)),
+    },
+  };
 }

@@ -45,7 +45,7 @@ export const create = z
     partCount: z.number().int().min(0).max(5),
     partDurationSec: z.number().int().min(55).max(90),
     clipCount: z.number().int().min(0).max(5),
-    clipDurationSec: z.number().int().min(55).max(90),
+    clipDurationSec: z.number().int().min(40).max(90),
   })
   .refine((v) => v.clipCount + v.partCount > 0 && (v.mediaType === 'movie' || Boolean(v.season && v.episode)));
 
