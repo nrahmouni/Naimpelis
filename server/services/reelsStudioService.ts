@@ -86,6 +86,11 @@ export interface ReelsRenderJob {
   error?: string;
   createdAt: string;
   updatedAt: string;
+  kind?: 'classic' | 'ai';
+  topic?: string;
+  title?: string;
+  scriptText?: string;
+  providers?: Record<string, string>;
 }
 
 export interface StartReelRenderInput {
@@ -753,6 +758,43 @@ function pruneOldJobs(): void {
     const oldest = sorted.shift();
     if (oldest) renderJobs.delete(oldest.id);
   }
+}
+
+export function createReelsStudioJob(init: Partial<ReelsRenderJob> = {}): ReelsRenderJob {
+  const now = new Date().toISOString();
+  const job: ReelsRenderJob = {
+    id: init.id || `reel_${crypto.randomBytes(6).toString('hex')}`,
+    status: init.status || 'queued',
+    progress: init.progress ?? 0,
+    stage: init.stage || 'En cola',
+    logs: init.logs ? [...init.logs] : ['Trabajo creado en cola.'],
+    createdAt: init.createdAt || now,
+    updatedAt: now,
+    kind: init.kind || 'classic',
+    topic: init.topic,
+    title: init.title,
+    scriptText: init.scriptText,
+    providers: init.providers,
+  };
+  renderJobs.set(job.id, job);
+  pruneOldJobs();
+  return job;
+}
+
+export function patchReelsStudioJob(
+  jobId: string,
+  patch: Partial<ReelsRenderJob>,
+  logLine?: string
+): ReelsRenderJob | null {
+  const job = renderJobs.get(jobId);
+  if (!job) return null;
+  Object.assign(job, patch, { updatedAt: new Date().toISOString() });
+  if (logLine) job.logs.push(logLine);
+  return job;
+}
+
+export async function allocateNextReelExportFilename(): Promise<string> {
+  return nextExportFilename();
 }
 
 export function getReelRenderJob(jobId: string): ReelsRenderJob | null {

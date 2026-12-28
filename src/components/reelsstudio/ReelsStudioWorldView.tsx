@@ -26,7 +26,9 @@ import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 
 type ReelsFolder = 'Videos' | 'Referencias' | 'Exportar';
-type StudioStep = 1 | 2 | 3 | 4;
+type StudioStep = 0 | 1 | 2 | 3 | 4;
+type AiCreateMode = 'prompt' | 'auto';
+type AiReelStyle = 'viral' | 'educational' | 'story' | 'facts';
 
 interface ReelsFileItem {
   name: string;
@@ -78,6 +80,11 @@ interface ReelsRenderJob {
   error?: string;
   createdAt: string;
   updatedAt: string;
+  kind?: 'classic' | 'ai';
+  topic?: string;
+  title?: string;
+  scriptText?: string;
+  providers?: Record<string, string>;
 }
 
 interface VoiceOption {
@@ -99,7 +106,7 @@ export interface ReelsStudioWorldViewProps {
 export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps = {}) {
   const isEn = lang === 'en';
   const t = useCallback((es: string, en: string) => pickLang(lang, { es, ca: es, en }), [lang]);
-  const [activeStep, setActiveStep] = useState<StudioStep>(1);
+  const [activeStep, setActiveStep] = useState<StudioStep>(0);
   const [workspace, setWorkspace] = useState<ReelsWorkspaceSnapshot | null>(null);
   const [deps, setDeps] = useState<ReelsDependenciesReport | null>(null);
   const [voices, setVoices] = useState<VoiceOption[]>([
@@ -146,6 +153,16 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
   const [enableWhoosh, setEnableWhoosh] = useState(true);
   const [activeJob, setActiveJob] = useState<ReelsRenderJob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  // AI from-scratch creator
+  const [aiMode, setAiMode] = useState<AiCreateMode>('prompt');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLanguage, setAiLanguage] = useState(() => (lang === 'en' ? 'en' : lang === 'ca' ? 'ca' : 'es'));
+  const [aiStyle, setAiStyle] = useState<AiReelStyle>('viral');
+  const [aiDuration, setAiDuration] = useState(28);
+  const [aiVoice, setAiVoice] = useState(() =>
+    lang === 'en' ? 'en-US-AndrewNeural' : lang === 'ca' ? 'ca-ES-JoanaNeural' : 'es-ES-AlvaroNeural'
+  );
 
   const pollTimerRef = useRef<number | null>(null);
 
@@ -323,6 +340,68 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
     }
   };
 
+  const pollJobUntilDone = (jobId: string) => {
+    if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+    pollTimerRef.current = window.setInterval(async () => {
+      try {
+        const jRes = await fetch(`/api/reelsstudio/jobs/${encodeURIComponent(jobId)}`);
+        const jJson = await jRes.json();
+        if (jJson?.ok && jJson.job) {
+          setActiveJob(jJson.job);
+          if (jJson.job.status === 'completed' || jJson.job.status === 'failed') {
+            if (pollTimerRef.current) {
+              window.clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            if (jJson.job.status === 'completed' && jJson.job.outputUrl) {
+              setPreviewUrl(jJson.job.outputUrl);
+              notify(
+                'ok',
+                t(`Reel listo en Exportar/${jJson.job.outputFileName}`, `Reel ready in Exportar/${jJson.job.outputFileName}`)
+              );
+              void loadWorkspaceAndDeps();
+            } else if (jJson.job.status === 'failed') {
+              notify('err', jJson.job.error || t('Error durante el renderizado.', 'Error during rendering.'));
+            }
+          }
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 900);
+  };
+
+  const handleStartAiCreate = async () => {
+    if (aiMode === 'prompt' && aiPrompt.trim().length < 3) {
+      notify('err', t('Escribe un tema o activa Auto / IA elige tema.', 'Write a topic or enable Auto / AI picks the topic.'));
+      return;
+    }
+    setBusyAction('ai-create');
+    try {
+      const res = await fetch('/api/reelsstudio/ai/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: aiMode,
+          prompt: aiMode === 'prompt' ? aiPrompt.trim() : undefined,
+          language: aiLanguage,
+          style: aiStyle,
+          durationSec: aiDuration,
+          voice: aiVoice,
+        }),
+      });
+      const json = await res.json();
+      if (!json.ok || !json.job) throw new Error(json.error || t('No se pudo iniciar la IA', 'Could not start AI creation'));
+      setActiveJob(json.job);
+      setPreviewUrl(null);
+      pollJobUntilDone(json.job.id);
+    } catch (err) {
+      notify('err', (err as Error)?.message || t('Error iniciando la creación con IA.', 'Error starting AI creation.'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleStartRender = async () => {
     if (audioMode === 'tts' && !scriptText.trim()) {
       notify('err', t('Escribe un guion para generar la voz con Edge TTS.', 'Write a script to generate the voice with Edge TTS.'));
@@ -353,32 +432,7 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
       setActiveJob(json.job);
       setPreviewUrl(null);
 
-      if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
-      const jobId = json.job.id;
-      pollTimerRef.current = window.setInterval(async () => {
-        try {
-          const jRes = await fetch(`/api/reelsstudio/jobs/${encodeURIComponent(jobId)}`);
-          const jJson = await jRes.json();
-          if (jJson?.ok && jJson.job) {
-            setActiveJob(jJson.job);
-            if (jJson.job.status === 'completed' || jJson.job.status === 'failed') {
-              if (pollTimerRef.current) {
-                window.clearInterval(pollTimerRef.current);
-                pollTimerRef.current = null;
-              }
-              if (jJson.job.status === 'completed' && jJson.job.outputUrl) {
-                setPreviewUrl(jJson.job.outputUrl);
-                notify('ok', t(`Reel listo en Exportar/${jJson.job.outputFileName}`, `Reel ready in Exportar/${jJson.job.outputFileName}`));
-                void loadWorkspaceAndDeps();
-              } else if (jJson.job.status === 'failed') {
-                notify('err', jJson.job.error || t('Error durante el renderizado.', 'Error during rendering.'));
-              }
-            }
-          }
-        } catch {
-          // ignore transient poll error
-        }
-      }, 900);
+      pollJobUntilDone(json.job.id);
     } catch (err) {
       notify('err', (err as Error)?.message || t('Error iniciando renderizado.', 'Error starting render.'));
     } finally {
@@ -403,6 +457,7 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
   );
 
   const steps: Array<{ id: StudioStep; title: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 0, title: t('IA desde cero', 'AI from scratch'), subtitle: t('Prompt o auto-tema', 'Prompt or auto-topic'), icon: Sparkles },
     { id: 1, title: 'Workspace', subtitle: t('Carpetas y assets', 'Folders & assets'), icon: FolderOpen },
     { id: 2, title: t('Motor 4/4', 'Engine 4/4'), subtitle: t('Dependencias', 'Dependencies'), icon: Cpu },
     { id: 3, title: 'estilo.md', subtitle: t('Referencias', 'References'), icon: FileCode2 },
@@ -434,8 +489,8 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
               </div>
               <p className="mt-1 text-sm text-white/70">
                 {t(
-                  'Estudio vertical 9:16 con HyperFrames, FFmpeg, Whisper y Edge TTS. Independiente de CineStudio.',
-                  'Vertical 9:16 studio powered by HyperFrames, FFmpeg, Whisper & Edge TTS. Independent from CineStudio.'
+                  'Crea reels 9:16 desde cero con IA gratuita, o usa el flujo clásico con HyperFrames, FFmpeg, Whisper y Edge TTS.',
+                  'Create 9:16 reels from scratch with free AI, or use the classic HyperFrames, FFmpeg, Whisper & Edge TTS flow.'
                 )}
               </p>
             </div>
@@ -459,17 +514,15 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
           <Wifi className="h-3.5 w-3.5 shrink-0 text-sky-300" />
           <span>
             <strong>{t('Nota de conectividad:', 'Connectivity note:')}</strong>{' '}
-            {t('FFmpeg, Whisper y HyperFrames trabajan en local;', 'FFmpeg, Whisper, and HyperFrames run locally;')}{' '}
-            <code className="rounded bg-white/10 px-1">edge-tts</code>{' '}
             {t(
-              'requiere conexión a internet para sintetizar la voz neuronal de Microsoft.',
-              'requires an internet connection to synthesize Microsoft neural speech.'
+              'FFmpeg y los respaldos locales trabajan sin claves; la cascada gratuita de IA, Edge TTS y el stock remoto usan internet cuando están disponibles.',
+              'FFmpeg and local fallbacks work without keys; the free AI cascade, Edge TTS, and remote stock use the internet when available.'
             )}
           </span>
         </div>
 
-        {/* 4-Step Tabs */}
-        <div className="rtv-segmented mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        {/* Studio Tabs */}
+        <div className="rtv-segmented mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
           {steps.map((step) => {
             const Icon = step.icon;
             const active = activeStep === step.id;
@@ -488,7 +541,7 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-bold">
-                    {step.id}. {step.title}
+                    {step.id === 0 ? step.title : `${step.id}. ${step.title}`}
                   </span>
                   <span className="block truncate text-[11px] text-white/55">{step.subtitle}</span>
                 </span>
@@ -513,6 +566,209 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
           )}
           <span>{toast.text}</span>
         </div>
+      )}
+
+      {/* STEP 0: Create reel from scratch with free AI */}
+      {activeStep === 0 && (
+        <section className="grid gap-4 lg:grid-cols-12">
+          <div className="mg-glass space-y-4 rounded-3xl p-4 sm:p-5 lg:col-span-7">
+            <div>
+              <h2 className="text-base font-bold text-white">
+                {t('Crear reel desde cero con IA', 'Create a reel from scratch with AI')}
+              </h2>
+              <p className="mt-1 text-xs text-white/65">
+                {t(
+                  '100 % gratuito: guion, visuales, voz, subtítulos TikTok y MP4 1080x1920 listo para publicar.',
+                  '100% free: script, visuals, voice, TikTok captions, and a ready 1080x1920 MP4.'
+                )}
+              </p>
+            </div>
+
+            <div className="rtv-segmented grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                aria-pressed={aiMode === 'prompt'}
+                onClick={() => setAiMode('prompt')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                {t('Yo escribo el tema', 'I write the topic')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={aiMode === 'auto'}
+                onClick={() => setAiMode('auto')}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {t('Auto / IA elige tema', 'Auto / AI picks topic')}
+              </button>
+            </div>
+
+            {aiMode === 'prompt' ? (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-white/80">
+                  {t('Tema o prompt', 'Topic or prompt')}
+                </label>
+                <textarea
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  rows={4}
+                  placeholder={t(
+                    'Ej. 3 hábitos de 60 segundos para tener más energía por la mañana',
+                    'e.g. 3 sixty-second habits for more morning energy'
+                  )}
+                  className="w-full rounded-2xl border border-white/15 bg-black/45 p-3 text-sm text-white outline-none focus:border-white/35"
+                />
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-emerald-400/20 bg-emerald-500/10 px-3.5 py-3 text-xs text-emerald-50/90">
+                {t(
+                  'La IA elegirá un tema viral, escribirá el guion y renderizará el reel completo sin que tengas que subir clips.',
+                  'AI will pick a viral topic, write the script, and render the full reel without uploaded clips.'
+                )}
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Idioma', 'Language')}</label>
+                <select
+                  value={aiLanguage}
+                  onChange={(e) => setAiLanguage(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white outline-none"
+                >
+                  <option value="es">Español</option>
+                  <option value="en">English</option>
+                  <option value="ca">Català</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Estilo', 'Style')}</label>
+                <select
+                  value={aiStyle}
+                  onChange={(e) => setAiStyle(e.target.value as AiReelStyle)}
+                  className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white outline-none"
+                >
+                  <option value="viral">{t('Viral / gancho', 'Viral / hook')}</option>
+                  <option value="educational">{t('Educativo', 'Educational')}</option>
+                  <option value="story">{t('Historia', 'Story')}</option>
+                  <option value="facts">{t('Datos rápidos', 'Fast facts')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-white/80">
+                  {t('Duración objetivo', 'Target duration')}
+                </label>
+                <select
+                  value={aiDuration}
+                  onChange={(e) => setAiDuration(Number(e.target.value))}
+                  className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white outline-none"
+                >
+                  <option value={20}>20 s</option>
+                  <option value={25}>25 s</option>
+                  <option value={28}>28 s</option>
+                  <option value={32}>32 s</option>
+                  <option value={35}>35 s</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-white/80">{t('Voz', 'Voice')}</label>
+                <select
+                  value={aiVoice}
+                  onChange={(e) => setAiVoice(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-black/60 px-3 py-2 text-xs text-white outline-none"
+                >
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleStartAiCreate()}
+              disabled={busyAction === 'ai-create' || activeJob?.status === 'running' || activeJob?.status === 'queued'}
+              className="rtv-cta-primary flex w-full items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-bold"
+            >
+              {busyAction === 'ai-create' || activeJob?.status === 'running' || activeJob?.status === 'queued' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Play className="h-4 w-4" />
+              )}
+              {activeJob?.status === 'running' || activeJob?.status === 'queued'
+                ? t('Creando reel con IA…', 'Creating reel with AI…')
+                : t('Crear reel con IA (9:16)', 'Create AI reel (9:16)')}
+            </button>
+
+            {activeJob && activeJob.kind === 'ai' && (
+              <div className="rounded-2xl border border-white/12 bg-black/45 p-3.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-white">{activeJob.stage}</span>
+                  <span className="font-mono font-bold text-white tabular-nums">{activeJob.progress}%</span>
+                </div>
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      activeJob.status === 'failed'
+                        ? 'bg-rose-500'
+                        : activeJob.status === 'completed'
+                          ? 'bg-emerald-400'
+                          : 'bg-white'
+                    }`}
+                    style={{ width: `${Math.max(4, Math.min(100, activeJob.progress))}%` }}
+                  />
+                </div>
+                {activeJob.topic && (
+                  <p className="mt-2 text-xs text-white/80">
+                    <strong>{t('Tema:', 'Topic:')}</strong> {activeJob.topic}
+                  </p>
+                )}
+                {activeJob.scriptText && (
+                  <p className="mt-1 text-[11px] leading-relaxed text-white/65">{activeJob.scriptText}</p>
+                )}
+                {activeJob.logs.length > 0 && (
+                  <ul className="mt-2.5 max-h-36 space-y-1 overflow-y-auto font-mono text-[11px] text-white/65">
+                    {activeJob.logs.map((line, i) => (
+                      <li key={i}>• {line}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="mg-glass flex flex-col space-y-4 rounded-3xl p-4 sm:p-5 lg:col-span-5">
+            <h3 className="text-sm font-bold text-white">{t('Vista previa TikTok 9:16', 'TikTok 9:16 preview')}</h3>
+            {previewUrl ? (
+              <div className="space-y-2.5">
+                <div className="mx-auto aspect-[9/16] max-h-[420px] overflow-hidden rounded-2xl border border-white/15 bg-black">
+                  <video src={previewUrl} controls playsInline className="h-full w-full object-contain" />
+                </div>
+                <a
+                  href={`${previewUrl}?download=1`}
+                  className="mg-glass-pill flex w-full items-center justify-center gap-2 py-2.5 text-xs font-bold text-white"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {t('Descargar MP4', 'Download MP4')}
+                </a>
+              </div>
+            ) : (
+              <div className="flex aspect-[9/16] max-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/35 p-6 text-center">
+                <Clapperboard className="h-8 w-8 text-white/35" />
+                <p className="mt-2 text-xs text-white/55">
+                  {t(
+                    'Cuando termine el render verás aquí el MP4 vertical listo para TikTok.',
+                    'When the render finishes, the vertical TikTok-ready MP4 will appear here.'
+                  )}
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       {/* STEP 1: Workspace & Folders */}

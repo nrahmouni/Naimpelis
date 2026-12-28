@@ -21,6 +21,7 @@ import {
   startReelRenderJob,
   type ReelsWorkspaceFolder,
 } from '../services/reelsStudioService.ts';
+import { getAiReelCapabilities, startAiReelCreateJob } from '../services/reelsStudioAiCreate.ts';
 
 const VALID_FOLDERS = new Set<ReelsWorkspaceFolder>(['Videos', 'Referencias', 'Exportar']);
 
@@ -194,6 +195,27 @@ export function registerReelsStudioRoutes(app: express.Application): void {
       fs.createReadStream(filePath).pipe(res);
     } catch {
       if (!res.headersSent) res.status(400).end();
+    }
+  });
+
+  router.get('/ai/capabilities', (_req, res) => {
+    res.json({ ok: true, capabilities: getAiReelCapabilities() });
+  });
+
+  router.post('/ai/create', async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const job = await startAiReelCreateJob({
+        mode: body.mode === 'auto' ? 'auto' : 'prompt',
+        prompt: typeof body.prompt === 'string' ? body.prompt : undefined,
+        language: typeof body.language === 'string' ? body.language : undefined,
+        style: typeof body.style === 'string' ? body.style : undefined,
+        durationSec: typeof body.durationSec === 'number' ? body.durationSec : Number(body.durationSec) || undefined,
+        voice: typeof body.voice === 'string' ? body.voice : undefined,
+      });
+      res.status(202).json({ ok: true, job });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: (err as Error)?.message || 'No se pudo iniciar la creación con IA.' });
     }
   });
 
