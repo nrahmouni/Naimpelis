@@ -1,3 +1,4 @@
+import { stubOfflineAiEnv } from './offlineAiEnv';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
   buildAspectScaleCropFilter,
@@ -93,9 +94,7 @@ describe('MoneyPrinter Turbo job lifecycle', () => {
   });
 
   it('uses fallback script provider when no free cascade keys exist', async () => {
-    vi.stubEnv('GROQ_API_KEY', '');
-    vi.stubEnv('OPENROUTER_API_KEY', '');
-    vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', '');
+    stubOfflineAiEnv();
     const result = await generateMoneyPrinterScript({ topic: 'Hábitos matutinos', language: 'es' });
     expect(result.provider).toBe('fallback_script');
     expect(result.script.searchTerms.length).toBeGreaterThanOrEqual(3);

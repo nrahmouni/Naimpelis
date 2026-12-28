@@ -52,6 +52,8 @@ export function collectConfiguredSecrets(): string[] {
     'AMD_TOKENLAB_API_KEY',
     'AMD_TOKEN_LAB_API_KEY',
     'CINESTUDIO_TOKENLAB_API_KEY',
+    'FREEAI_API_KEY',
+    'AMD_TOKEN_FACTORY_API_KEY',
     'KAGGLE_TPU_API_KEY',
     'REQUESTY_API_KEY',
     'OPENROUTER_API_KEY',

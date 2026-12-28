@@ -18,6 +18,7 @@ import {
   defaultModelForProvider,
   findVisionTarget,
   isProviderConfigured,
+  isKnownProviderId,
   kaggleOrigin,
   listPublicModels,
   OVH_VISION_MODEL,
@@ -558,9 +559,7 @@ function pickForcedTarget(provider: string | undefined, model: string | undefine
 }
 
 function isKnownForcedProvider(value: string): value is Exclude<AiChatProviderId, 'auto'> {
-  return value !== 'auto' && [
-    'kaggle', 'nvidia', 'groq', 'cloudflare', 'amd', 'requesty', 'openrouter', 'zai', 'kilo', 'vaaya', 'ovhcloud',
-  ].includes(value);
+  return value !== 'auto' && isKnownProviderId(value);
 }
 
 async function kaggleReadyForAuto(): Promise<boolean> {

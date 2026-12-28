@@ -71,6 +71,10 @@ const ENV_KEYS = [
   'OVHCLOUD_ANON_ENABLED',
   'OVHCLOUD_AI_MODEL',
   'SAMBANOVA_API_KEY',
+  'FREEAI_API_KEY',
+  'FREEAI_BASE_URL',
+  'AMD_TOKEN_FACTORY_API_KEY',
+  'AMD_TOKEN_FACTORY_FREE_ONLY',
 ];
 
 const savedEnv: Record<string, string | undefined> = {};
@@ -182,7 +186,7 @@ describe('AICHAT free playground', () => {
       expect(serialized.includes(secret)).toBe(false);
     }
     expect(serialized.toLowerCase()).not.toContain('sambanova');
-    expect(payload.auto.cascade).toEqual(['kaggle', 'nvidia', 'groq', 'cloudflare', 'amd', 'kilo', 'ovhcloud']);
+    expect(payload.auto.cascade).toEqual(['kaggle', 'nvidia', 'freeai', 'groq', 'cloudflare', 'amd', 'amd-factory', 'kilo', 'ovhcloud']);
   });
 
   it('returns 400 for unknown or disabled model IDs instead of silently falling back', () => {
@@ -351,6 +355,35 @@ describe('AICHAT free playground', () => {
     expect(result.tokenUsage?.totalTokens).toBe(18);
     expect(calls.some((url) => url.includes('api.groq.com'))).toBe(true);
     expect(calls.some((url) => url.includes('nvidia.com'))).toBe(false);
+  });
+
+  it.each([
+    ['freeai', 'auto/chat:free', 'https://www.freeai.com/api/v1/chat/completions'],
+    ['amd-factory', 'Qwen4-35B-A3B', 'https://developer.amd.com.cn/radeon/api/v1/chat/completions'],
+  ] as const)('handles manual selection of %s without following redirects', async (provider, model, url) => {
+    process.env.FREEAI_API_KEY = 'fake-freeai-key';
+    process.env.AMD_TOKEN_FACTORY_API_KEY = 'fake-factory-key';
+    process.env.AMD_TOKEN_FACTORY_FREE_ONLY = '1';
+    setAiChatFetchForTests(async (input, init) => {
+      expect(String(input)).toBe(url);
+      expect(init?.redirect).toBe('error');
+      expect(JSON.parse(String(init?.body)).model).toBe(model);
+      return jsonResponse({ choices: [{ message: { content: 'Listo' }, finish_reason: 'stop' }] });
+    });
+    const result = await executeAiChat({ provider, model, messages: [{ role: 'user', content: 'Hola' }] });
+    expect(result.providerUsed).toBe(provider);
+    expect(result.reply).toBe('Listo');
+  });
+
+  it('lists FreeAI in Auto when FREEAI_API_KEY is configured', () => {
+    process.env.FREEAI_API_KEY = 'freeai-test-key';
+    process.env.NVIDIA_NIM_API_KEY = 'nv';
+    const cascade = autoCascadeTargets().map((item) => item.providerId);
+    expect(cascade).toContain('freeai');
+    expect(cascade.indexOf('freeai')).toBeGreaterThan(cascade.indexOf('nvidia'));
+    const target = resolveRuntimeTarget('freeai', 'auto/chat:free');
+    expect(target?.baseUrl).toBe('https://www.freeai.com/api/v1');
+    expect(target?.modelId).toBe('auto/chat:free');
   });
 
   it('falls through the Auto cascade when the first free provider fails', async () => {

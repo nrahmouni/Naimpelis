@@ -1,3 +1,4 @@
+import { stubOfflineAiEnv } from './offlineAiEnv';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -142,13 +143,7 @@ describe('ReelsStudio AI script parsing and fallbacks', () => {
     const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'reels-ai-job-'));
     const prevDir = process.env.REELS_STUDIO_DIR;
     process.env.REELS_STUDIO_DIR = tmpRoot;
-    vi.stubEnv('NVIDIA_NIM_API_KEY', '');
-    vi.stubEnv('GROQ_API_KEY', '');
-    vi.stubEnv('SAMBANOVA_API_KEY', '');
-    vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', '');
-    vi.stubEnv('CLOUDFLARE_API_TOKEN', '');
-    vi.stubEnv('KILO_FREE_ENABLED', '');
-    vi.stubEnv('OVHCLOUD_ANON_ENABLED', '');
+    stubOfflineAiEnv();
     try {
       const job = await startAiReelCreateJob({
         mode: 'auto',

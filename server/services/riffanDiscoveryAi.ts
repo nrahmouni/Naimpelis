@@ -1,3 +1,5 @@
+import { freeAiApiKey, freeAiBaseUrl, freeAiChatModel, freeAiConfigured } from './freeAiProvider.ts';
+import { amdTokenFactoryApiKey, amdTokenFactoryBaseUrl, amdTokenFactoryConfigured, amdTokenFactoryDefaultModel } from './amdTokenFactoryProvider.ts';
 import { logger } from '../utils/logger.ts';
 import {
   mergeDiscoveryIntent,
@@ -8,7 +10,7 @@ import {
 import { DISCOVERY_INTENT_TTL_MS, discoveryCacheGet, discoveryCacheSet } from './riffanDiscoveryCache.ts';
 import { isKaggleTpuReady, kaggleTpuApiKey, kaggleTpuBaseUrl, kaggleTpuConfigured, kaggleTpuModel } from './kaggleTpuProvider.ts';
 
-export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud' | 'kaggle-tpu';
+export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud' | 'kaggle-tpu' | 'freeai' | 'amd-factory';
 
 export interface DiscoveryAiAttempt {
   provider: DiscoveryAiProviderId;
@@ -66,6 +68,14 @@ export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
       model: env('GROQ_AI_MODEL') || 'openai/gpt-oss-120b',
     });
   }
+  if (freeAiConfigured()) {
+    attempts.push({
+      provider: 'freeai',
+      apiKey: freeAiApiKey(),
+      baseUrl: freeAiBaseUrl(),
+      model: freeAiChatModel(),
+    });
+  }
   const cfAccount = env('CLOUDFLARE_ACCOUNT_ID');
   const cfToken = env('CLOUDFLARE_API_TOKEN');
   if (cfAccount && cfToken) {
@@ -96,6 +106,14 @@ export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
         const requested = env('NVIDIA_NIM_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
         return /nemotron-3-ultra-550b/i.test(requested) ? 'nvidia/nemotron-3.5-lightning-30b-a3b' : requested;
       })(),
+    });
+  }
+  if (amdTokenFactoryConfigured()) {
+    attempts.push({
+      provider: 'amd-factory',
+      apiKey: amdTokenFactoryApiKey(),
+      baseUrl: amdTokenFactoryBaseUrl(),
+      model: amdTokenFactoryDefaultModel(),
     });
   }
   const kiloKey = env('KILO_API_KEY');
@@ -213,10 +231,12 @@ async function chat(attempt: DiscoveryAiAttempt, prompt: string, signal?: AbortS
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (!attempt.anonymous && attempt.apiKey) headers.Authorization = 'Bearer ' + attempt.apiKey;
   const url = attempt.baseUrl.replace(/\/+$/, '') + '/chat/completions';
-  const requestSignal = signal ?? AbortSignal.timeout(12_000);
+  const timeout = AbortSignal.timeout(12_000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const post = (suppressThinking: boolean) =>
     fetchImpl(url, {
       method: 'POST',
+      redirect: 'error',
       headers,
       body: JSON.stringify(discoveryChatBody(attempt, prompt, suppressThinking)),
       signal: requestSignal,
@@ -228,10 +248,15 @@ async function chat(attempt: DiscoveryAiAttempt, prompt: string, signal?: AbortS
     response = await post(false);
   }
   if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
     throw new Error('discovery_ai_' + response.status);
   }
   const data = (await response.json()) as unknown;
-  const text = extractDiscoveryChatText(data);
+  const choice = (data as {choices?: Array<{finish_reason?: string; message?: {content?: unknown}}>} | null)?.choices?.[0];
+  if (choice?.finish_reason === 'length') throw new Error('discovery_ai_truncated');
+  const text = attempt.provider === 'freeai' || attempt.provider === 'amd-factory'
+    ? asText(choice?.message?.content)
+    : extractDiscoveryChatText(data);
   if (!text) throw new Error('discovery_ai_empty');
   return text;
 }

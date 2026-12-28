@@ -16,9 +16,11 @@ export type AiChatProviderId =
   | 'auto'
   | 'kaggle'
   | 'nvidia'
+  | 'freeai'
   | 'groq'
   | 'cloudflare'
   | 'amd'
+  | 'amd-factory'
   | 'requesty'
   | 'openrouter'
   | 'zai'
@@ -85,9 +87,11 @@ export interface AiChatCatalogHit {
 export const AICHAT_AUTO_CASCADE: Array<Exclude<AiChatProviderId, 'auto'>> = [
   'kaggle',
   'nvidia',
+  'freeai',
   'groq',
   'cloudflare',
   'amd',
+  'amd-factory',
   'kilo',
   'ovhcloud',
 ];

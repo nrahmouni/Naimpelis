@@ -4,6 +4,14 @@ import {
   AMD_TOKENLAB_SCRIPT_MODELS,
 } from '../../../shared/amdTokenLabModels.ts';
 import {
+  AMD_TOKEN_FACTORY_MODEL_IDS,
+  isAmdTokenFactoryModel,
+} from '../../../shared/amdTokenFactoryModels.ts';
+import {
+  FREEAI_MODEL_IDS,
+  isFreeAiModel,
+} from '../../../shared/freeAiModels.ts';
+import {
   AICHAT_AUTO_CASCADE,
   AICHAT_AUTO_EXTRAS,
   AICHAT_OPTIONAL_PROVIDER_ENV,
@@ -19,6 +27,8 @@ import {
   kaggleTpuConfigured,
   kaggleTpuModel,
 } from '../kaggleTpuProvider.ts';
+import { amdTokenFactoryApiKey, amdTokenFactoryBaseUrl, amdTokenFactoryConfigured, amdTokenFactoryDefaultModel } from '../amdTokenFactoryProvider.ts';
+import { freeAiApiKey, freeAiBaseUrl, freeAiConfigured, freeAiChatModel, freeAiCodingModel } from '../freeAiProvider.ts';
 import { amdTokenLabApiKey, envFlagDefaultOn, envValue } from './aichatSecrets.ts';
 
 export const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
@@ -161,12 +171,16 @@ export function isProviderConfigured(providerId: Exclude<AiChatProviderId, 'auto
       return kaggleTpuConfigured();
     case 'nvidia':
       return Boolean(envValue('NVIDIA_NIM_API_KEY'));
+    case 'freeai':
+      return freeAiConfigured();
     case 'groq':
       return Boolean(envValue('GROQ_API_KEY'));
     case 'cloudflare':
       return Boolean(envValue('CLOUDFLARE_ACCOUNT_ID') && envValue('CLOUDFLARE_API_TOKEN'));
     case 'amd':
       return Boolean(amdTokenLabApiKey());
+    case 'amd-factory':
+      return amdTokenFactoryConfigured();
     case 'requesty':
       return Boolean(envValue('REQUESTY_API_KEY'));
     case 'openrouter':
@@ -191,6 +205,26 @@ function nvidiaModels(): string[] {
     NVIDIA_VISION_MODEL,
     ...splitList(envValue('NVIDIA_NIM_MODELS')),
   ]).filter((model) => NVIDIA_FREE_MODELS.has(model) && !looksPaidModel(model) && !isDisabledBrokenModel(model));
+}
+
+function freeAiModels(): string[] {
+  const configured = unique([
+    freeAiChatModel(),
+    freeAiCodingModel(),
+    envValue('FREEAI_REASONING_MODEL') || 'auto/reasoning:free',
+    ...splitList(envValue('FREEAI_MODELS')),
+    ...FREEAI_MODEL_IDS,
+  ]);
+  return configured.filter((model) => isFreeAiModel(model));
+}
+
+function amdFactoryModels(): string[] {
+  const preferred = amdTokenFactoryDefaultModel();
+  return unique([
+    preferred,
+    ...AMD_TOKEN_FACTORY_MODEL_IDS,
+    ...splitList(envValue('AMD_TOKEN_FACTORY_MODELS')),
+  ]).filter((model) => isAmdTokenFactoryModel(model));
 }
 
 function groqModels(): string[] {
@@ -268,6 +302,18 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
           tags: vision ? ['Vision', '120B'] : lightning ? ['Lightning', '30B MoE'] : ['NIM'],
         };
       });
+    case 'freeai':
+      return freeAiModels().map((modelId, index) => ({
+        providerId,
+        providerLabel: 'FreeAI.com',
+        modelId,
+        label: modelId === 'auto/chat:free' ? 'FreeAI Chat' : modelId === 'auto/coding:free' ? 'FreeAI Coding' : 'FreeAI Reasoning',
+        capabilities: modelId === 'auto/reasoning:free' ? ['text', 'reasoning'] : ['text', 'fast'],
+        contextWindow: 128000,
+        contextLabel: '128k',
+        priority: 18 + index,
+        tags: ['Free'],
+      }));
     case 'groq':
       return groqModels().map((modelId, index) => ({
         providerId,
@@ -297,6 +343,19 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         contextLabel: '24k',
         priority: 40 + index,
         tags: ['Workers AI', 'Free daily'],
+      }));
+    case 'amd-factory':
+      if (!amdTokenFactoryConfigured()) return [];
+      return amdFactoryModels().map((modelId, index) => ({
+        providerId,
+        providerLabel: 'AMD Token Factory',
+        modelId,
+        label: modelId,
+        capabilities: ['text'],
+        contextWindow: null,
+        contextLabel: '—',
+        priority: 52 + index,
+        tags: ['AMD', 'Optional'],
       }));
     case 'amd':
       return amdModels().map((modelId, index) => ({
@@ -446,6 +505,15 @@ export function resolveRuntimeTarget(
         apiKey: envValue('NVIDIA_NIM_API_KEY'),
         vision,
       };
+    case 'freeai':
+      return {
+        providerId,
+        providerLabel: selected.providerLabel,
+        modelId: selected.modelId,
+        baseUrl: freeAiBaseUrl(),
+        apiKey: freeAiApiKey(),
+        vision,
+      };
     case 'groq':
       return {
         providerId,
@@ -471,6 +539,15 @@ export function resolveRuntimeTarget(
         modelId: selected.modelId,
         baseUrl: AMD_BASE_URL,
         apiKey: amdTokenLabApiKey(),
+        vision,
+      };
+    case 'amd-factory':
+      return {
+        providerId,
+        providerLabel: selected.providerLabel,
+        modelId: selected.modelId,
+        baseUrl: amdTokenFactoryBaseUrl(),
+        apiKey: amdTokenFactoryApiKey(),
         vision,
       };
     case 'requesty':
@@ -628,9 +705,11 @@ export function isKnownProviderId(value: unknown): value is AiChatProviderId {
     value === 'auto' ||
     value === 'kaggle' ||
     value === 'nvidia' ||
+    value === 'freeai' ||
     value === 'groq' ||
     value === 'cloudflare' ||
     value === 'amd' ||
+    value === 'amd-factory' ||
     value === 'requesty' ||
     value === 'openrouter' ||
     value === 'zai' ||

@@ -72,13 +72,22 @@ Si `RIFFAN_DISCOVERY_AI_ENABLED=true` y el enriquecimiento IA falla (`aiProvider
 
 ## Cascada gratuita
 
-Orden fijo: **Groq → Cloudflare → Kaggle TPU (si está configurado y listo; si el TPU está apagado se omite al instante) → NVIDIA NIM → Kilo → OVH**. SambaNova queda fuera de la cascada por defecto de Discovery. Groq sigue siendo el primer intento para no frenar la búsqueda.
+Se prueban los proveedores configurados en este orden. Groq, FreeAI Chat, Cloudflare, Kaggle TPU si está listo, NVIDIA NIM, AMD Token Factory si se ha confirmado su modalidad gratuita, Kilo y OVH. Los dos primeros intentos disponibles son los únicos que se usan por defecto.
 
-Protecciones:
+- Hasta 2 intentos de proveedor por consulta por defecto.
+- 4 solicitudes por minuto y proveedor por defecto.
+- Caché de 24 h para reutilizar los filtros.
+- Los conectores de texto no reciben fotogramas, historial ni secretos de otros proveedores.
 
-- Como máximo 2 intentos de proveedor por consulta.
-- Rate limit por proveedor (4 RPM por defecto).
-- Caché de 24 h para no repetir el mismo parseo.
+### Cuentas y rutas gratuitas
+
+Los dos conectores de texto comparten configuración con AICHAT, CineStudio, Reels Studio, MoneyPrinter Turbo y el asistente de películas. Cada servicio conserva sus límites y su orden de preferencia. Las claves se configuran únicamente en las variables de ejecución del servidor. Después de guardar los cambios hay que desplegar la aplicación. Nunca se usan argumentos de compilación o prefijos VITE para las claves.
+
+**FreeAI.com** usa `FREEAI_API_KEY` y la base fija `https://www.freeai.com/api/v1`. Se admiten únicamente los tres modos Auto a coste cero de [su documentación](https://www.freeai.com/docs). AICHAT permite elegir `auto/chat:free`, `auto/coding:free` o `auto/reasoning:free`. Discovery intenta solo el modo de chat configurado. No se presupone disponibilidad ilimitada.
+
+**AMD Token Factory** usa una clave propia de Radeon Cloud en `AMD_TOKEN_FACTORY_API_KEY`, independiente de AMD Token Lab. El conector permanece apagado hasta confirmar que el canje de puntos está desactivado en el portal de Radeon Cloud, que la cuota pertenece al nivel gratuito y que los datos pueden enviarse desde el despliegue. Solo entonces establecer `AMD_TOKEN_FACTORY_FREE_ONLY=1`. El servidor no puede verificar el estado del canje en la cuenta. La [guía de Token Factory](https://github.com/datawhalechina/how-agentic/blob/main/deployment/amd/README.md) explica el cupo diario y la opción de canje. No hace falta iniciar una GPU. La base fija es `https://developer.amd.com.cn/radeon/api/v1`. La cascada usa un solo modelo configurado con `AMD_TOKEN_FACTORY_MODEL`. Se admite `DeepSeek-V4-Flash` por defecto, `Qwen4-35B-A3B` o `Gemma-4-31B-IT`.
+
+Ambos conectores rechazan redirecciones. En AICHAT, comprobar primero el estado de cada proveedor y enviar una prueba corta con el modo elegido. La comprobación de catálogo por sí sola no acredita que el modelo pueda generar contenido. Para desactivarlos, retirar la clave correspondiente o desactivar la confirmación de Token Factory y volver a desplegar.
 
 ## UI
 
