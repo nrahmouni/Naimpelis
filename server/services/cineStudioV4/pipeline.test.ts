@@ -21,7 +21,7 @@ const ask:Ask=async(schema,task,data)=>{
  const ids=(data as {events:typeof facts}).events;
  return schema.parse(task.includes('Audita')?{ok:true,reason:''}:task.includes('Extrae')?{events:facts.slice(0,10)}:
  task.includes('Elige')?{clips:[1,4,7,9].map(n=>({id:'s'+n,title:'Momento '+n,hook:'Cómo pasó',copy:'Aquí empieza',scores:[10,9,8,7,9,9]}))}:
- {title:'Capítulo '+part,copy:'Caso sin resolver',hook:'Qué sucedió',beats:ids.map(f=>({ids:[f.id],narration:'Un cambio '+f.id}))});
+ {title:'Capítulo '+part,copy:'Caso sin resolver',hook:'Qué sucedió',beats:ids.slice(0,6).map(f=>({ids:[f.id],narration:'Un cambio concreto en '+f.id+' sube el riesgo.'}))});
 };
 test('limits, idempotency key and target floor come from the request',()=>{
  const id=randomUUID();
@@ -122,6 +122,10 @@ test('three parts and three clips, partial failure, repair, BGM routing, and aud
   const scriptMd=await readFile(join(dir,'script.md'),'utf8');
   assert.ok(scriptMd.includes('# Prueba'));
   assert.ok(scriptMd.includes('Narración 1'));
+  const scriptJson=JSON.parse(await readFile(join(dir,'script.json'),'utf8')) as {schemaVersion:string;engine:string;parts:unknown[]};
+  assert.equal(scriptJson.schemaVersion,'4.0');
+  assert.equal(scriptJson.engine,'cinestudio-v4');
+  assert.ok(scriptJson.parts.length>=1);
   const matches=JSON.parse(await readFile(join(dir,'matches.json'),'utf8')) as {items:unknown[]};
   assert.equal(matches.items.length,6);
 

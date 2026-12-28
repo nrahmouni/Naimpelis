@@ -91,6 +91,20 @@ export function registerV4(app: express.Application) {
     }
     res.sendFile(file);
   });
+  router.get(project + '/script.json', (req, res) => {
+    const job: Job = res.locals.job;
+    const file = join(folder(job.id), 'script.json');
+    if (!existsSync(file)) {
+      res.sendStatus(404);
+      return;
+    }
+    res.type('application/json; charset=utf-8');
+    if (req.query.download === '1') {
+      res.download(file, `CineStudio-${job.id}-script.json`);
+      return;
+    }
+    res.sendFile(file);
+  });
   router.get(project + '/matches', (req, res) => {
     const job: Job = res.locals.job;
     const file = join(folder(job.id), 'matches.json');
@@ -178,7 +192,7 @@ export function registerV4(app: express.Application) {
         return stream;
       }),
     );
-    for (const auditFile of ['script.md', 'matches.json']) {
+    for (const auditFile of ['script.md', 'script.json', 'matches.json']) {
       const fullPath = join(dir, auditFile);
       if (existsSync(fullPath)) {
         const stream = createReadStream(fullPath);

@@ -13,6 +13,8 @@ import { remapSrtToLocalTimeline } from './selectiveFetch.ts';
 import { extractVisualQaFrames, localVisualQa } from './coverSelect.ts';
 import { reviewClipWithNvidiaVision } from './nvidiaVision.ts';
 import type { Job, Item } from './job.ts';
+import { buildCineStudioV4Script } from './scriptV4.ts';
+import type { Fact } from './director.ts';
 
 export function safeMessage(e: unknown) {
   const msg = e instanceof Error ? e.message : '';
@@ -96,12 +98,24 @@ function buildMatchesManifest(job: Job, source: SourceManifest) {
   };
 }
 
-async function persistAuditArtifacts(job: Job, source: SourceManifest, folder: string, plotContext?: PlotContext) {
+async function persistAuditArtifacts(
+  job: Job,
+  source: SourceManifest,
+  folder: string,
+  plotContext: PlotContext | undefined,
+  input: Input,
+  facts: Fact[],
+  scenes: { id: string; startMs: number; endMs: number; text: string }[],
+) {
   const scriptPath = join(folder, 'script.md');
+  const scriptJsonPath = join(folder, 'script.json');
   const matchesPath = join(folder, 'matches.json');
+  const script = buildCineStudioV4Script({ job, input, source, facts, scenes, plotContext });
   await writeFile(scriptPath + '.tmp', buildScriptMarkdown(job, plotContext), { mode: 0o600 });
   await rename(scriptPath + '.tmp', scriptPath);
-  await writeFile(matchesPath + '.tmp', JSON.stringify(buildMatchesManifest(job, source), null, 2), {
+  await writeFile(scriptJsonPath + '.tmp', JSON.stringify(script, null, 2), { mode: 0o600 });
+  await rename(scriptJsonPath + '.tmp', scriptJsonPath);
+  await writeFile(matchesPath + '.tmp', JSON.stringify({ ...buildMatchesManifest(job, source), schemaVersion: '4.0', script }, null, 2), {
     mode: 0o600,
   });
   await rename(matchesPath + '.tmp', matchesPath);
@@ -332,7 +346,7 @@ export async function produce(
         await rename(output + '.png', join(folder, id + '.png'));
         const old = item.file;
         Object.assign(item, next, { file: id, report, error: undefined, metrics: undefined });
-        await persistAuditArtifacts(job, source, folder, plotContext);
+        await persistAuditArtifacts(job, source, folder, plotContext, input, facts, memory.scenes);
         save();
         if (old) {
           for (const ext of ['.mp4', '.png']) {
@@ -352,7 +366,7 @@ export async function produce(
       }
     }
   }
-  await persistAuditArtifacts(job, source, folder, plotContext).catch(() => {});
+  await persistAuditArtifacts(job, source, folder, plotContext, input, facts, memory.scenes).catch(() => {});
   job.status = job.items.every((i) => i.file && !i.error) ? 'completed' : 'incomplete';
   job.message = job.status === 'completed' ? 'Montaje verificado' : 'Hay elementos que necesitan revisión';
   job.progress = 100;
