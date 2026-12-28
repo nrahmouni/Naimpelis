@@ -4,6 +4,7 @@ const endpoint = '/api/cinestudio/ai/tokenlab-script';
 
 interface TokenLabJobResponse {
   status?: 'pending' | 'ready' | 'failed' | 'cancelled';
+  progress?: {step:number;total:number;provider:string;model:string};
   script?: string;
   error?: string;
 }
@@ -13,7 +14,8 @@ export async function requestTokenLabScript(
   signal: AbortSignal,
   isEn = false,
   model?: string,
-  force = false
+  force = false,
+  onProgress?:(progress:NonNullable<TokenLabJobResponse['progress']>)=>void
 ): Promise<string> {
   const id = crypto.randomUUID();
   const url = endpoint + '/' + id;
@@ -21,7 +23,7 @@ export async function requestTokenLabScript(
     void fetch(url, { method: 'DELETE', headers: buildAuthHeaders(), keepalive: true }).catch(() => {});
   };
   signal.addEventListener('abort', cancel, { once: true });
-  const deadline = Date.now() + 180_000;
+  const deadline = Date.now() + 265_000;
   let accepted = false;
   try {
     while (Date.now() < deadline) {
@@ -54,9 +56,10 @@ export async function requestTokenLabScript(
         );
       }
       accepted = true;
+      if(result.progress)onProgress?.(result.progress);
       if (result.status === 'ready' && typeof result.script === 'string') return result.script;
       if (result.status === 'failed') {
-        throw new Error(result.error || (isEn ? 'AMD could not generate the script.' : 'AMD no pudo generar el guion.'));
+        throw new Error(result.error || (isEn ? 'CineStudio could not generate the script.' : 'CineStudio no pudo generar el guion.'));
       }
       if (result.status === 'cancelled') {
         throw new Error(isEn ? 'Generation cancelled.' : 'Generación cancelada.');

@@ -12,9 +12,26 @@ import {
   kaggleTpuConfigured,
   kaggleTpuModel,
 } from './kaggleTpuProvider.ts';
+import {
+  isAmdTokenFactoryFallbackUrl,
+  isAmdTokenFactoryModel,
+} from '../../shared/amdTokenFactoryModels.ts';
+import { isFreeAiFallbackUrl, isFreeAiModel } from '../../shared/freeAiModels.ts';
+import {
+  amdTokenFactoryApiKey,
+  amdTokenFactoryBaseUrl,
+  amdTokenFactoryConfigured,
+  amdTokenFactoryModels,
+} from './amdTokenFactoryProvider.ts';
+import {
+  freeAiApiKey,
+  freeAiBaseUrl,
+  freeAiCascadeModels,
+  freeAiConfigured,
+} from './freeAiProvider.ts';
 
 export class CineStudioFallbackAiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(public readonly status: number, message: string, public readonly retryAfterSec?: number) {
     super(message);
   }
 }
@@ -22,9 +39,11 @@ export class CineStudioFallbackAiError extends Error {
 export type FreeCascadeProviderId =
   | 'kaggle-tpu'
   | 'nvidia'
+  | 'freeai'
   | 'groq'
   | 'cloudflare'
   | 'amd'
+  | 'amd-factory'
   | 'requesty'
   | 'openrouter'
   | 'sambanova'
@@ -196,6 +215,18 @@ export function assertFreeFallbackModel(baseUrl: string, model: string): void {
       'El modelo de Kaggle TPU debe ser glm-5.3-flash o qwen3.8-27b.'
     );
   }
+  if (isFreeAiFallbackUrl(baseUrl) && !isFreeAiModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de FreeAI.com debe estar en la lista gratuita verificada ($0).'
+    );
+  }
+  if (isAmdTokenFactoryFallbackUrl(baseUrl) && (!amdTokenFactoryConfigured() || !isAmdTokenFactoryModel(model))) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'AMD Token Factory requiere confirmar el nivel gratuito y elegir un modelo permitido.'
+    );
+  }
 }
 
 export function isKaggleTpuFallbackUrl(baseUrl: string): boolean {
@@ -274,6 +305,19 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
     });
   }
 
+  if (freeAiConfigured()) {
+    const apiKey = freeAiApiKey();
+    const baseUrl = freeAiBaseUrl();
+    for (const model of freeAiCascadeModels()) {
+      pushAttempt(attempts, {
+        provider: 'freeai',
+        baseUrl,
+        apiKey,
+        model,
+      });
+    }
+  }
+
   const groqKey = env('GROQ_API_KEY');
   if (groqKey) {
     pushAttempt(attempts, {
@@ -311,6 +355,19 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
         baseUrl: 'https://api.tokenlab.amd.com/v1',
         apiKey: amdKey,
         model: secondary,
+      });
+    }
+  }
+
+  if (amdTokenFactoryConfigured()) {
+    const apiKey = amdTokenFactoryApiKey();
+    const baseUrl = amdTokenFactoryBaseUrl();
+    for (const model of amdTokenFactoryModels()) {
+      pushAttempt(attempts, {
+        provider: 'amd-factory',
+        baseUrl,
+        apiKey,
+        model,
       });
     }
   }
@@ -446,11 +503,16 @@ function chatCompletionsUrl(baseUrl: string): string {
 }
 
 export function isCineStudioFallbackEligibleStatus(status: number, _retryAfterSec?: number): boolean {
-  if ([401, 402, 403, 404, 429].includes(status)) return true;
+  if ([400, 401, 402, 403, 404, 408, 413, 422, 429].includes(status)) return true;
   return status >= 500 && status <= 599;
 }
 
+export function providerTimedOut(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError' ||
+    /timed? ?out|ETIMEDOUT|UND_ERR_.*TIMEOUT/i.test(error.message));
+}
 function isFailoverError(error: unknown): boolean {
+  if (providerTimedOut(error)) return true;
   if (error instanceof AmdTokenLabError || error instanceof CineStudioFallbackAiError) {
     return isCineStudioFallbackEligibleStatus(error.status) || error.status === 502;
   }
@@ -510,7 +572,9 @@ async function openAiCompatibleChat(
       status,
       elapsedMs: Date.now() - started,
     }, 'cinestudio_free_cascade_request');
-    throw new CineStudioFallbackAiError(status, 'El proveedor gratuito no pudo procesar la solicitud.');
+    const retry = response.headers.get('retry-after');
+    const seconds = Number(retry) || (retry ? (Date.parse(retry)-Date.now())/1000 : 0);
+    throw new CineStudioFallbackAiError(status, 'El proveedor gratuito no pudo procesar la solicitud.', Math.ceil(seconds) || undefined);
   }
   let data: {
     choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
@@ -548,6 +612,25 @@ export async function cineStudioFallbackChat(opts: {
   return { text: result.text, model: result.model };
 }
 
+export interface StudioRouting {
+  preferred?: string;
+  onAttempt?: (provider: string, model: string) => void;
+  blocked: Map<string, number>;
+  lastSuccess?: string;
+}
+
+export function studioAttempts(primary?: string) {
+  // Restrict production jobs to known free deployments. Custom URLs never receive scripts.
+  return listFreeCascadeAttempts(primary).filter(({ provider, model }) => {
+    if (provider === 'nvidia') return model === NVIDIA_DEFAULT_MODEL;
+    if (provider === 'groq') return model === GROQ_DEFAULT_MODEL;
+    if (provider === 'sambanova') return model === SAMBANOVA_DEFAULT_MODEL;
+    if (provider === 'cloudflare') return [CLOUDFLARE_DEFAULT_MODEL,'@cf/meta/llama-3.3-70b-instruct-fp8-fast'].includes(model);
+    return ['amd','freeai','amd-factory','kaggle-tpu','ovhcloud','kilo','openrouter'].includes(provider);
+  });
+}
+
+const studioPauses = new Map<string,number>();
 export async function cineStudioFreeCascadeChat(opts: {
   messages: AmdMessage[] | Array<{ role: 'system' | 'assistant' | 'user'; content: unknown }>;
   maxTokens: number;
@@ -556,16 +639,30 @@ export async function cineStudioFreeCascadeChat(opts: {
   amdModel?: string;
   skipAmd?: boolean;
   validate?: (text: string) => void;
+  routing?: StudioRouting;
 }): Promise<{ text: string; model: string; provider: FreeCascadeProviderId }> {
-  const attempts = listFreeCascadeAttempts(opts.amdModel).filter((attempt) => !(opts.skipAmd && attempt.provider === 'amd'));
+  const route = opts.routing;
+  const attempts = (route ? studioAttempts(opts.amdModel) : listFreeCascadeAttempts(opts.amdModel)).filter((attempt) => !(opts.skipAmd && attempt.provider === 'amd'));
+  if (route) {
+    const order = [route.lastSuccess, route.preferred, 'groq','amd','nvidia','sambanova','cloudflare','freeai','amd-factory','kaggle-tpu','kilo','ovhcloud','openrouter'];
+    const rank = (a:FreeCascadeAttempt) => a.provider==='amd' && a.model!==opts.amdModel ? order.length : order.indexOf(a.provider);
+    attempts.sort((a,b)=>rank(a)-rank(b));
+  }
   if (!attempts.length) {
     throw new CineStudioFallbackAiError(503, 'No hay ningún proveedor de IA gratuito configurado.');
   }
 
   let lastError: unknown;
+  let tried = 0;
   for (let index = 0; index < attempts.length; index++) {
     const attempt = attempts[index];
     opts.signal?.throwIfAborted();
+    if (route) {
+      if (tried >= 4) break;
+      if ((route.blocked.get(attempt.provider) || 0)>Date.now() || (studioPauses.get(attempt.provider)||0)>Date.now()) continue;
+      tried++;
+      route.onAttempt?.(attempt.provider,attempt.model);
+    }
     const timeoutMs = index === 0 ? opts.timeoutMs : Math.min(35_000, opts.timeoutMs);
     try {
       if (attempt.provider === 'kaggle-tpu') {
@@ -586,7 +683,12 @@ export async function cineStudioFreeCascadeChat(opts: {
           provider: 'amd' as const,
         }
         : await openAiCompatibleChat(attempt, { ...opts, timeoutMs });
-      opts.validate?.(result.text);
+      try {
+        opts.validate?.(result.text);
+      } catch {
+        throw new CineStudioFallbackAiError(502, 'El modelo devolvió un guion incompleto o con formato o duración incorrectos.');
+      }
+      if (route) route.lastSuccess=attempt.provider;
       if (index > 0) {
         logger.warn({
           provider: attempt.provider,
@@ -597,16 +699,24 @@ export async function cineStudioFreeCascadeChat(opts: {
       return result;
     } catch (error) {
       opts.signal?.throwIfAborted();
+      if (route) {
+        const status = error instanceof CineStudioFallbackAiError || error instanceof AmdTokenLabError ? error.status : 0;
+        const retry = error instanceof CineStudioFallbackAiError || error instanceof AmdTokenLabError ? error.retryAfterSec : undefined;
+        if(status===429 || status===401 || status===403 || status===402)
+          studioPauses.set(attempt.provider,Date.now()+1000*Math.max(1,retry || (status===429?60:300)));
+        if(providerTimedOut(error)||status===503) route.blocked.set(attempt.provider,Date.now()+60_000);
+        logger.warn({provider:attempt.provider,model:attempt.model,status,timeout:providerTimedOut(error)},'cinestudio_script_attempt_failed');
+      }
       lastError = error;
       if (!isFailoverError(error) || index === attempts.length - 1) throw error;
       logger.warn({
         provider: attempt.provider,
         model: attempt.model,
         next: attempts[index + 1]?.provider,
-        reason: error instanceof Error ? error.message : 'failover',
+        reason: providerTimedOut(error) ? 'timeout' : 'provider_or_validation_error',
       }, 'cinestudio_free_cascade_failover');
     }
   }
 
-  throw lastError instanceof Error ? lastError : new CineStudioFallbackAiError(502, 'Ningún proveedor gratuito devolvió un resultado válido.');
+  throw lastError instanceof Error ? lastError : new CineStudioFallbackAiError(429, 'Los proveedores gratuitos están en pausa. Vuelve a intentarlo en unos minutos.');
 }

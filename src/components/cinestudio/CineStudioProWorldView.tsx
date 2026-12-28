@@ -5,12 +5,7 @@ import { StudioV4Panel } from './StudioV4Panel';
 import { useCineStudioV4 } from './useCineStudioV4';
 import type { MusicMood } from '../../../server/services/cineStudioV4/types';
 import { StudioTokenLabReview } from './StudioTokenLabReview';
-import { buildTokenLabStudioPrompt } from '../../../shared/cineStudioTokenLabPrompt';
-import {
-  AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL,
-  AMD_TOKENLAB_SCRIPT_MODELS,
-  type AmdTokenLabScriptModel,
-} from '../../../shared/amdTokenLabModels';
+import { buildSceneBrief } from '../../../shared/cineStudioTokenLabPrompt';
 import { requestTokenLabScript } from './requestTokenLabScript';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -483,7 +478,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const latestScript = useRef(scriptJson);
   latestScript.current = scriptJson;
   const [generatingWithAmd, setGeneratingWithAmd] = useState(false);
-  const [amdScriptModel, setAmdScriptModel] = useState<AmdTokenLabScriptModel>(AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL);
+  const [amdScriptModel, setAmdScriptModel] = useState('auto');
+  const [scriptModels,setScriptModels]=useState<{id:string;label:string}[]>([]);
+  const [scriptProgress,setScriptProgress]=useState('');
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch('/api/cinestudio/ai/tokenlab-script/models',{headers:buildAuthHeaders(),signal:controller.signal})
+      .then(r=>r.ok?r.json():null).then(data=>{if(Array.isArray(data?.models))setScriptModels(data.models)}).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
   const amdRequest = useRef<AbortController | null>(null);
   const [importing, setImporting] = useState(false);
 
@@ -1064,7 +1067,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const handleGenerateWithAmd = async () => {
     const options = buildCurrentPromptOptions();
     if (!options || amdRequest.current) return;
-    const prompt = buildTokenLabStudioPrompt({
+    const prompt = buildSceneBrief({
       ...options,
       partCount: options.partCount || 0,
       viralClipCount: options.viralClipCount || 0,
@@ -1073,9 +1076,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     }, currentSrt?.content || '');
     const controller = new AbortController();
     amdRequest.current = controller;
+    setScriptProgress('');
     setGeneratingWithAmd(true);
     try {
-      const script = await requestTokenLabScript(prompt, controller.signal, isEn, amdScriptModel);
+      const script = await requestTokenLabScript(prompt, controller.signal, isEn, amdScriptModel,false,p=>{
+        setScriptProgress(p.step+'/'+p.total+' · '+p.provider+' · '+p.model);
+      });
       if (!controller.signal.aborted) {
         if (latestScript.current !== scriptJson) {
           notify(
@@ -1516,13 +1522,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         <div className="cs-amd-model-row">
           <select
             className="cs-select"
-            aria-label={t('Modelo AMD', 'AMD model')}
+            aria-label={t('Modelo preferido', 'Preferred model')}
             value={amdScriptModel}
             disabled={importing}
-            onChange={(e) => setAmdScriptModel(e.target.value as AmdTokenLabScriptModel)}
+            onChange={(e) => setAmdScriptModel(e.target.value)}
           >
-            {AMD_TOKENLAB_SCRIPT_MODELS.map((model) => (
-              <option key={model} value={model}>{model}</option>
+            <option value="auto">{t('Auto · Gratis','Auto · Free')}</option>
+            {scriptModels.map((model) => (
+              <option key={model.id} value={model.id}>{model.label}</option>
             ))}
           </select>
           <button
@@ -2458,13 +2465,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="cs-amd-model-row">
               <select
                 className="cs-select"
-                aria-label={t('Modelo AMD', 'AMD model')}
+                aria-label={t('Modelo preferido', 'Preferred model')}
                 value={amdScriptModel}
                 disabled={!chosenMovie || generatingWithAmd || importing}
-                onChange={(e) => setAmdScriptModel(e.target.value as AmdTokenLabScriptModel)}
+                onChange={(e) => setAmdScriptModel(e.target.value)}
               >
-                {AMD_TOKENLAB_SCRIPT_MODELS.map((model) => (
-                  <option key={model} value={model}>{model}</option>
+                <option value="auto">{t('Auto · Gratis','Auto · Free')}</option>
+            {scriptModels.map((model) => (
+                  <option key={model.id} value={model.id}>{model.label}</option>
                 ))}
               </select>
               <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-btn-primary cs-desktop-action'}
@@ -2476,6 +2484,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   : t('Generar guion', 'Generate script')}
               </button>
             </div>
+            {generatingWithAmd && scriptProgress && <p className="text-sm break-words text-zinc-300" role="status">{t('Bloque','Batch')} {scriptProgress}</p>}
             {generatingWithAmd && <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-desktop-action'}
               onClick={() => amdRequest.current?.abort()}>{t('Cancelar generación', 'Cancel generation')}</button>}
 

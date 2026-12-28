@@ -1,4 +1,5 @@
 import {
+  parseV3TimestampToSec,
   buildCineStudioV3MinimalExample,
   computeCineStudioPartDurationBudget,
 } from './cineStudioV3.ts';
@@ -89,4 +90,53 @@ export function buildTokenLabStudioPrompt(
     'Ejemplo de estructura V3: ' + JSON.stringify(structure),
     subtitles ? 'Muestra de subtítulos con tiempos, ordenada cronológicamente:\n' + subtitles : 'Sin subtítulos. Presenta ideas de edición y marca los tiempos como pendientes de revisión.',
   ].filter(Boolean).join('\n');
+}
+
+// A small, versioned brief replaces the monolithic V3 prompt when timed evidence exists.
+export function buildSceneBrief(options:Parameters<typeof buildTokenLabStudioPrompt>[0],srt:string){
+ const fallback=()=>buildTokenLabStudioPrompt(options,srt);
+ if(!srt.trim())return fallback();
+ const cues=srt.trim().split(/\r?\n\s*\r?\n/).flatMap(block=>{
+ const match=block.match(/(\d{1,2}:\d\d:\d\d[.,]\d+)\s*-->\s*(\d{1,2}:\d\d:\d\d[.,]\d+)[^\n]*\n([\s\S]+)/);
+ if(!match)return [];
+ const start=parseV3TimestampToSec(match[1]),end=parseV3TimestampToSec(match[2]);
+ const text=match[3].replace(/<[^>]+>/g,'').replace(/\s+/g,' ').trim();
+ if(start==null||end==null||end<=start||!text||text.length>140)return [];
+ return [{start,end,text}];
+ }).sort((a,b)=>a.start-b.start);
+ const count=options.partCount,clips=options.viralClipCount;
+ const until=Math.min(options.durationMs?options.durationMs/1000:Infinity,cues.at(-1)?.end??0)*(options.spoilerFree?0.72:1);
+ const partSec=Math.max(55,options.targetPartDurationSec||55);
+ const clipSec=Math.max(40,options.viralClipDurationSec||40);
+ if(!until || until<Math.max(count*partSec*2,clips*clipSec*1.5))return fallback();
+ const samples=Array.from({length:count*5},(_,i)=>{
+ const low=until*i/(count*5),high=until*(i+1)/(count*5);
+ const group=cues.filter(c=>c.start>=low+1&&c.end<=high-1&&c.end-c.start>=0.9&&c.end-c.start<7);
+ const weight=(c:typeof cues[number])=>Math.min(85,c.text.length)+(/[!?¿¡]/.test(c.text)?16:0)-Math.abs(c.start-(low+high)/2)/(high-low)*45;
+ const chosen=group.sort((a,b)=>weight(b)-weight(a))[0];
+ if(!chosen)return null;
+ return [chosen.start,chosen.end,chosen.text];
+ });
+ if(samples.some(x=>!x))return fallback();
+ const windows:Array<[number,number,string]>=[];
+ if(clips){
+ for(const [i,c] of cues.entries()){
+ if(c.start<(windows.at(-1)?.[1]??0)||c.start+clipSec>until)continue;
+ const lines:string[]=[];
+ for(let n=i;n<cues.length;n++){
+ const line=cues[n];
+ if(line.end>until||line.end-c.start>Math.min(90,clipSec+6)||n>i&&line.start-cues[n-1].end>8)break;
+ lines.push(line.text);
+ if(line.end-c.start>=clipSec){
+ if(lines.length>=4)windows.push([c.start,line.end,[lines[0],lines[Math.floor(lines.length/2)],lines.at(-1)].join(' … ').slice(0,195)]);
+ break;
+ }
+ }
+ }
+ if(windows.length<clips)return fallback();
+ }
+ const shortlist=windows.filter((_,i)=>Math.floor(i*12/windows.length)!==Math.floor((i-1)*12/windows.length));
+ const {language,style,voice,captions}=buildCineStudioV3MinimalExample(options);
+ const brief=JSON.stringify({version:'scenes-1',movie:options.title,year:options.year,language,spoilerFree:options.spoilerFree,style,voice:{voiceId:voice?.voiceId,speed:voice?.speed},captions:{style:captions?.style},export:{exportProfile:options.exportProfile,hideMovieTitleInSeo:options.hideMovieTitleInSeo,fps:30},partSec,until,samples,clips,windows:shortlist});
+ return brief.length<=14000?brief:fallback();
 }

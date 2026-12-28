@@ -1,8 +1,10 @@
+import {providerTimedOut} from './cineStudioFallbackAi.ts';
+import type {ScriptProgress,NotifyScript} from './cineStudioSceneScript.ts';
 import { createHash } from 'node:crypto';
 import { generateTokenLabStudioScript, resolveTokenLabScriptModel } from './cineStudioTokenLab.ts';
 
 type JobResult =
-  | { status: 'pending' }
+  | { status: 'pending';progress?:ScriptProgress }
   | { status: 'ready'; script: string }
   | { status: 'failed'; error: string }
   | { status: 'cancelled' };
@@ -20,7 +22,7 @@ export interface TokenLabJobStartOptions {
   force?: boolean;
 }
 
-type GenerateFn = (prompt: string, signal: AbortSignal, model?: string) => Promise<string>;
+type GenerateFn = (prompt: string, signal: AbortSignal, model?: string,notify?:NotifyScript) => Promise<string>;
 
 export function tokenLabJobCacheKey(owner: string, model: string, prompt: string): string {
   return createHash('sha256').update(owner + '\0' + model + '\0' + prompt).digest('hex');
@@ -37,7 +39,7 @@ export class CineStudioTokenLabJobs {
     const existing = this.lookup(id);
     if (existing) return existing.job.owner === owner ? existing.job.result : null;
 
-    const model = resolveTokenLabScriptModel(options.model);
+    const model = resolveTokenLabScriptModel(options.model || 'auto');
     const cacheKey = tokenLabJobCacheKey(owner, model, prompt);
     if (!options.force) {
       const cachedId = this.cache.get(cacheKey);
@@ -94,16 +96,20 @@ export class CineStudioTokenLabJobs {
   }
 
   private async run(job: Job, prompt: string, model: string): Promise<void> {
-    const timeout = AbortSignal.timeout(180_000);
+    const timeout = AbortSignal.timeout(240_000);
     try {
-      const script = await this.generate(prompt, AbortSignal.any([job.controller.signal, timeout]), model);
+      const script = await this.generate(prompt, AbortSignal.any([job.controller.signal, timeout]), model,progress=>{
+        if(!job.controller.signal.aborted)job.result={status:'pending',progress};
+      });
       if (!job.controller.signal.aborted) job.result = { status: 'ready', script };
     } catch (error) {
       if (job.controller.signal.aborted) return;
-      let message = 'No se pudo completar la conexión con AMD. Inténtalo de nuevo.';
-      if (timeout.aborted) message = 'AMD tardó demasiado. Prueba con un guion más corto.';
-      else if (error instanceof Error && !(error instanceof TypeError)) message = error.message;
-      job.result = { status: 'failed', error: message };
+      const progress=job.result.status==='pending'?job.result.progress:undefined;
+      const location=progress?' ('+progress.step+'/'+progress.total+' · '+progress.provider+')':'';
+      let message = 'No se pudo completar el guion con los proveedores gratuitos.';
+      if (timeout.aborted || providerTimedOut(error)) message = 'Se agotó el tiempo de generación. Vuelve a intentarlo.';
+      else if (error instanceof Error && !(error instanceof TypeError) && error.name!=='ZodError' && !/https?:|Bearer|\n/i.test(error.message)) message = error.message.slice(0,200);
+      job.result = { status: 'failed', error: message+location };
       const cachedId = this.cache.get(job.cacheKey);
       if (cachedId && this.jobs.get(cachedId) === job) this.cache.delete(job.cacheKey);
     }

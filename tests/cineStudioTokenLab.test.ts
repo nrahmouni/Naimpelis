@@ -1,3 +1,4 @@
+import {durationValidScript} from './cineStudioScriptFixture';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildCineStudioV3MinimalExample } from '../shared/cineStudioV3';
 import {
@@ -56,7 +57,7 @@ afterEach(() => {
 
 it('loads a usable V3 script via the server-side model adapter', async () => {
   clearFreeCascadeEnv();
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = durationValidScript();
   const upstream = vi.fn(async () => Response.json({
     choices: [{ finish_reason: 'stop', message: { content: script } }],
     usage: { prompt_tokens: 120, completion_tokens: 80, cost: 0.001 },
@@ -90,7 +91,7 @@ it('uses a bounded model fallback on a temporary upstream failure', async () => 
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubEnv('CINESTUDIO_TOKENLAB_MODEL', '');
   vi.stubEnv('AMD_TOKENLAB_TEXT_MODEL', '');
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = durationValidScript();
   const upstream = vi.fn()
     .mockResolvedValueOnce(Response.json({}, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: script } }] }));
@@ -110,7 +111,7 @@ it('scales script max tokens with requested parts and viral clips', async () => 
   clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubEnv('CINESTUDIO_TOKENLAB_MODEL', '');
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = durationValidScript();
   const upstream = vi.fn(async () => Response.json({
     choices: [{ finish_reason: 'stop', message: { content: script } }],
   }));
@@ -289,7 +290,7 @@ it('parses Retry-After on AMD 429 responses and treats a missing header as point
 });
 
 it('falls back to a free OpenAI-compatible provider after AMD points exhaustion', async () => {
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = durationValidScript();
   clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubEnv('CINESTUDIO_FALLBACK_AI_BASE_URL', 'https://openrouter.ai/api/v1');
@@ -322,7 +323,7 @@ it('lists only configured free providers in cascade order and skips missing keys
 });
 
 it('fails over across free providers on 401/429/5xx, invalid JSON, and truncated output', async () => {
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = durationValidScript();
   clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd-key');
   vi.stubEnv('OPENROUTER_API_KEY', 'or-key');
@@ -347,7 +348,7 @@ it('fails over across free providers on 401/429/5xx, invalid JSON, and truncated
 });
 
 it('fails over truncated AMD output to the next free provider', async () => {
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = durationValidScript();
   clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd-key');
   vi.stubEnv('GROQ_API_KEY', 'groq-key');

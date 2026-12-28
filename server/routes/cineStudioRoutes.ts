@@ -7,7 +7,8 @@ import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { isOwnerFullAccessEmail } from '../../src/shared/adminAccess.ts';
 import { CineStudioTokenLabJobs } from '../services/cineStudioTokenLabJobs.ts';
 import { TOKEN_LAB_PROMPT_LIMIT } from '../services/cineStudioTokenLab.ts';
-import { isAmdTokenLabScriptModel } from '../../shared/amdTokenLabModels.ts';
+import {studioAttempts} from '../services/cineStudioFallbackAi.ts';
+import { AMD_TOKENLAB_SCRIPT_MODELS, isAmdTokenLabScriptModel } from '../../shared/amdTokenLabModels.ts';
 import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../shared/cineStudioViralStudio.ts';
 import fs from 'fs';
 import path from 'path';
@@ -264,6 +265,16 @@ export function registerCineStudioRoutes(app: express.Application): void {
   registerV4(app);
   registerScreenplayRoutes(app);
 
+  app.get(tokenLabPath+'/models',requireLocalAuth,(req:AuthenticatedRequest,res)=>{
+    if(!tokenLabOwner(req,res))return;
+    const available=studioAttempts();
+    const providers=new Map(available.filter(a=>a.provider!=='amd').map(a=>[a.provider,a.model]));
+    res.json({models:[
+      ...Array.from(providers,([provider,model])=>({id:'provider/'+provider,label:provider+' · '+model})),
+      ...(available.some(a=>a.provider==='amd')?AMD_TOKENLAB_SCRIPT_MODELS.map(id=>({id,label:'AMD · '+id})):[])
+    ]});
+  });
+
   app.post(tokenLabPath, requireLocalAuth, tokenLabLimiter, (req: AuthenticatedRequest, res) => {
     const owner = tokenLabOwner(req, res);
     if (!owner) return;
@@ -274,8 +285,9 @@ export function registerCineStudioRoutes(app: express.Application): void {
       res.status(400).json({ ok: false, error: 'La solicitud del guion es inválida o el contexto supera 14.000 caracteres.' });
       return;
     }
-    if (requestedModel != null && requestedModel !== '' && !isAmdTokenLabScriptModel(requestedModel)) {
-      res.status(400).json({ ok: false, error: 'El modelo de AMD no está permitido.' });
+    if (requestedModel != null && requestedModel !== '' && requestedModel !== 'auto' && !isAmdTokenLabScriptModel(requestedModel) &&
+      !studioAttempts().some(a=>a.provider!=='amd' && requestedModel==='provider/'+a.provider)) {
+      res.status(400).json({ ok: false, error: 'El proveedor no está configurado o no se admite en modo gratuito.' });
       return;
     }
     const job = tokenLabJobs.start(owner, id, prompt, {

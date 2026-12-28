@@ -1,3 +1,4 @@
+import {durationValidScript} from './cineStudioScriptFixture';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   assertFreeFallbackModel,
@@ -5,7 +6,7 @@ import {
   resetOvhAnonymousRateLimitForTests,
 } from '../server/services/cineStudioFallbackAi';
 import { generateTokenLabStudioScript } from '../server/services/cineStudioTokenLab';
-import { buildCineStudioV3MinimalExample } from '../shared/cineStudioV3';
+
 import {
   freeTtsCacheKey,
   listConfiguredFreeTtsProviders,
@@ -125,7 +126,7 @@ it('enforces Requesty, Kilo and Vaaya free-only model guards', () => {
 });
 
 it('never sends an Authorization header to OVHcloud anonymous fallback', async () => {
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = durationValidScript();
   clearEnv();
   vi.stubEnv('OVHCLOUD_ANON_ENABLED', 'true');
   const upstream = vi.fn(async (_url: string, init?: RequestInit) => {
