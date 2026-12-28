@@ -4,11 +4,19 @@ import { createServer, type Server } from 'node:http';
 import { parseAppRoute, buildCanonicalRoute } from '../src/shared/dedicatedRoutes.ts';
 import {
   autoCascadeTargets,
+  CLOUDFLARE_DEFAULT_MODEL,
+  CLOUDFLARE_IMAGE_MODEL,
+  defaultModelForProvider,
   isProviderConfigured,
   listCatalogDraftsForAudit,
   listPublicModels,
   resolveRuntimeTarget,
 } from '../server/services/aichat/aichatCatalog.ts';
+import {
+  decodeCloudflareImageToDataUrl,
+  detectImageGenerationIntent,
+  extractImagePrompt,
+} from '../server/services/aichat/aichatImageGen.ts';
 import {
   buildUpstreamChatBody,
   executeAiChat,
@@ -59,6 +67,7 @@ const ENV_KEYS = [
   'CLOUDFLARE_ACCOUNT_ID',
   'CLOUDFLARE_API_TOKEN',
   'CLOUDFLARE_AI_MODEL',
+  'CLOUDFLARE_IMAGE_MODEL',
   'AMD_TOKENLAB_API_KEY',
   'AMD_TOKEN_LAB_API_KEY',
   'CINESTUDIO_TOKENLAB_API_KEY',
@@ -581,6 +590,142 @@ describe('AICHAT free playground', () => {
       const compareJson = await compareRes.json();
       expect(compareRes.status).toBe(200);
       expect(compareJson.results).toHaveLength(2);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('detects image generation intent across ES/CA/EN without false positives and normalizes prompts', () => {
+    expect(detectImageGenerationIntent('CREA UNA IMAGEN DE UN PERRO')).toBe(true);
+    expect(detectImageGenerationIntent('genera una foto realista de un coche deportivo')).toBe(true);
+    expect(detectImageGenerationIntent('dibújame un gato astronauta')).toBe(true);
+    expect(detectImageGenerationIntent("crea una imatge d'un gos a la platja")).toBe(true);
+    expect(detectImageGenerationIntent('generate an image of a cyberpunk city')).toBe(true);
+    expect(detectImageGenerationIntent('draw a golden retriever')).toBe(true);
+    expect(detectImageGenerationIntent('/imagen un dragón rojo')).toBe(true);
+
+    expect(detectImageGenerationIntent('explica cómo funciona la generación de imágenes')).toBe(false);
+    expect(detectImageGenerationIntent('qué es una imagen PNG')).toBe(false);
+    expect(detectImageGenerationIntent('describe esta imagen')).toBe(false);
+    expect(detectImageGenerationIntent('escribe un prompt para Midjourney de un perro')).toBe(false);
+    expect(detectImageGenerationIntent('crea una función en TypeScript')).toBe(false);
+
+    expect(extractImagePrompt('CREA UNA IMAGEN DE UN PERRO')).toBe('UN PERRO');
+    expect(extractImagePrompt('/imagen un gato espacial')).toBe('un gato espacial');
+    expect(extractImagePrompt('dibújame un castillo')).toBe('un castillo');
+  });
+
+  it('decodes raw and JSON-wrapped Cloudflare image responses into valid data URLs', () => {
+    const fakeJpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(128, 0x42)]);
+    const rawUrl = decodeCloudflareImageToDataUrl('image/jpeg', fakeJpeg);
+    expect(rawUrl).toBe(`data:image/jpeg;base64,${fakeJpeg.toString('base64')}`);
+
+    const fakePng = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(128, 0x11)]);
+    const jsonPayload = Buffer.from(JSON.stringify({ success: true, result: { image: fakePng.toString('base64') } }));
+    const jsonUrl = decodeCloudflareImageToDataUrl('application/json', jsonPayload);
+    expect(jsonUrl).toBe(`data:image/png;base64,${fakePng.toString('base64')}`);
+
+    expect(decodeCloudflareImageToDataUrl('application/json', Buffer.from('{"result":{}}'))).toBeNull();
+  });
+
+  it('registers Cloudflare FLUX.1 Schnell for image generation without altering text Auto defaults', () => {
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'cf-acct-test';
+    process.env.CLOUDFLARE_API_TOKEN = 'cf-token-test';
+
+    const models = listPublicModels();
+    const flux = models.find((item) => item.modelId === CLOUDFLARE_IMAGE_MODEL);
+    expect(flux?.providerId).toBe('cloudflare');
+    expect(flux?.imageGen).toBe(true);
+    expect(flux?.capabilities).toContain('image-gen');
+    expect(defaultModelForProvider('cloudflare')).toBe(CLOUDFLARE_DEFAULT_MODEL);
+
+    const textCascade = autoCascadeTargets();
+    expect(textCascade.some((target) => target.modelId === CLOUDFLARE_IMAGE_MODEL)).toBe(false);
+    expect(textCascade.find((target) => target.providerId === 'cloudflare')?.modelId).toBe(CLOUDFLARE_DEFAULT_MODEL);
+
+    const visionCascade = autoCascadeTargets({ vision: true });
+    expect(visionCascade.some((target) => target.modelId === CLOUDFLARE_IMAGE_MODEL)).toBe(false);
+  });
+
+  it('routes Auto image prompts to Cloudflare FLUX.1 Schnell instead of NVIDIA text models and emits SSE image events', async () => {
+    process.env.NVIDIA_NIM_API_KEY = 'nvapi-secret-should-not-run';
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'cf-account-secret-999';
+    process.env.CLOUDFLARE_API_TOKEN = 'cf-token-secret-999';
+    process.env.KILO_FREE_ENABLED = 'false';
+    process.env.OVHCLOUD_ANON_ENABLED = 'false';
+
+    const fakeJpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(140, 0x33)]);
+    const calledUrls: string[] = [];
+    const calledBodies: Array<Record<string, unknown>> = [];
+
+    setAiChatFetchForTests(async (input, init) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.includes('/ai/run/@cf/black-forest-labs/flux-1-schnell')) {
+        expect(init?.redirect).toBe('error');
+        calledBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ success: true, result: { image: fakeJpeg.toString('base64') } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('nvidia.com')) {
+        return jsonResponse({ choices: [{ message: { content: 'NVIDIA analizó la imagen' }, finish_reason: 'stop' }] });
+      }
+      return jsonResponse({ error: 'unexpected' }, 500);
+    });
+
+    const autoResult = await executeAiChat({
+      provider: 'auto',
+      messages: [{ role: 'user', content: 'CREA UNA IMAGEN DE UN PERRO' }],
+    });
+    expect(autoResult.providerUsed).toBe('cloudflare');
+    expect(autoResult.modelUsed).toBe(CLOUDFLARE_IMAGE_MODEL);
+    expect(autoResult.generatedImageDataUrl).toBe(`data:image/jpeg;base64,${fakeJpeg.toString('base64')}`);
+    expect(calledBodies[0]).toEqual({ prompt: 'UN PERRO', steps: 4 });
+    expect(calledUrls.some((url) => url.includes('nvidia.com'))).toBe(false);
+
+    // Attached image should still go to Vision analysis, not text-to-image generation.
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const visionResult = await executeAiChat({
+      provider: 'auto',
+      messages: [{ role: 'user', content: 'crea una imagen similar o descríbela' }],
+      imageDataUrl: tinyPng,
+    });
+    expect(visionResult.providerUsed).toBe('nvidia');
+    expect(visionResult.generatedImageDataUrl).toBeUndefined();
+
+    // Verify HTTP SSE endpoint streams event: image without leaking Cloudflare credentials.
+    const app = express();
+    app.use(express.json({ limit: '12mb' }));
+    registerAiChatRoutes(app);
+    const server: Server = await new Promise((resolve) => {
+      const httpServer = createServer(app);
+      httpServer.listen(0, '127.0.0.1', () => resolve(httpServer));
+    });
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const sseRes = await fetch(`${base}/api/aichat/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({
+          provider: 'cloudflare',
+          model: CLOUDFLARE_IMAGE_MODEL,
+          stream: true,
+          messages: [{ role: 'user', content: 'un perro en la montaña' }],
+        }),
+      });
+      const sseText = await sseRes.text();
+      expect(sseRes.status).toBe(200);
+      expect(sseText).toContain('event: meta');
+      expect(sseText).toContain(CLOUDFLARE_IMAGE_MODEL);
+      expect(sseText).toContain('event: image');
+      expect(sseText).toContain('data:image/jpeg;base64,');
+      expect(sseText).toContain('event: done');
+      expect(sseText).not.toContain('cf-account-secret-999');
+      expect(sseText).not.toContain('cf-token-secret-999');
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

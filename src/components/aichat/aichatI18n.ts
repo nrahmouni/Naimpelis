@@ -28,6 +28,7 @@ const labels: Record<string, Copy> = {
   'Kilo Free': c('Kilo gratuito', 'Kilo gratuït', 'Kilo Free'),
   'OVHcloud Anonymous': c('OVHcloud anónimo', 'OVHcloud anònim', 'OVHcloud Anonymous'),
   Vision: c('Visión', 'Visió', 'Vision'),
+  'Image Gen': c('Generación de imágenes', 'Generació d’imatges', 'Image generation'),
   'Ultra-Fast': c('Ultrarrápido', 'Ultraràpid', 'Ultra-Fast'),
   'Free daily': c('Gratis cada día', 'Gratis cada dia', 'Free daily'),
   'AMD Free': c('AMD gratuito', 'AMD gratuït', 'AMD Free'),
@@ -79,6 +80,8 @@ const messages: Copy[] = [
   c('Ningún proveedor gratuito de Auto pudo responder.', 'Cap proveïdor gratuït d’Auto ha pogut respondre.', 'No free Auto provider could respond.'),
   c('No se pudo abrir el stream de AICHAT.', 'No s’ha pogut iniciar la resposta d’AICHAT.', 'Could not start the AICHAT response.'),
   c('No se pudo completar la solicitud de AICHAT.', 'No s’ha pogut completar la sol·licitud d’AICHAT.', 'Could not complete the AICHAT request.'),
+  c('Describe la imagen que quieres generar.', 'Descriu la imatge que vols generar.', 'Describe the image you want to generate.'),
+  c('No se pudo generar la imagen.', 'No s’ha pogut generar la imatge.', 'Could not generate the image.'),
   c('Failed to fetch', 'Error de xarxa', 'Network error'),
   c('Load failed', 'Error de xarxa', 'Network error'),
 ];
@@ -103,6 +106,8 @@ const patterns: Array<[RegExp, (m: RegExpMatchArray) => Copy]> = [
   [/^(.+?) cortó el stream: (.*)$/s, m => c(m[0], `${m[1]} ha tallat la resposta: ${m[2]}`, `${m[1]} interrupted the response: ${m[2]}`)],
   [/^(.+?) abrió el stream sin texto visible\.$/, m => c(m[0], `${m[1]} ha iniciat la resposta sense text visible.`, `${m[1]} started a response without visible text.`)],
   [/^(.+?) no pudo iniciar el stream\.$/, m => c(m[0], `${m[1]} no ha pogut iniciar la resposta.`, `${m[1]} could not start the response.`)],
+  [/^(.+?) no está configurado para generar imágenes\.$/, m => c(m[0], `${m[1]} no està configurat per generar imatges.`, `${m[1]} is not configured for image generation.`)],
+  [/^(.+?) no devolvió una imagen válida\.$/, m => c(m[0], `${m[1]} no ha retornat una imatge vàlida.`, `${m[1]} did not return a valid image.`)],
 ];
 
 export function localizeAiChatMessage(lang: AppLanguage, message: string): string {

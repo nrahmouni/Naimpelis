@@ -47,6 +47,7 @@ export const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
 export const GROQ_FAST_MODEL = 'openai/gpt-oss-20b';
 export const GROQ_QWEN_MODEL = 'qwen/qwen3.8-27b';
 export const CLOUDFLARE_DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+export const CLOUDFLARE_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 export const KILO_DEFAULT_MODEL = 'kilo-auto/free';
 export const OVH_DEFAULT_MODEL = 'Qwen3.8-27B';
 export const OVH_VISION_MODEL = 'qwen3-vl-30b-a3b';
@@ -90,6 +91,7 @@ export interface AiChatRuntimeTarget {
   apiKey: string;
   anonymous?: boolean;
   vision: boolean;
+  imageGen?: boolean;
 }
 
 interface ModelDraft {
@@ -159,6 +161,14 @@ export function cloudflareHealthUrl(): string {
   const account = envValue('CLOUDFLARE_ACCOUNT_ID');
   if (!account) return '';
   return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/models/search?name=llama-3.3-70b-instruct-fp8-fast`;
+}
+
+export function cloudflareImageRunUrl(modelId: string): string {
+  const account = envValue('CLOUDFLARE_ACCOUNT_ID');
+  if (!account) return '';
+  const cleanModel = modelId.trim().replace(/^\/+/, '');
+  if (!cleanModel.startsWith('@cf/')) return '';
+  return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${cleanModel}`;
 }
 
 export function isOptionalProvider(providerId: Exclude<AiChatProviderId, 'auto'>): boolean {
@@ -251,7 +261,19 @@ function cloudflareModels(): string[] {
     envValue('CLOUDFLARE_AI_MODEL') || CLOUDFLARE_DEFAULT_MODEL,
     CLOUDFLARE_DEFAULT_MODEL,
     ...splitList(envValue('CLOUDFLARE_AI_MODELS')),
-  ]).filter((model) => model.startsWith('@cf/') && !looksPaidModel(model));
+  ]).filter((model) => model.startsWith('@cf/') && !looksPaidModel(model) && !isCloudflareImageModel(model));
+}
+
+function isCloudflareImageModel(modelId: string): boolean {
+  return /flux|stable-diffusion|dreamshaper|lucid-origin/i.test(modelId);
+}
+
+function cloudflareImageModels(): string[] {
+  const configured = envValue('CLOUDFLARE_IMAGE_MODEL');
+  return unique([
+    configured && configured.startsWith('@cf/') ? configured : CLOUDFLARE_IMAGE_MODEL,
+    CLOUDFLARE_IMAGE_MODEL,
+  ]).filter((model) => model.startsWith('@cf/') && !looksPaidModel(model) && !/sdxl-lightning|stable-diffusion-xl-lightning/i.test(model));
 }
 
 function amdModels(): string[] {
@@ -332,8 +354,8 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         priority: 30 + index,
         tags: ['Ultra-Fast', 'Groq'],
       }));
-    case 'cloudflare':
-      return cloudflareModels().map((modelId, index) => ({
+    case 'cloudflare': {
+      const textDrafts: ModelDraft[] = cloudflareModels().map((modelId, index) => ({
         providerId,
         providerLabel: 'Cloudflare Workers AI',
         modelId,
@@ -344,6 +366,19 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         priority: 40 + index,
         tags: ['Workers AI', 'Free daily'],
       }));
+      const imageDrafts: ModelDraft[] = cloudflareImageModels().map((modelId, index) => ({
+        providerId,
+        providerLabel: 'Cloudflare Workers AI',
+        modelId,
+        label: modelId === CLOUDFLARE_IMAGE_MODEL ? 'FLUX.1 Schnell' : modelId.replace('@cf/', ''),
+        capabilities: ['image-gen', 'fast'],
+        contextWindow: null,
+        contextLabel: 'Imagen',
+        priority: 45 + index,
+        tags: ['Image Gen', 'Free daily'],
+      }));
+      return [...textDrafts, ...imageDrafts];
+    }
     case 'amd-factory':
       if (!amdTokenFactoryConfigured()) return [];
       return amdFactoryModels().map((modelId, index) => ({
@@ -485,6 +520,7 @@ export function resolveRuntimeTarget(
   if (!selected) return null;
 
   const vision = selected.capabilities.includes('vision');
+  const imageGen = selected.capabilities.includes('image-gen');
   switch (providerId) {
     case 'kaggle':
       return {
@@ -531,6 +567,7 @@ export function resolveRuntimeTarget(
         baseUrl: cloudflareBaseUrl(),
         apiKey: envValue('CLOUDFLARE_API_TOKEN'),
         vision,
+        imageGen,
       };
     case 'amd':
       return {
@@ -635,6 +672,7 @@ export function listPublicModels(
         contextLabel: draft.contextLabel,
         priority: draft.priority,
         vision: draft.capabilities.includes('vision'),
+        imageGen: draft.capabilities.includes('image-gen'),
         tags: draft.tags,
         liveDetail: overlay?.detail,
       });
@@ -644,7 +682,21 @@ export function listPublicModels(
 }
 
 export function defaultModelForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): string | null {
-  return draftsForProvider(providerId)[0]?.modelId || null;
+  return draftsForProvider(providerId).find((draft) => !draft.capabilities.includes('image-gen'))?.modelId
+    || draftsForProvider(providerId)[0]?.modelId
+    || null;
+}
+
+export function findImageGenTargets(): AiChatRuntimeTarget[] {
+  const targets: AiChatRuntimeTarget[] = [];
+  for (const providerId of [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS]) {
+    const drafts = draftsForProvider(providerId).filter((draft) => draft.capabilities.includes('image-gen'));
+    for (const draft of drafts) {
+      const target = resolveRuntimeTarget(providerId, draft.modelId);
+      if (target) targets.push(target);
+    }
+  }
+  return targets;
 }
 
 export function findVisionTarget(providerId?: Exclude<AiChatProviderId, 'auto'>): AiChatRuntimeTarget | null {

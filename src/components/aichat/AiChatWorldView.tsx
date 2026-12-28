@@ -365,37 +365,53 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         const decoder = new TextDecoder();
         const parser = createSseParser();
         let reply = '';
+        let generatedImageDataUrl: string | null = null;
         let providerUsed = requestProvider;
         let modelUsed = requestModel || '';
         let streamError: string | null = null;
 
+        const handleEvent = (event: { event: string; data: string }) => {
+          if (event.event === 'meta') {
+            try {
+              const meta = JSON.parse(event.data) as { providerUsed?: string; modelUsed?: string };
+              providerUsed = meta.providerUsed || providerUsed;
+              modelUsed = meta.modelUsed || modelUsed;
+            } catch {
+              // ignore malformed meta
+            }
+            return;
+          }
+          if (event.event === 'image') {
+            try {
+              const payload = JSON.parse(event.data) as { imageDataUrl?: string };
+              if (typeof payload.imageDataUrl === 'string' && payload.imageDataUrl.startsWith('data:image/')) {
+                generatedImageDataUrl = payload.imageDataUrl;
+              }
+            } catch {
+              // ignore malformed image event
+            }
+            return;
+          }
+          if (event.event === 'error') {
+            try {
+              const payload = JSON.parse(event.data) as { error?: string };
+              streamError = lm(payload.error || event.data);
+            } catch {
+              streamError = lm(event.data || t('El stream se interrumpió.', 'La resposta s’ha interromput.', 'The response was interrupted.'));
+            }
+            return;
+          }
+          if (event.event === 'done') return;
+          const delta = extractDeltaContent(event.data);
+          if (delta) {
+            reply += delta;
+            setStreamingText(reply);
+          }
+        };
+
         const consume = (chunk: string) => {
           for (const event of parser.push(chunk)) {
-            if (event.event === 'meta') {
-              try {
-                const meta = JSON.parse(event.data) as { providerUsed?: string; modelUsed?: string };
-                providerUsed = meta.providerUsed || providerUsed;
-                modelUsed = meta.modelUsed || modelUsed;
-              } catch {
-                // ignore malformed meta
-              }
-              continue;
-            }
-            if (event.event === 'error') {
-              try {
-                const payload = JSON.parse(event.data) as { error?: string };
-                streamError = lm(payload.error || event.data);
-              } catch {
-                streamError = lm(event.data || t('El stream se interrumpió.', 'La resposta s’ha interromput.', 'The response was interrupted.'));
-              }
-              continue;
-            }
-            if (event.event === 'done') continue;
-            const delta = extractDeltaContent(event.data);
-            if (delta) {
-              reply += delta;
-              setStreamingText(reply);
-            }
+            handleEvent(event);
           }
         };
 
@@ -406,11 +422,10 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         }
         consume(decoder.decode());
         for (const event of parser.flush()) {
-          if (event.event === 'error') streamError = lm(event.data);
-          else reply += extractDeltaContent(event.data);
+          handleEvent(event);
         }
 
-        if (streamError && !reply.trim()) {
+        if (streamError && !reply.trim() && !generatedImageDataUrl) {
           const assistant: AiChatStoredMessage = {
             id: `m_${Date.now()}_err`,
             role: 'assistant',
@@ -429,15 +444,17 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
           return;
         }
 
+        const hasOutput = Boolean(reply.trim() || generatedImageDataUrl);
         const assistant: AiChatStoredMessage = {
           id: `m_${Date.now()}_a`,
           role: 'assistant',
-          content: reply.trim() || streamError || t('Sin respuesta.', 'Sense resposta.', 'No response.'),
+          content: reply.trim() || (generatedImageDataUrl ? t('Imagen generada.', 'Imatge generada.', 'Generated image.') : (streamError || t('Sin respuesta.', 'Sense resposta.', 'No response.'))),
           createdAt: Date.now(),
           providerUsed,
           modelUsed,
           latencyMs: Date.now() - started,
-          error: reply.trim() ? undefined : (streamError || 'empty'),
+          imageDataUrl: generatedImageDataUrl || undefined,
+          error: hasOutput ? undefined : (streamError || 'empty'),
         };
         setLastLatency(assistant.latencyMs ?? null);
         persist(
@@ -447,7 +464,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               : thread,
           ),
         );
-        if (!reply.trim()) setErrorBanner(t('El modelo no devolvió texto visible. Puedes reintentar con Auto.', 'El model no ha retornat text visible. Pots tornar-ho a provar amb Auto.', 'The model returned no visible text. You can retry with Auto.'));
+        if (!hasOutput) setErrorBanner(t('El modelo no devolvió texto visible. Puedes reintentar con Auto.', 'El model no ha retornat text visible. Pots tornar-ho a provar amb Auto.', 'The model returned no visible text. You can retry with Auto.'));
       }
     } catch (error) {
       if ((error as { name?: string }).name !== 'AbortError') {
@@ -567,7 +584,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   const toggleArena = (enabled: boolean) => {
     setArena(enabled);
     if (enabled && arenaPicks.length < 2) {
-      setArenaPicks(models.filter((item) => item.configured)
+      setArenaPicks(models.filter((item) => item.configured && !item.imageGen)
         .sort((a, b) => Number(b.live === 'online') - Number(a.live === 'online'))
         .slice(0, 2).map((item) => item.id));
     }
@@ -602,7 +619,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 {t('Elige entre 2 y 3 modelos', 'Tria entre 2 i 3 models', 'Choose 2 or 3 models')} ({arenaPicks.length}/3)
               </p>
               <div className="aichat-compare-list">
-                {models.filter((item) => item.configured).map((item) => {
+                {models.filter((item) => item.configured && !item.imageGen).map((item) => {
                   const checked = arenaPicks.includes(item.id);
                   return (
                     <button
@@ -948,10 +965,24 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               </div>
             ) : null}
 
-            {active?.messages.map((message) => (
+            {active?.messages.map((message) => {
+              const imageExt = message.imageDataUrl?.startsWith('data:image/png')
+                ? 'png'
+                : message.imageDataUrl?.startsWith('data:image/webp')
+                  ? 'webp'
+                  : 'jpg';
+              return (
               <article key={message.id} className={`aichat-bubble ${message.role}`}>
                 {message.imageDataUrl ? (
-                  <img src={message.imageDataUrl} alt="" className="max-h-48 rounded-xl mb-2 border border-white/10" />
+                  <img
+                    src={message.imageDataUrl}
+                    alt={message.role === 'assistant' ? message.content : t('Imagen adjunta', 'Imatge adjunta', 'Attached image')}
+                    className={
+                      message.role === 'assistant'
+                        ? 'block w-auto max-w-full max-h-[420px] object-contain rounded-xl mb-2.5 border border-white/10'
+                        : 'max-h-48 rounded-xl mb-2 border border-white/10'
+                    }
+                  />
                 ) : null}
                 {message.role === 'assistant' ? <AiChatMarkdown lang={lang} content={message.error ? lm(message.content) : message.content} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.content}</p>}
                 <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-zinc-400">
@@ -960,6 +991,15 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                   {message.latencyMs != null ? <span>{message.latencyMs} ms</span> : null}
                   {message.role === 'assistant' ? (
                     <>
+                      {message.imageDataUrl ? (
+                        <a
+                          href={message.imageDataUrl}
+                          download={`aichat-${message.id}.${imageExt}`}
+                          className="inline-flex items-center gap-1 hover:text-white"
+                        >
+                          <Download className="w-3 h-3" aria-hidden="true" /> {t('Descargar imagen', 'Descarregar imatge', 'Download image')}
+                        </a>
+                      ) : null}
                       <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => void navigator.clipboard.writeText(message.content)}>
                         <Copy className="w-3 h-3" /> {t('Copiar', 'Copiar', 'Copy')}
                       </button>
@@ -975,7 +1015,8 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                   ) : null}
                 </div>
               </article>
-            ))}
+              );
+            })}
 
             {busy && streamingText ? (
               <article className="aichat-bubble assistant">
@@ -1006,7 +1047,13 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               </div>
             ) : null}
 
-            {busy && !streamingText ? <p className="text-xs text-zinc-400 px-1">{t('Pensando…', 'Pensant…', 'Thinking…')}</p> : null}
+            {busy && !streamingText ? (
+              <p className="text-xs text-zinc-400 px-1">
+                {selectedModel?.imageGen
+                  ? t('Generando imagen…', 'Generant imatge…', 'Generating image…')
+                  : t('Pensando…', 'Pensant…', 'Thinking…')}
+              </p>
+            ) : null}
           </div>
 
           <div className="aichat-composer">

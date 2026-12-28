@@ -1,4 +1,4 @@
-export type AiChatCapability = 'text' | 'vision' | 'long-context' | 'fast' | 'reasoning';
+export type AiChatCapability = 'text' | 'vision' | 'image-gen' | 'long-context' | 'fast' | 'reasoning';
 
 export type AiChatLiveStatus =
   | 'idle'
@@ -41,6 +41,7 @@ export interface AiChatPublicModel {
   contextLabel: string;
   priority: number;
   vision: boolean;
+  imageGen?: boolean;
   tags: string[];
   liveDetail?: string;
 }

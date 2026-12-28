@@ -56,12 +56,38 @@ export function loadThreads(): AiChatThread[] {
   }
 }
 
+function stripOlderImages(threads: AiChatThread[], keepNewest: number): AiChatThread[] {
+  let kept = 0;
+  return threads.map((thread) => {
+    const messages = [...thread.messages];
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (!messages[i].imageDataUrl) continue;
+      if (kept < keepNewest) {
+        kept += 1;
+      } else {
+        const { imageDataUrl: _omitted, ...rest } = messages[i];
+        messages[i] = rest;
+      }
+    }
+    return { ...thread, messages };
+  });
+}
+
 export function saveThreads(threads: AiChatThread[]): void {
   if (typeof localStorage === 'undefined') return;
+  const bounded = threads.slice(0, 40);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(threads.slice(0, 40)));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(bounded));
   } catch {
-    // ignore quota / private mode
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stripOlderImages(bounded, 3)));
+    } catch {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stripOlderImages(bounded, 0)));
+      } catch {
+        // ignore quota / private mode
+      }
+    }
   }
 }
 

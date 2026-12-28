@@ -15,7 +15,9 @@ import {
 import {
   autoCascadeTargets,
   cloudflareHealthUrl,
+  cloudflareImageRunUrl,
   defaultModelForProvider,
+  findImageGenTargets,
   findVisionTarget,
   isProviderConfigured,
   isKnownProviderId,
@@ -26,6 +28,12 @@ import {
   resolveRuntimeTarget,
   type AiChatRuntimeTarget,
 } from './aichatCatalog.ts';
+import {
+  buildImageSseStream,
+  decodeCloudflareImageToDataUrl,
+  detectImageGenerationIntent,
+  extractImagePrompt,
+} from './aichatImageGen.ts';
 import { kaggleTpuApiKey, readKaggleTpuHealth } from '../kaggleTpuProvider.ts';
 import { formatCatalogContext, searchAiChatCatalog } from './aichatCatalogContext.ts';
 import { collectConfiguredSecrets, publicErrorMessage, redactSecrets } from './aichatSecrets.ts';
@@ -58,6 +66,7 @@ export interface AiChatResult {
   tokenUsage: AiChatTokenUsage | null;
   fallbackChain: AiChatFallbackStep[];
   catalogHits?: number;
+  generatedImageDataUrl?: string;
 }
 
 export class AiChatError extends Error {
@@ -489,6 +498,134 @@ async function callTarget(
   }
 }
 
+const AICHAT_IMAGE_GEN_TIMEOUT_MS = 45_000;
+
+function lastUserPrompt(messages: AiChatMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user' && messages[i].content.trim()) {
+      return messages[i].content.trim();
+    }
+  }
+  return '';
+}
+
+async function generateImageWithTarget(
+  target: AiChatRuntimeTarget,
+  rawPrompt: string,
+  parentSignal?: AbortSignal,
+): Promise<{ dataUrl: string; replyText: string; latencyMs: number }> {
+  const prompt = extractImagePrompt(rawPrompt);
+  if (!prompt) {
+    throw new AiChatError(400, 'Describe la imagen que quieres generar.', false);
+  }
+  const url = target.providerId === 'cloudflare' ? cloudflareImageRunUrl(target.modelId) : '';
+  if (!url) {
+    throw new AiChatError(503, `${target.providerLabel} no está configurado para generar imágenes.`, false);
+  }
+
+  const started = Date.now();
+  const controller = new AbortController();
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (parentSignal) {
+    if (parentSignal.aborted) controller.abort();
+    else parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, AICHAT_IMAGE_GEN_TIMEOUT_MS);
+
+  try {
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          Authorization: `Bearer ${target.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ prompt, steps: 4 }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (parentSignal?.aborted) throw error;
+      if (timedOut || isTimeoutError(error)) {
+        throw new AiChatError(504, timeoutMessage(target));
+      }
+      throw new AiChatError(502, publicErrorMessage(error, `${target.providerLabel} no respondió.`));
+    }
+
+    if (!response.ok) {
+      const snippet = await readErrorSnippet(response);
+      throw new AiChatError(
+        response.status,
+        `${target.providerLabel} respondió ${response.status}${snippet ? `: ${snippet}` : ''}`,
+      );
+    }
+
+    const buf = Buffer.from(await response.arrayBuffer());
+    const dataUrl = decodeCloudflareImageToDataUrl(response.headers.get('content-type') || '', buf);
+    if (!dataUrl) {
+      throw new AiChatError(502, `${target.providerLabel} no devolvió una imagen válida.`);
+    }
+
+    return {
+      dataUrl,
+      replyText: `Imagen generada: ${prompt}`,
+      latencyMs: Date.now() - started,
+    };
+  } finally {
+    clearTimeout(timer);
+    if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
+  }
+}
+
+async function runImageGenTargets(
+  targets: AiChatRuntimeTarget[],
+  rawPrompt: string,
+  fallbackChain: AiChatFallbackStep[],
+  signal?: AbortSignal,
+): Promise<{
+  target: AiChatRuntimeTarget;
+  dataUrl: string;
+  replyText: string;
+  latencyMs: number;
+}> {
+  let lastError: unknown;
+  for (const target of targets) {
+    try {
+      const generated = await generateImageWithTarget(target, rawPrompt, signal);
+      recordOutcome(target, true, 200, 'Online');
+      fallbackChain.push({
+        providerId: target.providerId,
+        modelId: target.modelId,
+        ok: true,
+        latencyMs: generated.latencyMs,
+      });
+      return { target, ...generated };
+    } catch (error) {
+      lastError = error;
+      const status = error instanceof AiChatError ? error.status : isTimeoutError(error) ? 504 : 502;
+      recordOutcome(target, false, status, publicErrorMessage(error));
+      fallbackChain.push({
+        providerId: target.providerId,
+        modelId: target.modelId,
+        ok: false,
+        status,
+        reason: publicErrorMessage(error),
+      });
+    }
+  }
+  throw new AiChatError(
+    lastError instanceof AiChatError ? lastError.status : 502,
+    publicErrorMessage(lastError, 'No se pudo generar la imagen.'),
+    false,
+    fallbackChain,
+  );
+}
+
 async function prepareConversation(req: AiChatRequest): Promise<{
   messages: AiChatMessage[];
   systemPrompt: string;
@@ -808,6 +945,19 @@ export async function executeAiChat(req: AiChatRequest): Promise<AiChatResult> {
 
   if (!useAuto) {
     const target = pickForcedTarget(provider, req.model, wantsVision);
+    if (target.imageGen) {
+      const generated = await runImageGenTargets([target], lastUserPrompt(prepared.messages), fallbackChain, req.signal);
+      return {
+        reply: generated.replyText,
+        providerUsed: generated.target.providerId,
+        modelUsed: generated.target.modelId,
+        latencyMs: generated.latencyMs,
+        tokenUsage: null,
+        fallbackChain,
+        catalogHits: prepared.catalogHits,
+        generatedImageDataUrl: generated.dataUrl,
+      };
+    }
     try {
       const result = await attempt(target);
       return {
@@ -859,6 +1009,24 @@ export async function executeAiChat(req: AiChatRequest): Promise<AiChatResult> {
         true,
         [{ providerId: target.providerId, modelId: target.modelId, ok: false, status, reason: publicErrorMessage(error) }],
       );
+    }
+  }
+
+  const promptText = lastUserPrompt(prepared.messages);
+  if (!wantsVision && detectImageGenerationIntent(promptText)) {
+    const imageTargets = findImageGenTargets();
+    if (imageTargets.length) {
+      const generated = await runImageGenTargets(imageTargets, promptText, fallbackChain, req.signal);
+      return {
+        reply: generated.replyText,
+        providerUsed: generated.target.providerId,
+        modelUsed: generated.target.modelId,
+        latencyMs: Date.now() - started,
+        tokenUsage: null,
+        fallbackChain,
+        catalogHits: prepared.catalogHits,
+        generatedImageDataUrl: generated.dataUrl,
+      };
     }
   }
 
@@ -962,6 +1130,30 @@ export async function openAiChatStream(req: AiChatRequest): Promise<{
   const fallbackChain: AiChatFallbackStep[] = [];
   const started = Date.now();
   const useAuto = provider === 'auto' || Boolean(req.autoFallback);
+  const promptText = lastUserPrompt(prepared.messages);
+
+  if (!useAuto) {
+    const forced = pickForcedTarget(provider, req.model, wantsVision);
+    if (forced.imageGen) {
+      const generated = await runImageGenTargets([forced], promptText, fallbackChain, req.signal);
+      return {
+        target: generated.target,
+        body: buildImageSseStream({ dataUrl: generated.dataUrl, replyText: generated.replyText }),
+        fallbackChain,
+      };
+    }
+  } else if (!wantsVision && detectImageGenerationIntent(promptText)) {
+    const imageTargets = findImageGenTargets();
+    if (imageTargets.length) {
+      const generated = await runImageGenTargets(imageTargets, promptText, fallbackChain, req.signal);
+      return {
+        target: generated.target,
+        body: buildImageSseStream({ dataUrl: generated.dataUrl, replyText: generated.replyText }),
+        fallbackChain,
+      };
+    }
+  }
+
   const rawTargets = useAuto
     ? autoCascadeTargets({ vision: wantsVision })
     : [pickForcedTarget(provider, req.model, wantsVision)];

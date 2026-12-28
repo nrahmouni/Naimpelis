@@ -21,7 +21,11 @@ describe('AICHAT localization', () => {
     expect(statusLabel('en', 'queued')).toBe('Queued');
     expect(statusLabel('ca', 'unconfigured')).toBe('Sense configurar');
     expect(catalogLabel('es', 'Free daily')).toBe('Gratis cada día');
+    expect(catalogLabel('es', 'Image Gen')).toBe('Generación de imágenes');
+    expect(catalogLabel('ca', 'Image Gen')).toBe('Generació d’imatges');
+    expect(catalogLabel('en', 'Image Gen')).toBe('Image generation');
     expect(localizeAiChatMessage('en', 'NVIDIA NIM devolvió una respuesta vacía.')).toBe('NVIDIA NIM returned an empty response.');
+    expect(localizeAiChatMessage('en', 'Cloudflare Workers AI no devolvió una imagen válida.')).toBe('Cloudflare Workers AI did not return a valid image.');
     expect(localizeAiChatMessage('ca', 'Sin configurar')).toBe('Sense configurar');
     expect(localizeAiChatMessage('es', 'Failed to fetch')).toBe('Error de red');
   });
