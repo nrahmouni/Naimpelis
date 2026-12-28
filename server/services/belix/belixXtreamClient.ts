@@ -13,7 +13,7 @@ import { LruTtlCache } from '../../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { CHROME_UA, curlGetText } from '../../extractors/httpHelpers.ts';
-import { getActiveDvbSessionPath } from '../../routes/proxies/dvbTranscoder.ts';
+import { getActiveDvbSessionPath } from '../dvbLiveSessionStore.ts';
 import {
   clearBelixOpaqueCaches,
   fetchBelixOpaqueSegment,

@@ -140,10 +140,14 @@ function sendJson(ws: WebSocket, payload: Record<string, unknown>) {
   }
 }
 
+export interface GeminiLiveBridge {
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
+}
+
 export function setupGeminiLiveWebSocket(
   _httpServer: HttpServer,
   deps: GeminiLiveDeps
-) {
+): GeminiLiveBridge {
   const liveWss = new WebSocketServer({ noServer: true });
 
   liveWss.on('connection', async (clientWs, req) => {

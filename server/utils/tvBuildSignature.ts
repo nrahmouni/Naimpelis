@@ -58,6 +58,7 @@ function computeTvBuildSignature(resolvedRoot: string, isProd: boolean): string 
     path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbLiveHandler.ts'),
     path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbCodecProbe.ts'),
     path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbTranscoder.ts'),
+    path.resolve(resolvedRoot, 'server', 'services', 'dvbLiveSessionStore.ts'),
     path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'hlsProxyHandler.ts'),
     path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'tsProxyHandler.ts'),
     path.resolve(resolvedRoot, 'server', 'services', 'prePlaybackVerifier.ts'),

@@ -1,5 +1,5 @@
 import { isDvbHeadendStream } from '../extractors/httpHelpers.ts';
-import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
+import { getActiveDvbSessionCount } from './dvbLiveSessionStore.ts';
 import { runtimeMetrics } from './runtimeMetricsCollector.ts';
 import { getTurboStreamSnapshot } from '../routes/proxies/turboStreamProxy.ts';
 

@@ -11,9 +11,9 @@ import { inspectHlsPlaylistStructure } from '../../routes/proxies/hlsPlaylistVal
 import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpers.ts';
 import {
   ensureLiveDvbCleanHlsSession,
-  getActiveDvbSessionPath,
   readLiveDvbPlaylistForIptv,
 } from '../../routes/proxies/dvbTranscoder.ts';
+import { getActiveDvbSessionPath } from '../dvbLiveSessionStore.ts';
 import {
   isPromoTrapStream,
   quarantinePromoTrapStream,

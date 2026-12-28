@@ -2,22 +2,8 @@ import type http from 'http';
 import type { WebSocketServer } from 'ws';
 import { emitStructuredLog, logger } from '../utils/logger.ts';
 import { createGracefulShutdownHandler } from '../utils/gracefulShutdown.ts';
-import { serverMetricsCollector } from '../services/serverMetricsService.ts';
-import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
-import { stopCatalogRefreshScheduler } from '../services/catalogRefreshService.ts';
-import { livePushHub } from '../services/livePushHub.ts';
-import { workerBridge } from '../services/workerBridge.ts';
-import { roomPubSubBridge } from '../services/roomPubSubBridge.ts';
-import { destroyAllLiveDvbSessions } from '../routes/proxies/dvbTranscoder.ts';
-import { shutdownAllMatchEventWatchers } from '../services/liveGoalStreamService.ts';
-import { stopTeamAutoGoalDvrService } from '../services/teamAutoGoalDvrService.ts';
-import { shutdownAllGoalVaultWatchers } from '../services/matchGoalVaultService.ts';
-import { closeTelemetryStore } from '../services/telemetryStore.ts';
 import { closeAllActiveStreams } from '../utils/activeStreamRegistry.ts';
-import {
-  startRuntimeWarmupAndSchedulers,
-  type WarmupSchedulerHandle,
-} from './runtimeWarmup.ts';
+import type { WarmupSchedulerHandle } from './runtimeWarmup.ts';
 
 let serverShuttingDown = false;
 
@@ -38,7 +24,19 @@ export function bindHttpServerWithRetry(params: {
   function bindHttpServer() {
     httpServer.listen(port, '0.0.0.0', () => {
       logger.info({ port, env: nodeEnv }, 'naim_cine_engine_started');
-      onStarted(startRuntimeWarmupAndSchedulers());
+      void import('./runtimeWarmup.ts')
+        .then(({ startRuntimeWarmupAndSchedulers }) => {
+          if (serverShuttingDown) return;
+          const handle = startRuntimeWarmupAndSchedulers();
+          if (serverShuttingDown) {
+            handle.stop();
+            return;
+          }
+          onStarted(handle);
+        })
+        .catch((err) => {
+          logger.error({ err }, 'runtime_warmup_load_error');
+        });
     });
   }
 
@@ -82,13 +80,7 @@ export function installServerProcessLifecycle(params: {
         serverShuttingDown = true;
         getWarmupHandle()?.stop();
         clearWarmupHandle();
-        serverMetricsCollector.stop();
       },
-      () => channelHealthMonitor.stopScheduler(),
-      () => stopCatalogRefreshScheduler(),
-      () => livePushHub.stop(),
-      () => workerBridge.stop(),
-      () => roomPubSubBridge.stopSyncLoop(),
     ],
     closeStreams: [
       () => {
@@ -96,13 +88,36 @@ export function installServerProcessLifecycle(params: {
       },
     ],
     cleanupSessions: [
-      () => {
-        destroyAllLiveDvbSessions();
-        shutdownAllMatchEventWatchers();
-        stopTeamAutoGoalDvrService();
-        shutdownAllGoalVaultWatchers();
+      async () => {
+        const cleanupTasks: Array<() => Promise<unknown>> = [
+          () =>
+            import('../services/dvbLiveSessionStore.ts').then((m) => {
+              m.shutdownDvbLiveSessions();
+            }),
+          () =>
+            import('../services/liveGoalStreamService.ts').then((m) => {
+              m.shutdownAllMatchEventWatchers();
+            }),
+          () =>
+            import('../services/teamAutoGoalDvrService.ts').then((m) => {
+              m.stopTeamAutoGoalDvrService();
+            }),
+          () =>
+            import('../services/matchGoalVaultService.ts').then((m) => {
+              m.shutdownAllGoalVaultWatchers();
+            }),
+        ];
+        const results = await Promise.allSettled(cleanupTasks.map((run) => run()));
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            logger.warn({ err: result.reason }, 'graceful_shutdown_cleanup_task_error');
+          }
+        }
       },
-      () => closeTelemetryStore(),
+      async () => {
+        const { closeTelemetryStore } = await import('../services/telemetryStore.ts');
+        await closeTelemetryStore();
+      },
     ],
   });
 

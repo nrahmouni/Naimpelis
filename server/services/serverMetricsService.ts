@@ -15,7 +15,7 @@ import { getCineStudioRuntimeSummary } from './cineStudioProjectService.ts';
 import { getClipRenderQueueStats } from './clipFfmpegRenderer.ts';
 import { getMediaPlaneSnapshot } from './mediaPlaneRouter.ts';
 import { runtimeMetrics } from './runtimeMetricsCollector.ts';
-import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
+import { getActiveDvbSessionCount } from './dvbLiveSessionStore.ts';
 
 export interface ServerMetricsPoint extends PersistedServerMetricsPoint {
   redisReady: boolean;

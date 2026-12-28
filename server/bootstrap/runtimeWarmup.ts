@@ -54,6 +54,7 @@ import { fetchFutbolVivoCatalog } from '../services/futbolVivoService.ts';
 import {
   hydrateCatalogIndexFromPersistence,
   startCatalogRefreshScheduler,
+  stopCatalogRefreshScheduler,
 } from '../services/catalogRefreshService.ts';
 import {
   getEditorialCollections,
@@ -318,6 +319,12 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
       stopDeploySignalAuditScheduler();
       stopSignalLearningEngine();
       stopBarcaMadridAutoGoalVaultScheduler();
+      stopCatalogRefreshScheduler();
+      serverMetricsCollector.stop();
+      channelHealthMonitor.stopScheduler();
+      livePushHub.stop();
+      workerBridge.stop();
+      roomPubSubBridge.stopSyncLoop();
     },
   };
 }

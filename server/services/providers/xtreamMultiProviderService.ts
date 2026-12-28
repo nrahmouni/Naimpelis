@@ -34,11 +34,13 @@ import { normalizeProviderPlaylist, inspectHlsPlaylistStructure } from '../../ro
 import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpers.ts';
 import {
   ensureLiveDvbCleanHlsSession,
+  readLiveDvbPlaylistForIptv,
+} from '../../routes/proxies/dvbTranscoder.ts';
+import {
   getActiveDvbSessionPath,
   hasActiveDvbSessionForAccount,
   hasActiveDvbSessionForProviderHost,
-  readLiveDvbPlaylistForIptv,
-} from '../../routes/proxies/dvbTranscoder.ts';
+} from '../dvbLiveSessionStore.ts';
 import {
   probeDvbStreamFromBuffer,
   probedStreamCache,

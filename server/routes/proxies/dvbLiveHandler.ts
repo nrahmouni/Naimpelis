@@ -11,6 +11,9 @@ import {
 } from './dvbUpstreamHelpers.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
+import type { DvbSessionUpstreamRecord } from '../../services/dvbLiveSessionStore.ts';
+
+export type { DvbSessionUpstreamRecord } from '../../services/dvbLiveSessionStore.ts';
 
 export interface DvbLiveSessionRef {
   dir: string;
@@ -19,14 +22,6 @@ export interface DvbLiveSessionRef {
   readyPromise: Promise<boolean>;
   dead: boolean;
   startNumber?: number;
-  restartCount?: number;
-}
-
-export interface DvbSessionUpstreamRecord {
-  upstreamUrl: string;
-  profile: 'hd' | 'fast' | 'iptv';
-  referer: string;
-  lastMaxSeq?: number;
   restartCount?: number;
 }
 

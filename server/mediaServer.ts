@@ -12,7 +12,7 @@ import {
 } from './services/teamAutoGoalDvrService.ts';
 import { getMediaPlaneSnapshot } from './services/mediaPlaneRouter.ts';
 import { createGracefulShutdownHandler } from './utils/gracefulShutdown.ts';
-import { destroyAllLiveDvbSessions } from './routes/proxies/dvbTranscoder.ts';
+import { shutdownDvbLiveSessions } from './services/dvbLiveSessionStore.ts';
 
 dns.setDefaultResultOrder('ipv4first');
 
@@ -90,7 +90,7 @@ const shutdown = createGracefulShutdownHandler({
   httpServer,
   cleanupSessions: [
     () => {
-      destroyAllLiveDvbSessions();
+      shutdownDvbLiveSessions();
       stopTeamAutoGoalDvrService();
     },
   ],

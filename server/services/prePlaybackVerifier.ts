@@ -30,8 +30,8 @@ import { isAnyBelixConnected, probeBelixTrackHealth } from './belix/belixXtreamC
 import {
   getActiveDvbSessionPath,
   hasLiveDvbSessionReady,
-  isDvbUpstreamCoolingDown,
-} from '../routes/proxies/dvbTranscoder.ts';
+} from './dvbLiveSessionStore.ts';
+import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import { registeredVodManifestCache } from '../routes/proxies/vodManifestManager.ts';
 import { getIptvChannelById } from '../routes/iptvHelpers/iptvChannelRegistry.ts';
 import {

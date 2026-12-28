@@ -15,11 +15,13 @@ import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import { getQoeRingBufferSnapshot } from './health.ts';
 import { clearAiModelCooldowns } from './aiStudio/shared.ts';
 import {
-  destroyAllLiveDvbSessions,
   dvbAacSegmentCache,
   dvbRollingPlaylistMap,
-  getActiveDvbSessionCount,
 } from './proxies/dvbTranscoder.ts';
+import {
+  destroyAllLiveDvbSessions,
+  getActiveDvbSessionCount,
+} from '../services/dvbLiveSessionStore.ts';
 import { vodHlsManifestCache } from './proxies/vodManifestManager.ts';
 import {
   getCachedFootballBoardSnapshot,

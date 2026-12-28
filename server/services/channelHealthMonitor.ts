@@ -3,10 +3,8 @@ import { emitStructuredLog, logger } from '../utils/logger.ts';
 import { observability, redactSensitiveText } from './observabilityService.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
 import { readJsonFileSync, writeJsonFileAtomic } from './localDataStore.ts';
-import {
-  getActiveDvbSessionCount,
-  isDvbUpstreamCoolingDown,
-} from '../routes/proxies/dvbTranscoder.ts';
+import { getActiveDvbSessionCount } from './dvbLiveSessionStore.ts';
+import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import {
   type ChannelHealthStatus,
   type ChannelHealthSummary,

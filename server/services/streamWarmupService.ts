@@ -23,7 +23,7 @@ import {
   storeWarmSegmentEntry,
   setWarmRawManifest,
 } from '../routes/proxies/liveManifestWarmCache.ts';
-import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
+import { getActiveDvbSessionCount } from './dvbLiveSessionStore.ts';
 import { logger } from '../utils/logger.ts';
 import { BoundedWarmupQueue } from './boundedWarmupQueue.ts';
 import { isProviderViewerActive } from './providers/xtreamMultiProviderService.ts';
