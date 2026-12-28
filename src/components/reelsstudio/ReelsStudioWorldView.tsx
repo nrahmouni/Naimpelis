@@ -107,6 +107,7 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
   const isEn = lang === 'en';
   const t = useCallback((es: string, en: string) => pickLang(lang, { es, ca: es, en }), [lang]);
   const [activeStep, setActiveStep] = useState<StudioStep>(0);
+  const [showOptionalTools, setShowOptionalTools] = useState(false);
   const [workspace, setWorkspace] = useState<ReelsWorkspaceSnapshot | null>(null);
   const [deps, setDeps] = useState<ReelsDependenciesReport | null>(null);
   const [voices, setVoices] = useState<VoiceOption[]>([
@@ -456,12 +457,11 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
     [workspace]
   );
 
-  const steps: Array<{ id: StudioStep; title: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 0, title: t('IA desde cero', 'AI from scratch'), subtitle: t('Prompt o auto-tema', 'Prompt or auto-topic'), icon: Sparkles },
-    { id: 1, title: 'Workspace', subtitle: t('Carpetas y assets', 'Folders & assets'), icon: FolderOpen },
-    { id: 2, title: t('Motor 4/4', 'Engine 4/4'), subtitle: t('Dependencias', 'Dependencies'), icon: Cpu },
-    { id: 3, title: 'estilo.md', subtitle: t('Referencias', 'References'), icon: FileCode2 },
-    { id: 4, title: 'Render', subtitle: t('Generador 9:16', '9:16 Generator'), icon: Clapperboard },
+  const optionalSteps: Array<{ id: StudioStep; title: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 1, title: 'Workspace', subtitle: t('Carpetas opcionales', 'Optional folders'), icon: FolderOpen },
+    { id: 2, title: t('Motor', 'Engine'), subtitle: t('Dependencias', 'Dependencies'), icon: Cpu },
+    { id: 3, title: 'estilo.md', subtitle: t('Referencias opcionales', 'Optional references'), icon: FileCode2 },
+    { id: 4, title: 'Render', subtitle: t('Flujo clásico', 'Classic flow'), icon: Clapperboard },
   ];
 
   const depsRatio = deps ? `${deps.installedCount}/${deps.totalCount}` : '…';
@@ -489,8 +489,8 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
               </div>
               <p className="mt-1 text-sm text-white/70">
                 {t(
-                  'Crea reels 9:16 desde cero con IA gratuita, o usa el flujo clásico con HyperFrames, FFmpeg, Whisper y Edge TTS.',
-                  'Create 9:16 reels from scratch with free AI, or use the classic HyperFrames, FFmpeg, Whisper & Edge TTS flow.'
+                  'Escribe un prompt o deja que la IA elija el tema. Las carpetas, referencias y el render clásico son opcionales.',
+                  'Write a prompt or let AI pick the topic. Folders, references, and the classic render flow are optional.'
                 )}
               </p>
             </div>
@@ -521,34 +521,59 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
           </span>
         </div>
 
-        {/* Studio Tabs */}
-        <div className="rtv-segmented mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-          {steps.map((step) => {
-            const Icon = step.icon;
-            const active = activeStep === step.id;
-            return (
-              <button
-                key={step.id}
-                type="button"
-                aria-selected={active}
-                onClick={() => setActiveStep(step.id)}
-                className={`flex items-center gap-2.5 px-3 py-2.5 text-left transition ${
-                  active ? 'text-white' : 'text-white/65 hover:text-white/90'
-                }`}
-              >
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-bold">
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-xs font-bold">
-                    {step.id === 0 ? step.title : `${step.id}. ${step.title}`}
-                  </span>
-                  <span className="block truncate text-[11px] text-white/55">{step.subtitle}</span>
-                </span>
-              </button>
-            );
-          })}
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-white/70">
+            {t(
+              'No hace falta subir vídeos ni reels de referencia para crear uno desde el prompt.',
+              'You do not need to upload videos or reference reels to create one from a prompt.'
+            )}
+          </p>
+          <button
+            type="button"
+            aria-expanded={showOptionalTools}
+            onClick={() => {
+              setShowOptionalTools((prev) => {
+                const next = !prev;
+                setActiveStep(next ? 1 : 0);
+                return next;
+              });
+            }}
+            className="mg-glass-pill inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white/90 hover:text-white"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            {showOptionalTools
+              ? t('Ocultar herramientas opcionales', 'Hide optional tools')
+              : t('Herramientas opcionales', 'Optional tools')}
+          </button>
         </div>
+
+        {showOptionalTools && (
+          <div className="rtv-segmented mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {optionalSteps.map((step) => {
+              const Icon = step.icon;
+              const active = activeStep === step.id;
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => setActiveStep(step.id)}
+                  className={`flex items-center gap-2.5 px-3 py-2.5 text-left transition ${
+                    active ? 'text-white' : 'text-white/65 hover:text-white/90'
+                  }`}
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-xs font-bold">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-bold">{step.title}</span>
+                    <span className="hidden truncate text-[11px] text-white/55 sm:block">{step.subtitle}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
       {toast && (
@@ -578,8 +603,8 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
               </h2>
               <p className="mt-1 text-xs text-white/65">
                 {t(
-                  '100 % gratuito: guion, visuales, voz, subtítulos TikTok y MP4 1080x1920 listo para publicar.',
-                  '100% free: script, visuals, voice, TikTok captions, and a ready 1080x1920 MP4.'
+                  'Solo necesitas un prompt o el modo automático. No hace falta subir Videos/, Referencias/ ni configurar estilo.md.',
+                  'You only need a prompt or auto mode. Uploading Videos/, Referencias/, or configuring estilo.md is optional.'
                 )}
               </p>
             </div>
@@ -767,18 +792,52 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
                 </p>
               </div>
             )}
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-white/75">
+                {t(`Últimos renders (${workspace?.folders.Exportar.length || 0})`, `Recent renders (${workspace?.folders.Exportar.length || 0})`)}
+              </p>
+              <div className="max-h-40 space-y-1.5 overflow-y-auto custom-scrollbar">
+                {(workspace?.folders.Exportar || []).map((item) => (
+                  <div
+                    key={item.name}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPreviewUrl(item.url)}
+                      className="min-w-0 flex-1 text-left font-medium text-white/90 hover:text-white"
+                    >
+                      <span className="block truncate">{item.name}</span>
+                      <span className="text-[10px] text-white/50">{formatBytes(item.sizeBytes)}</span>
+                    </button>
+                    <a
+                      href={`${item.url}?download=1`}
+                      className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-white"
+                      title={t('Descargar', 'Download')}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
       )}
 
       {/* STEP 1: Workspace & Folders */}
-      {activeStep === 1 && (
+      {showOptionalTools && activeStep === 1 && (
         <section className="space-y-4">
           <div className="mg-glass rounded-3xl p-4 sm:p-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-base font-bold text-white">{t('1. Workspace y Estructura de Carpetas', '1. Workspace & Folder Structure')}</h2>
+                <h2 className="text-base font-bold text-white">{t('Workspace opcional', 'Optional workspace')}</h2>
                 <p className="mt-0.5 text-xs text-white/65">
+                  {t(
+                    'Estas carpetas solo hacen falta para el flujo clásico. El creador con prompt no las necesita.',
+                    'These folders are only needed for the classic flow. The prompt creator does not need them.'
+                  )}{' '}
                   {t('Ruta activa:', 'Active path:')} <code className="rounded bg-white/10 px-1.5 py-0.5 text-white/90">{workspace?.rootDir || 'reels-studio/'}</code>
                 </p>
               </div>
@@ -890,7 +949,7 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
       )}
 
       {/* STEP 2: Video Engine Dependencies (0/4 -> 4/4) */}
-      {activeStep === 2 && (
+      {showOptionalTools && activeStep === 2 && (
         <section className="mg-glass rounded-3xl p-4 sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -968,13 +1027,17 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
       )}
 
       {/* STEP 3: References -> reglas/estilo.md */}
-      {activeStep === 3 && (
+      {showOptionalTools && activeStep === 3 && (
         <section className="grid gap-4 lg:grid-cols-12">
           <div className="mg-glass rounded-3xl p-4 sm:p-5 lg:col-span-5">
-            <h2 className="text-base font-bold text-white">{t('3. Analizar Referencias', '3. Analyze References')}</h2>
+            <h2 className="text-base font-bold text-white">{t('Referencias opcionales', 'Optional references')}</h2>
             <p className="mt-1 text-xs text-white/65">
+              {t(
+                'Puedes crear el reel solo con un prompt. Sube referencias únicamente si quieres calibrar estilo.md para el flujo clásico.',
+                'You can create the reel from a prompt alone. Upload references only if you want to calibrate estilo.md for the classic flow.'
+              )}{' '}
               {t('Tienes', 'You have')} <strong>{workspace?.folders.Referencias.length || 0}</strong> {t('archivo(s) en', 'file(s) in')}{' '}
-              <code>Referencias/</code>. {t('Ajusta el estilo y genera', 'Adjust the style and generate')} <code>reglas/estilo.md</code>.
+              <code>Referencias/</code>.
             </p>
 
             <div className="mt-4 space-y-3">
@@ -1083,11 +1146,11 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
       )}
 
       {/* STEP 4: Generator & Render Pipeline */}
-      {activeStep === 4 && (
+      {showOptionalTools && activeStep === 4 && (
         <section className="grid gap-4 lg:grid-cols-12">
           <div className="mg-glass space-y-4 rounded-3xl p-4 sm:p-5 lg:col-span-7">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-white">{t('4. Generador y Renderizado 9:16', '4. 9:16 Generator & Render')}</h2>
+              <h2 className="text-base font-bold text-white">{t('Render clásico opcional', 'Optional classic render')}</h2>
               <div className="rtv-segmented flex gap-1">
                 <button
                   type="button"
