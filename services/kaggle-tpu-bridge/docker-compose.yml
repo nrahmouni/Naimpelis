@@ -1,0 +1,38 @@
+# Dokploy Compose: Kaggle TPU Bridge (100% free, no published secrets).
+# Attach to the existing Dokploy overlay so Riffan can reach:
+#   http://kaggle-tpu-bridge:8080/v1
+services:
+  kaggle-tpu-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: kaggle-tpu-bridge:latest
+    container_name: kaggle-tpu-bridge
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      KAGGLE_USERNAME: ${KAGGLE_USERNAME:-}
+      KAGGLE_KEY: ${KAGGLE_KEY:-}
+      BRIDGE_ADMIN_TOKEN: ${BRIDGE_ADMIN_TOKEN:-}
+      BRIDGE_DEFAULT_MODEL: ${BRIDGE_DEFAULT_MODEL:-glm53-flash}
+      BRIDGE_HOST: "0.0.0.0"
+      BRIDGE_PORT: "8080"
+      BRIDGE_DATA_DIR: /data
+    volumes:
+      - kaggle_tpu_bridge_data:/data
+    networks:
+      - dokploy-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  kaggle_tpu_bridge_data:
+
+networks:
+  dokploy-network:
+    external: true

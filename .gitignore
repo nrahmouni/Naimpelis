@@ -23,6 +23,9 @@ public/assets/aistudio/
 .cache/
 tmp/
 logs/
+__pycache__/
+*.pyc
+
 .agents/skills/
 GEMINI.md
 .agents/agents/

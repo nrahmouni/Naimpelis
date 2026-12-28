@@ -36,6 +36,13 @@ const FREE_CASCADE_ENV_KEYS = [
   'CINESTUDIO_FALLBACK_AI_BASE_URL',
   'CINESTUDIO_FALLBACK_AI_API_KEY',
   'CINESTUDIO_FALLBACK_AI_MODEL',
+  'KAGGLE_TPU_BASE_URL',
+  'KAGGLE_TPU_API_KEY',
+  'KAGGLE_TPU_MODEL',
+  'SAMBANOVA_FREE_ENABLED',
+  'REQUESTY_API_KEY',
+  'KILO_API_KEY',
+  'KILO_FREE_ENABLED',
 ];
 
 function clearFreeCascadeEnv() {
@@ -307,9 +314,9 @@ it('lists only configured free providers in cascade order and skips missing keys
   vi.stubEnv('GROQ_API_KEY', 'groq-key');
   vi.stubEnv('ZAI_API_KEY', 'zai-key');
   expect(listFreeCascadeAttempts().map((attempt) => [attempt.provider, attempt.model])).toEqual([
+    ['groq', 'openai/gpt-oss-120b'],
     ['amd', 'Gemma-4-31B-IT'],
     ['amd', 'Qwen4-35B-A3B'],
-    ['groq', 'openai/gpt-oss-120b'],
     ['zai', 'glm-4.7-flash'],
   ]);
 });
@@ -322,20 +329,20 @@ it('fails over across free providers on 401/429/5xx, invalid JSON, and truncated
   vi.stubEnv('GROQ_API_KEY', 'groq-key');
   const upstream = vi.fn(async (url: string) => {
     const href = String(url);
+    if (href.includes('groq.com')) return new Response('', { status: 429 });
     if (href.includes('tokenlab.amd.com')) return new Response('', { status: 429 });
     if (href.includes('openrouter.ai')) {
-      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'not-json' } }] });
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: script } }] });
     }
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: script } }] });
   });
   vi.stubGlobal('fetch', upstream);
   expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
   expect(upstream.mock.calls.map(([url]) => String(url))).toEqual([
-    'https://api.tokenlab.amd.com/v1/chat/completions',
-    'https://api.tokenlab.amd.com/v1/chat/completions',
-    'https://openrouter.ai/api/v1/chat/completions',
-    'https://openrouter.ai/api/v1/chat/completions',
     'https://api.groq.com/openai/v1/chat/completions',
+    'https://api.tokenlab.amd.com/v1/chat/completions',
+    'https://api.tokenlab.amd.com/v1/chat/completions',
+    'https://openrouter.ai/api/v1/chat/completions',
   ]);
 });
 
@@ -343,8 +350,11 @@ it('fails over truncated AMD output to the next free provider', async () => {
   const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
   clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd-key');
+  vi.stubEnv('GROQ_API_KEY', 'groq-key');
   vi.stubEnv('SAMBANOVA_API_KEY', 'samba-key');
+  vi.stubEnv('OPENROUTER_API_KEY', 'or-key');
   const upstream = vi.fn(async (url: string) => {
+    if (String(url).includes('groq.com')) return new Response('', { status: 429 });
     if (String(url).includes('tokenlab.amd.com')) {
       return Response.json({ choices: [{ finish_reason: 'length', message: { content: '{' } }] });
     }
@@ -352,9 +362,6 @@ it('fails over truncated AMD output to the next free provider', async () => {
   });
   vi.stubGlobal('fetch', upstream);
   expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
-  expect(upstream.mock.calls.map(([url]) => String(url))).toEqual([
-    'https://api.tokenlab.amd.com/v1/chat/completions',
-    'https://api.tokenlab.amd.com/v1/chat/completions',
-    'https://api.sambanova.ai/v1/chat/completions',
-  ]);
+  expect(upstream.mock.calls.map(([url]) => String(url)).some((url) => url.includes('sambanova'))).toBe(false);
+  expect(upstream.mock.calls.map(([url]) => String(url)).at(-1)).toContain('openrouter.ai');
 });

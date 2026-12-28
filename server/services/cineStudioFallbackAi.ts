@@ -4,6 +4,14 @@ import {
   amdTokenLabScriptFallbackModel,
 } from '../../shared/amdTokenLabModels.ts';
 import { AmdTokenLabError, amdChat, hasAmdTokenLab, type AmdMessage } from './amdTokenLab.ts';
+import {
+  isKaggleTpuFreeModel,
+  isKaggleTpuReady,
+  kaggleTpuApiKey,
+  kaggleTpuBaseUrl,
+  kaggleTpuConfigured,
+  kaggleTpuModel,
+} from './kaggleTpuProvider.ts';
 
 export class CineStudioFallbackAiError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -12,12 +20,13 @@ export class CineStudioFallbackAiError extends Error {
 }
 
 export type FreeCascadeProviderId =
+  | 'kaggle-tpu'
+  | 'nvidia'
+  | 'groq'
+  | 'cloudflare'
   | 'amd'
   | 'requesty'
-  | 'cloudflare'
   | 'openrouter'
-  | 'groq'
-  | 'nvidia'
   | 'sambanova'
   | 'zai'
   | 'kilo'
@@ -45,7 +54,7 @@ const SAMBANOVA_DEFAULT_MODEL = 'gemma-4-31B-it';
 const ZAI_DEFAULT_BASE_URL = 'https://api.z.ai/api/paas/v4';
 const ZAI_DEFAULT_MODEL = 'glm-4.7-flash';
 const ZAI_FREE_MODELS = new Set(['glm-4.7-flash', 'glm-4.5-flash', 'glm-4.6v-flash']);
-const CLOUDFLARE_DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const CLOUDFLARE_DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const REQUESTY_BASE_URL = 'https://router.requesty.ai/v1';
 const REQUESTY_DEFAULT_MODEL = 'google/gemma-4-31b-it';
 const REQUESTY_FREE_MODELS = new Set([
@@ -180,6 +189,21 @@ export function assertFreeFallbackModel(baseUrl: string, model: string): void {
       'El modelo anónimo de OVHcloud debe estar en la lista gratuita.'
     );
   }
+  if (isKaggleTpuFallbackUrl(baseUrl) && !isKaggleTpuFreeModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Kaggle TPU debe ser glm-5.3-flash o qwen3.8-27b.'
+    );
+  }
+}
+
+export function isKaggleTpuFallbackUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === 'kaggle-tpu-bridge' || host.includes('kaggle-tpu');
+  } catch {
+    return /kaggle-tpu-bridge|kaggle-tpu/i.test(baseUrl);
+  }
 }
 
 export function ovhAnonymousRequestsAllowed(): boolean {
@@ -225,6 +249,48 @@ function pushAttempt(
 export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt[] {
   const attempts: FreeCascadeAttempt[] = [];
 
+  if (kaggleTpuConfigured()) {
+    const apiKey = kaggleTpuApiKey();
+    pushAttempt(attempts, {
+      provider: 'kaggle-tpu',
+      baseUrl: kaggleTpuBaseUrl(),
+      apiKey,
+      model: kaggleTpuModel(),
+      anonymous: !apiKey,
+    });
+  }
+
+  const nvidiaKey = env('NVIDIA_NIM_API_KEY');
+  if (nvidiaKey) {
+    pushAttempt(attempts, {
+      provider: 'nvidia',
+      baseUrl: NVIDIA_BASE_URL,
+      apiKey: nvidiaKey,
+      model: env('NVIDIA_NIM_MODEL') || NVIDIA_DEFAULT_MODEL,
+    });
+  }
+
+  const groqKey = env('GROQ_API_KEY');
+  if (groqKey) {
+    pushAttempt(attempts, {
+      provider: 'groq',
+      baseUrl: GROQ_BASE_URL,
+      apiKey: groqKey,
+      model: env('GROQ_AI_MODEL') || GROQ_DEFAULT_MODEL,
+    });
+  }
+
+  const cloudflareAccount = env('CLOUDFLARE_ACCOUNT_ID');
+  const cloudflareToken = env('CLOUDFLARE_API_TOKEN');
+  if (cloudflareAccount && cloudflareToken) {
+    pushAttempt(attempts, {
+      provider: 'cloudflare',
+      baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccount)}/ai/v1`,
+      apiKey: cloudflareToken,
+      model: env('CLOUDFLARE_AI_MODEL') || CLOUDFLARE_DEFAULT_MODEL,
+    });
+  }
+
   if (hasAmdTokenLab()) {
     const primary = amdPrimary?.trim() || AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL;
     const amdKey = env('AMD_TOKENLAB_API_KEY') || env('CINESTUDIO_TOKENLAB_API_KEY');
@@ -255,17 +321,6 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
     });
   }
 
-  const cloudflareAccount = env('CLOUDFLARE_ACCOUNT_ID');
-  const cloudflareToken = env('CLOUDFLARE_API_TOKEN');
-  if (cloudflareAccount && cloudflareToken) {
-    pushAttempt(attempts, {
-      provider: 'cloudflare',
-      baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccount)}/ai/v1`,
-      apiKey: cloudflareToken,
-      model: env('CLOUDFLARE_AI_MODEL') || CLOUDFLARE_DEFAULT_MODEL,
-    });
-  }
-
   const openRouterKey = env('OPENROUTER_API_KEY');
   if (openRouterKey) {
     const primary = env('OPENROUTER_AI_MODEL') || OPENROUTER_DEFAULT_MODEL;
@@ -283,28 +338,9 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
     });
   }
 
-  const groqKey = env('GROQ_API_KEY');
-  if (groqKey) {
-    pushAttempt(attempts, {
-      provider: 'groq',
-      baseUrl: GROQ_BASE_URL,
-      apiKey: groqKey,
-      model: env('GROQ_AI_MODEL') || GROQ_DEFAULT_MODEL,
-    });
-  }
-
-  const nvidiaKey = env('NVIDIA_NIM_API_KEY');
-  if (nvidiaKey) {
-    pushAttempt(attempts, {
-      provider: 'nvidia',
-      baseUrl: NVIDIA_BASE_URL,
-      apiKey: nvidiaKey,
-      model: env('NVIDIA_NIM_MODEL') || NVIDIA_DEFAULT_MODEL,
-    });
-  }
-
   const sambaKey = env('SAMBANOVA_API_KEY');
-  if (sambaKey) {
+  const sambaEnabled = /^(1|true|yes)$/i.test(env('SAMBANOVA_FREE_ENABLED'));
+  if (sambaKey && sambaEnabled) {
     pushAttempt(attempts, {
       provider: 'sambanova',
       baseUrl: SAMBANOVA_BASE_URL,
@@ -391,7 +427,7 @@ export function getCineStudioFallbackAiConfig(): { baseUrl: string; apiKey: stri
 
 export function hasCineStudioFallbackAi(): boolean {
   try {
-    return listFreeCascadeAttempts().some((attempt) => attempt.provider !== 'amd');
+    return listFreeCascadeAttempts().length > 0;
   } catch {
     return false;
   }
@@ -416,7 +452,7 @@ function isFailoverError(error: unknown): boolean {
   }
   if (error instanceof SyntaxError) return true;
   if (error instanceof Error) {
-    return /JSON|incompleta|inválido|no válido|Unexpected token|guion sin partes|fetch failed|ECONNRESET|ETIMEDOUT/i.test(error.message);
+    return /JSON|incompleta|inválido|no válido|Unexpected token|guion sin partes|fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|Kaggle TPU session is not active/i.test(error.message);
   }
   return false;
 }
@@ -528,6 +564,12 @@ export async function cineStudioFreeCascadeChat(opts: {
     opts.signal?.throwIfAborted();
     const timeoutMs = index === 0 ? opts.timeoutMs : Math.min(35_000, opts.timeoutMs);
     try {
+      if (attempt.provider === 'kaggle-tpu') {
+        const ready = await isKaggleTpuReady(attempt.baseUrl);
+        if (!ready) {
+          throw new CineStudioFallbackAiError(503, 'Kaggle TPU session is not active');
+        }
+      }
       const result = attempt.provider === 'amd'
         ? {
           ...(await amdChat({

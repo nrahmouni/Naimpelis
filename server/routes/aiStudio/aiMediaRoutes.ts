@@ -14,6 +14,13 @@ import {
 import { buildTelemetryMatchInsights } from './matchAnalyticsFallback.ts';
 import { buildFallbackVoicePlan } from '../voice/fallbackPlanner.ts';
 import { searchTmdbTitlesRanked } from '../voice/tmdbSearch.ts';
+import { cineStudioFreeCascadeChat, hasAnyFreeCascadeProvider } from '../../services/cineStudioFallbackAi.ts';
+import {
+  answerMovieAssistant,
+  movieAssistantProviderLabel,
+  normalizeMovieAssistantMode,
+  sanitizeMovieAssistantContext,
+} from '../../services/movieAiAssistant.ts';
 
 interface GroundingSource {
   kind: 'web' | 'maps';
@@ -87,6 +94,9 @@ export function registerAiMediaRoutes(app: Express): void {
         lat?: number;
         lng?: number;
         lang?: string;
+        movieContext?: unknown;
+        movieMode?: string;
+        spoilerSafe?: boolean;
       };
 
       const cleanedMessages = (Array.isArray(body.messages) ? body.messages : [])
@@ -100,6 +110,36 @@ export function registerAiMediaRoutes(app: Express): void {
       if (cleanedMessages.length === 0) {
         res.status(400).json({ ok: false, error: 'Escribe un mensaje para iniciar el chat.' });
         return;
+      }
+
+      const movieContext = sanitizeMovieAssistantContext(body.movieContext);
+      if (movieContext) {
+        const lastUser = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || cleanedMessages[cleanedMessages.length - 1].text;
+        const history = cleanedMessages.slice(0, -1).map((m) => ({
+          role: m.role === 'model' ? 'assistant' as const : 'user' as const,
+          text: m.text,
+        }));
+        const answer = await answerMovieAssistant({
+          context: movieContext,
+          question: lastUser,
+          mode: normalizeMovieAssistantMode(body.movieMode),
+          spoilerSafe: body.spoilerSafe !== false,
+          lang: body.lang,
+          history,
+        });
+        return res.json({
+          ok: true,
+          engineMode: answer.provider,
+          provider: answer.provider,
+          providerLabel: answer.providerLabel,
+          reply: answer.reply,
+          model: answer.provider,
+          grounding: 'none',
+          sources: [],
+          mapsWidgetToken: null,
+          spoilerSafe: answer.spoilerSafe,
+          movieMode: answer.mode,
+        });
       }
 
       const requestedModel = String(body.model || 'gemini-4-hydrogen');
@@ -155,24 +195,31 @@ export function registerAiMediaRoutes(app: Express): void {
         });
       };
 
-      if (riffi && grounding === 'none' && hasAmdTokenLab()) {
+      if (hasAnyFreeCascadeProvider()) {
         try {
-          const answer = await amdChat({
+          const answer = await cineStudioFreeCascadeChat({
             messages: [
               { role: 'system', content: String(config.systemInstruction) },
-              ...cleanedMessages.slice(-8).map(message => ({
+              ...cleanedMessages.slice(-8).map((message) => ({
                 role: message.role === 'model' ? 'assistant' as const : 'user' as const,
                 content: message.text,
               })),
             ],
-            maxTokens: 400,
-            timeoutMs: 6_000,
+            maxTokens: riffi ? 400 : 700,
+            timeoutMs: riffi ? 12_000 : 28_000,
           });
           return res.json({
-            ok: true, engineMode: 'tokenlab', reply: answer.text, model: answer.model,
-            grounding: 'none', sources: [], mapsWidgetToken: null,
+            ok: true,
+            engineMode: answer.provider,
+            provider: answer.provider,
+            providerLabel: movieAssistantProviderLabel(answer.provider),
+            reply: answer.text,
+            model: answer.model,
+            grounding: 'none',
+            sources: [],
+            mapsWidgetToken: null,
           });
-        } catch { /* Continue with the existing chat provider. */ }
+        } catch { /* Continue with Gemini if it is configured, otherwise local fallback. */ }
       }
 
       const ai = getGenAiClientSafe();
@@ -570,6 +617,35 @@ export function registerAiMediaRoutes(app: Express): void {
           progressContext: progressCtx,
           answer: `Modo sin spoilers local activo para "${mediaTitle}" (${progressCtx}). El asistente generativo opcional no está configurado en este servidor.`,
         });
+
+      if (hasAnyFreeCascadeProvider()) {
+        try {
+          const result = await cineStudioFreeCascadeChat({
+            messages: [
+              {
+                role: 'system',
+                content: `Eres el guía SIN SPOILERS de RiffanTV. Responde ÚNICAMENTE con hechos ocurridos ANTES o EN ${progressCtx} de "${mediaTitle}". Jamás reveles giros, muertes ni tramas posteriores. Si la respuesta implica spoiler futuro, advierte amablemente que se desvelará más adelante. Responde en ${resolveChatLangLabel(body.lang)}.`,
+              },
+              {
+                role: 'user',
+                content: `Obra: "${mediaTitle}". Progreso actual del espectador: ${progressCtx}.\nPregunta: "${question}"`,
+              },
+            ],
+            maxTokens: 500,
+            timeoutMs: 22_000,
+          });
+          return res.json({
+            ok: true,
+            engineMode: result.provider,
+            provider: result.provider,
+            spoilerFree: true,
+            progressContext: progressCtx,
+            answer: result.text,
+          });
+        } catch {
+          // Continue to Gemini or the local spoiler-safe fallback.
+        }
+      }
 
       const ai = getGenAiClientSafe();
       if (!ai) {

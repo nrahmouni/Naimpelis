@@ -6,8 +6,9 @@ import {
   type DiscoveryIntent,
 } from '../../shared/riffanDiscovery.ts';
 import { DISCOVERY_INTENT_TTL_MS, discoveryCacheGet, discoveryCacheSet } from './riffanDiscoveryCache.ts';
+import { isKaggleTpuReady, kaggleTpuApiKey, kaggleTpuBaseUrl, kaggleTpuConfigured, kaggleTpuModel } from './kaggleTpuProvider.ts';
 
-export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud';
+export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud' | 'kaggle-tpu';
 
 export interface DiscoveryAiAttempt {
   provider: DiscoveryAiProviderId;
@@ -73,6 +74,16 @@ export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
       baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccount)}/ai/v1`,
       apiKey: cfToken,
       model: env('CLOUDFLARE_AI_MODEL') || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    });
+  }
+  if (kaggleTpuConfigured()) {
+    const apiKey = kaggleTpuApiKey();
+    attempts.push({
+      provider: 'kaggle-tpu',
+      baseUrl: kaggleTpuBaseUrl(),
+      apiKey,
+      model: kaggleTpuModel(),
+      anonymous: !apiKey,
     });
   }
   const nvidia = env('NVIDIA_NIM_API_KEY');
@@ -245,6 +256,10 @@ export async function enrichDiscoveryIntentWithAi(
   const maxAttempts = discoveryAiMaxAttempts();
   for (const attempt of attempts) {
     if (used >= maxAttempts) break;
+    if (attempt.provider === 'kaggle-tpu') {
+      const ready = await isKaggleTpuReady(attempt.baseUrl, fetchImpl);
+      if (!ready) continue;
+    }
     if (!allowDiscoveryProviderRequest(attempt.provider)) continue;
     used += 1;
     try {
