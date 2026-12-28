@@ -206,9 +206,9 @@ export function App() {
         } else if (tab === 'cinestudio') {
           setShowWatchlistOnly(false);
           enterWorld('cinestudio');
-        } else if (tab === 'reelsstudio') {
+        } else if (tab === 'reelsstudio' || tab === 'aichat') {
           setShowWatchlistOnly(false);
-          enterWorld('reelsstudio');
+          enterWorld(tab);
         } else if (tab === 'servidores') {
           setShowWatchlistOnly(false);
           useAppStore.getState().setActiveServerId('all');

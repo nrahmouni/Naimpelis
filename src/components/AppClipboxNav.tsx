@@ -46,6 +46,7 @@ export type ClipboxTabKey =
   | 'juegos'
   | 'cinestudio'
   | 'reelsstudio'
+  | 'aichat'
   | 'servidores'
   | 'mi_lista'
   | 'sala';
@@ -66,6 +67,7 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'juegos') return 'juegos';
   if (activeWorld === 'cinestudio') return 'cinestudio';
   if (activeWorld === 'reelsstudio') return 'reelsstudio';
+  if (activeWorld === 'aichat') return 'aichat';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
   if (activeWorld === 'sala') return 'sala';
@@ -506,6 +508,12 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             subtitle: pickLang(lang, { es: 'Crea reels verticales', ca: 'Crea reels verticals', en: 'Create vertical reels' }),
             Icon: Clapperboard,
           },
+          {
+            world: 'aichat' as const,
+            label: 'AICHAT',
+            subtitle: pickLang(lang, { es: 'Chat con todas tus IAs gratuitas', ca: 'Xat amb totes les teves IAs gratuïtes', en: 'Chat with every free AI model' }),
+            Icon: Bot,
+          },
         ]
       : []),
     {
@@ -773,6 +781,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   const isMoreSectionActive =
     moreOpen ||
     activeTab === 'reelsstudio' ||
+    activeTab === 'aichat' ||
     (isOwner && activeTab === 'music') ||
     activeTab === 'trailers' ||
     activeTab === 'juegos' ||
@@ -805,6 +814,16 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               en: 'Create and edit vertical 9:16 reels',
             }),
             Icon: Clapperboard,
+          },
+          {
+            id: 'aichat' as const,
+            label: 'AICHAT',
+            subtitle: pickLang(lang, {
+              es: 'Prueba todos tus modelos de IA gratuitos',
+              ca: 'Prova tots els teus models d\'IA gratuïts',
+              en: 'Test every free AI model you have',
+            }),
+            Icon: Bot,
           },
         ]
       : []),

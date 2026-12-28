@@ -1171,6 +1171,10 @@ export async function resolveDeepLinkTarget(
         cinestudio: isEnRoute
           ? 'CineStudio Pro NLE — Multi-Track Movie Recap Editor'
           : 'CineStudio Pro NLE — Editor Multipista de Resúmenes de Películas',
+        aichat: isEnRoute
+          ? 'AICHAT — Free AI playground for every configured model'
+          : 'AICHAT — Laboratorio de chat con todas las IAs gratuitas',
+        reelsstudio: 'ReelsStudio — Estudio 9:16 gratuito',
         especial: 'Especial Champions League — Directo y Señales Verificadas',
         mi_lista: 'Mi lista — Películas, Series y Canales Guardados',
       };

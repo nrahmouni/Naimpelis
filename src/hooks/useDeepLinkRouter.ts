@@ -610,6 +610,12 @@ export function useDeepLinkRouter({
       nextRoute = '/mas';
     } else if (activeWorld === 'cinestudio') {
       nextRoute = '/cinestudio';
+    } else if (activeWorld === 'reelsstudio') {
+      nextRoute = '/reelsstudio';
+    } else if (activeWorld === 'aichat') {
+      nextRoute = '/aichat';
+    } else if (activeWorld === 'drive') {
+      nextRoute = '/drive';
     } else if (activeWorld === 'especial') {
       nextRoute = '/especial-partido';
     } else if (activeWorld === 'server') {
@@ -738,6 +744,8 @@ export function useDeepLinkRouter({
       mas: 'RiffanTV · Más secciones',
       drive: isEnDoc ? 'RiffanTV · My Drive & Recaps' : 'RiffanTV · Mi Drive y Resúmenes',
       cinestudio: isEnDoc ? 'RiffanTV · CineStudio Pro' : 'RiffanTV · Estudio',
+      reelsstudio: 'RiffanTV · ReelsStudio',
+      aichat: 'RiffanTV · AICHAT',
       especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',
     };
