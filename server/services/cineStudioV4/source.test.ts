@@ -28,12 +28,13 @@ const candidates = [
   'BingeTrix',
   'Movidy 4x02',
   'BingeTrix Latino',
+  'Belix · Castellano',
 ].map((label) => ({ label, streamUrl: '', headersArgs: [], resolvedLang: 'ES' }));
 
 test('language and episode constrain provider priority', () => {
   assert.deepEqual(
     eligibleCandidates(candidates, input).map((c) => c.label),
-    ['BingeTrix', 'Movidy', 'GnulaHD', 'SeriesMetro', 'Other'],
+    ['BingeTrix', 'Movidy', 'GnulaHD', 'SeriesMetro', 'Belix · Castellano'],
   );
   assert.deepEqual(
     eligibleCandidates(candidates, { ...input, preferLang: 'lat' }).map((c) => c.label),

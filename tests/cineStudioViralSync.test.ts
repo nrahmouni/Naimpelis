@@ -106,7 +106,7 @@ test('buildTokenLabStudioPrompt enforces peak-moment selection and clean SRT mar
   assert.match(prompt, /ARQUITECTURA VIRAL Y CUADRE AL MILÍMETRO/);
   assert.match(prompt, /\+0\.25 s antes/);
   assert.match(prompt, /\+0\.35 s después/);
-  assert.match(prompt, /MÍNIMO 55 s/);
+  assert.match(prompt, /MÁS de 55 s/);
 });
 
 test('alignTrimmedWordTimestamps preserves real opening onset without collapsing words on framing mismatch', () => {

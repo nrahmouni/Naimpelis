@@ -2739,7 +2739,7 @@ export function validateCineStudioV3Script(
         ? pObj.targetDuration
         : 55;
     const partEstTotalSec = partEstNarratorSec + partEstClipSec;
-    if (sanitizedSegments.length > 0 && partTargetDur >= 20 && partEstTotalSec < partTargetDur - 1.5) {
+    if (sanitizedSegments.length > 0 && partTargetDur >= 55 && partEstTotalSec < Math.max(55, partTargetDur) - 0.4) {
       const partBudget = computeCineStudioPartDurationBudget({
         targetDurationSec: partTargetDur,
         targetNarrationRatio:
@@ -3079,14 +3079,14 @@ export function validateCineStudioV3Script(
           message: `El clip viral "${vcId}" no tiene cortes válidos.`,
           suggestedAction: 'Añade al menos 1 corte válido en cuts[].',
         });
-      } else if (totalCutDurSec < 15 || totalCutDurSec > 50) {
+      } else if (totalCutDurSec < 55 || totalCutDurSec > 90) {
         issues.push({
-          severity: 'warning',
+          severity: 'error',
           part: 0,
           segmentId: vcId,
           code: 'VIRAL_CLIP_DURATION_OUTLIER',
-          message: `El clip viral "${vcId}" dura ~${totalCutDurSec.toFixed(1)}s (óptimo viral: 18–45 s).`,
-          suggestedAction: 'Ajusta los cortes para lograr un clip autónomo de 18–45 s.',
+          message: `El clip viral "${vcId}" dura ~${totalCutDurSec.toFixed(1)}s. Cada clip debe durar al menos 55 s y como máximo 90 s.`,
+          suggestedAction: 'Amplía cuts[] con diálogo y acción reales hasta cubrir 55–90 s.',
         });
       }
 
@@ -3867,7 +3867,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     : 0;
   const viralClipTargetSec = Math.max(
     18,
-    Math.min(65, Math.round(opts.viralClipDurationSec ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec))
+    Math.min(90, Math.max(55, Math.round(opts.viralClipDurationSec ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec)))
   );
   const includeHookB = opts.includeHookB !== false && includeRecapParts;
   const hideMovieTitleInSeo = opts.hideMovieTitleInSeo ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo;
@@ -4111,7 +4111,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         : opts.transcriberReady === false
           ? `**AUDIO-ALIGNED SUBTITLING (WHISPER OFFLINE — PROVIDE DIALOGUE HINTS)**: Whisper is NOT currently reachable on this server, so original clip subtitles fall back to calibrated SRT cues or concise \`dialogue\`/\`subtitleText\` lines aligned to detected speech windows. Include **accurate short \`dialogue\`/\`subtitleText\` lines** on every \`"clip"\` and \`viralClips[].cuts[]\` alongside exact timestamps (never use \`"..."\` placeholders).`
           : `**DIRECT AUDIO SUBTITLING ENGINE (AUTO-SYNC)**: CineStudio Pro automatically transcribes original clip audio (when Whisper HTTP is confirmed online) or aligns word-by-word captions to calibrated SRT cues and real speech windows. Prioritize **exact high-impact moment timestamps** from the \`.srt\` and concise \`dialogue\`/\`subtitleText\` hints as backup (never \`"..."\`).`,
-      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and cross-anchored to real \`.srt\` dialogue (+0.25s pre-roll / +0.35s post-roll on clips), (c) zero invented \`frameId\`s, (d) strong 0–1.5s hook + micro-twists + open cliffhanger on every part, (e) **DURATION MATH CHECK**: every part has **${partBudget.minWords}–${partBudget.maxWords} narrator words** AND \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec}s\` so rendered duration is NEVER below ${partBudget.minDurationSec}s, (f) every requested viral clip is standalone (18–45s) and chosen from real iconic scenes. **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
+      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and cross-anchored to real \`.srt\` dialogue (+0.25s pre-roll / +0.35s post-roll on clips), (c) zero invented \`frameId\`s, (d) strong 0–1.5s hook + micro-twists + open cliffhanger on every part, (e) **DURATION MATH CHECK**: every part has **${partBudget.minWords}–${partBudget.maxWords} narrator words** AND \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec}s\` so rendered duration is NEVER below ${partBudget.minDurationSec}s, (f) every requested viral clip is standalone and longer than 55s and chosen from real iconic scenes. **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
     ]);
     return [
       `# CINESTUDIO PRO 3.3 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODE ${effectiveMode})`,
@@ -4176,7 +4176,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : opts.transcriberReady === false
         ? `**SUBTITULADO ALINEADO AL AUDIO (WHISPER NO DISPONIBLE — INCLUYE DIÁLOGO)**: Whisper NO está accesible ahora mismo en el servidor, así que los subtítulos de clips originales se apoyan en el SRT calibrado o en el texto de \`dialogue\`/\`subtitleText\` sincronizado con la voz detectada. Incluye **frases cortas y fieles en \`dialogue\`/\`subtitleText\`** (NUNCA pongas \`"..."\`) junto con timestamps exactos.`
         : `**SUBTITULADO DIRECTO DESDE EL AUDIO (AUTO-SYNC)**: CineStudio Pro transcribe automáticamente el audio real del clip (cuando Whisper HTTP está disponible) o alinea subtítulos dinámicos palabra a palabra con el SRT calibrado y las ventanas reales de voz. Prioriza **timestamps exactos del momento de máximo impacto** copiados del \`.srt\` y pistas fieles en \`dialogue\`/\`subtitleText\` como respaldo (NUNCA pongas \`"..."\`).`,
-    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y cuadradísimos con el \`.srt\` (+0.25 s antes y +0.35 s después en clips), (c) cero \`frameId\` inventados, (d) gancho de 0–1.5s potente + micro-giros + cierre tenso en cada parte, (e) **VERIFICACIÓN DE DURACIÓN**: cada parte tiene **${partBudget.minWords}–${partBudget.maxWords} palabras narradas** Y \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec} s\` para no bajar NUNCA de ${partBudget.minDurationSec} s reales, (f) cada clip viral viene de un momento realmente icónico, tiene arco completo y se entiende solo (18–45s). **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
+    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y cuadradísimos con el \`.srt\` (+0.25 s antes y +0.35 s después en clips), (c) cero \`frameId\` inventados, (d) gancho de 0–1.5s potente + micro-giros + cierre tenso en cada parte, (e) **VERIFICACIÓN DE DURACIÓN**: cada parte tiene **${partBudget.minWords}–${partBudget.maxWords} palabras narradas** Y \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec} s\` para no bajar NUNCA de ${partBudget.minDurationSec} s reales, (f) cada clip viral viene de un momento realmente icónico, tiene arco completo y se entiende solo y dura más de 55 s. **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
   ]);
 
   return [

@@ -145,7 +145,7 @@ const PRESETS: Array<{
   partCount: 1 | 2 | 3 | 4 | 5 | 6;
   partDurationSec: number;
   clipCount: 1 | 2 | 3 | 4 | 5;
-  clipDurationSec: 25 | 35 | 45 | 60;
+  clipDurationSec: 55 | 60 | 75;
   exportProfile: 'viral_growth_55s' | 'viral_standard_75s' | 'classic';
 }> = [
   {
@@ -202,12 +202,12 @@ const PRESETS: Array<{
   {
     id: 'recap_5_parts',
     label: { es: 'Resumen 5 Partes', en: '5-Part Recap' },
-    desc: { es: '5 partes narradas (≥65s c/u)', en: '5 narrated parts (≥65s each)' },
-    badge: { es: '+1 min', en: '+1 min' },
+    desc: { es: '5 partes narradas (>55s c/u)', en: '5 narrated parts (>55s each)' },
+    badge: { es: '5×55s', en: '5×55s' },
     includeRecap: true,
     includeClips: false,
     partCount: 5,
-    partDurationSec: 65,
+    partDurationSec: 55,
     clipCount: 1,
     clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     exportProfile: 'viral_standard_75s',
@@ -222,20 +222,20 @@ const PRESETS: Array<{
     partCount: 5,
     partDurationSec: 90,
     clipCount: 1,
-    clipDurationSec: 45,
+    clipDurationSec: 60,
     exportProfile: 'classic',
   },
   {
     id: 'creator_90_pack',
     label: { es: 'Pack 90s + Clips', en: '90s Pack + Clips' },
-    desc: { es: '3 partes (≥90s) + 3 clips (≥45s)', en: '3 parts (≥90s) + 3 clips (≥45s)' },
+    desc: { es: '3 partes (≥90s) + 3 clips (>55s)', en: '3 parts (≥90s) + 3 clips (>55s)' },
     badge: { es: 'Creator', en: 'Creator' },
     includeRecap: true,
     includeClips: true,
     partCount: 3,
     partDurationSec: 90,
     clipCount: 3,
-    clipDurationSec: 45,
+    clipDurationSec: 60,
     exportProfile: 'classic',
   },
   {
@@ -246,7 +246,7 @@ const PRESETS: Array<{
     includeRecap: false,
     includeClips: true,
     partCount: 1,
-    partDurationSec: 65,
+    partDurationSec: 55,
     clipCount: 5,
     clipDurationSec: 60,
     exportProfile: 'viral_standard_75s',
@@ -825,6 +825,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             'El JSON no contiene partes ni clips virales válidos.',
             'The JSON does not contain valid parts or viral clips.'
           ),
+        };
+      }
+      const durationIssues = (parsed.v3Issues ?? []).filter(
+        (issue) =>
+          issue.code === 'PART_DURATION_UNDER_TARGET' || issue.code === 'VIRAL_CLIP_DURATION_OUTLIER'
+      );
+      if (durationIssues.length) {
+        return {
+          kind: 'error' as const,
+          message: durationIssues
+            .slice(0, 3)
+            .map((issue) => issue.message)
+            .join(' '),
         };
       }
       return { kind: 'valid' as const, parsed };

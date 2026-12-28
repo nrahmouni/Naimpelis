@@ -1725,13 +1725,10 @@ export function registerCineStudioRoutes(app: express.Application): void {
           typeof req.body?.viralClipCount === 'number' && Number.isFinite(req.body.viralClipCount)
             ? Math.max(0, Math.min(5, Math.round(req.body.viralClipCount)))
             : 3,
-        viralClipDurationSec:
-          req.body?.viralClipDurationSec === 25 ||
-          req.body?.viralClipDurationSec === 35 ||
-          req.body?.viralClipDurationSec === 45 ||
-          req.body?.viralClipDurationSec === 60
-            ? (req.body.viralClipDurationSec as 25 | 35 | 45 | 60)
-            : DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
+        viralClipDurationSec: (req.body?.viralClipDurationSec === 60 ||
+        req.body?.viralClipDurationSec === 75
+          ? req.body.viralClipDurationSec
+          : 55) as 55 | 60 | 75,
         editingProfileId: (
           req.body?.editingProfileId === 'viral_fast' ||
           req.body?.editingProfileId === 'cinematic_storytelling' ||

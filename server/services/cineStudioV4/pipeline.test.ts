@@ -11,7 +11,7 @@ import {chronicle,score,type Ask} from './director.ts';
 import {resolveMusicAssetPath,resolveMusicMood} from './research.ts';
 import {isV4Enabled,shouldRunV4WorkerInProcess} from './queue.ts';
 import type {Input,MovieMemory,Scene} from './types.ts';
-const input:Input={title:'Prueba',mediaType:'movie',preferLang:'es',voiceId:'es-ES-AlvaroNeural',partCount:3,partDurationSec:55,clipCount:3,clipDurationSec:35};
+const input:Input={title:'Prueba',mediaType:'movie',preferLang:'es',voiceId:'es-ES-AlvaroNeural',partCount:3,partDurationSec:55,clipCount:3,clipDurationSec:55};
 const scenes:Scene[]=Array.from({length:18},(_,i)=>({id:'s'+i,startMs:i*20000,endMs:(i+1)*20000,text:'Escena número '+i}));
 const memory:MovieMemory={scenes,cues:Array.from({length:180},(_,i)=>({startMs:i*2000+300,endMs:i*2000+1850,text:'Diálogo '+i+'.'}))};
 const facts=scenes.map(s=>({id:s.id,fact:s.text,importance:9}));

@@ -21,12 +21,13 @@ import {
 } from './selectiveFetch.ts';
 
 const run = promisify(execFile);
-import { priority, providers } from './sourcePriority.ts';
+import { isAllowedCineStudioProvider, priority, providers } from './sourcePriority.ts';
 
 export function eligibleCandidates(candidates: Candidate[], input: Input) {
   const res = (c: Candidate) => Number(c.quality?.match(/\d{3,4}/)?.[0] ?? 0);
   return candidates
     .filter((c) => {
+      if (!isAllowedCineStudioProvider(c)) return false;
       if (detectVodAudioLanguage(c.resolvedLang, c.label) !== input.preferLang.toUpperCase()) return false;
       const episode = c.label?.match(/\bS?(\d{1,2})[xE](\d{1,3})\b/i);
       if (
@@ -179,7 +180,7 @@ export async function prepareSource(
     // Only the highest ranked provider can safely skip a full discovery pass.
     yield* unique(quick.filter((c) => priority(c) === 0));
     signal.throwIfAborted();
-    report('Comparando BingeTrix, Movidy, GnulaHD y SeriesMetro · ' + language, 3);
+    report('Comparando BingeTrix, Movidy, GnulaHD, SeriesMetro y Belix · ' + language, 3);
     const refreshed = await resolve(true);
     signal.throwIfAborted();
     yield* unique(eligibleCandidates([...quick, ...refreshed.candidates], input));

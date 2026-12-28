@@ -311,7 +311,7 @@ export async function produce(
         next.shots = segments.flatMap((s) => s.shots);
 
         stage(label + ' · Renderizando y verificando MP4', job.progress + 1);
-        const minMs = (part ? input.partDurationSec : input.clipDurationSec - 5) * 1000;
+        const minMs = (part ? input.partDurationSec : input.clipDurationSec) * 1000;
         const report = await resolvedDeps.render({
           source,
           segments,

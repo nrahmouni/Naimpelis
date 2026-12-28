@@ -84,7 +84,7 @@ it('guards duplicate taps and cancels through the server', async () => {
       partCount: 3,
       partDurationSec: 55,
       clipCount: 3,
-      clipDurationSec: 35,
+      clipDurationSec: 55,
     });
   await act(async () => {
     await Promise.all([run(), run()]);

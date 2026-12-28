@@ -270,7 +270,7 @@ test('master prompt and TokenLab prompt enforce minimum duration and calibrated 
     },
     ''
   );
-  assert.match(tokenLabPrompt, /MÍNIMO 55 s/);
+  assert.match(tokenLabPrompt, /MÁS de 55 s/);
   assert.doesNotMatch(tokenLabPrompt, /máximo dos segmentos de narración/i);
 });
 
