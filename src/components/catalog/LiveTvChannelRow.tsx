@@ -112,7 +112,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
                 {String(ch.dial).padStart(2, '0')}
               </span>
             )}
-            <span className="font-display font-semibold text-[15px] text-[var(--text-primary)] leading-snug truncate">
+            <span className="rtv-channel-name font-display font-semibold text-[15px] text-[var(--text-primary)] leading-snug">
               {ch.name}
             </span>
             {isPlaying && (
@@ -126,7 +126,7 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
           <div className="rtv-channel-program text-[13px] text-[var(--text-secondary,#C2C6D4)] leading-snug flex items-baseline gap-2 min-w-0">
             {chEpg?.now ? (
               <>
-                <span className="rtv-channel-program-title text-zinc-200 truncate">
+                <span className="rtv-channel-program-title text-zinc-200">
                   {chEpg.now.title}
                 </span>
                 <span className="rtv-channel-time text-[12px] tabular-nums text-[var(--text-muted,#A1A6B8)] shrink-0">

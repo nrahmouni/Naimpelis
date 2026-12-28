@@ -540,10 +540,10 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
                   <Icon className="h-4 w-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-xs font-bold">
+                  <span className="block text-xs font-bold leading-snug">
                     {step.id === 0 ? step.title : `${step.id}. ${step.title}`}
                   </span>
-                  <span className="block truncate text-[11px] text-white/55">{step.subtitle}</span>
+                  <span className="block text-[12px] leading-snug text-white/70">{step.subtitle}</span>
                 </span>
               </button>
             );

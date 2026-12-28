@@ -150,7 +150,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
                 )}
               </span>
               <span
-                className={`text-[10px] leading-none tracking-tight ${
+                className={`text-[11px] leading-none tracking-tight ${
                   isActive ? 'font-bold text-white' : 'font-medium text-zinc-400'
                 }`}
               >

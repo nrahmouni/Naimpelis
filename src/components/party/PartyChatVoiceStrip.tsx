@@ -34,7 +34,7 @@ export const PartyChatVoiceStrip: React.FC<PartyChatVoiceStripProps> = ({
   return (
     <div className="mx-3 mt-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
       <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 shrink-0">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 shrink-0">
           {pickLang(lang, { es: 'En sala', ca: 'A la sala', en: 'In room' })}:
         </span>
         <div className="flex items-center -space-x-1.5 shrink-0">

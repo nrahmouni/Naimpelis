@@ -1,5 +1,6 @@
 import { PosterRail } from './PosterRail';
 import { dailySeed, hash, keyOf, unique } from './cineDiscoverEngine';
+import { hasReliableArtwork } from '../../utils/artworkUrl';
 /**
  * @module CineWorldView
  * @description World 1 (Cine) view — Fast, minimal Netflix/HBO-style Movies & Series
@@ -229,7 +230,12 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
     () =>
       unique(heroPool, discoverKind)
         .filter((m) => m.backdrop || m.poster)
-        .sort((a, b) => hash(dailySeed() + keyOf(a, discoverKind)) - hash(dailySeed() + keyOf(b, discoverKind)))
+        .sort((a, b) => {
+          const art = Number(hasReliableArtwork(b.backdrop) || hasReliableArtwork(b.poster))
+            - Number(hasReliableArtwork(a.backdrop) || hasReliableArtwork(a.poster));
+          if (art !== 0) return art;
+          return hash(dailySeed() + keyOf(a, discoverKind)) - hash(dailySeed() + keyOf(b, discoverKind));
+        })
         .slice(0, 6),
     [heroPool, discoverKind]
   );
@@ -444,7 +450,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     onResetMoviePage();
                   }
                 }}
-                className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                className={`min-h-11 whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
                   currentSort === 'trending' && currentGenre === '' && homeProvider === 'all' && cineSpecialPortal === 'none'
                     ? 'text-white border-white font-semibold'
                     : 'text-zinc-400 border-transparent hover:text-white'
@@ -467,7 +473,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     onResetMoviePage();
                   }
                 }}
-                className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                className={`min-h-11 whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
                   currentSort === 'now_playing' && currentGenre === ''
                     ? 'text-white border-white font-semibold'
                     : 'text-zinc-400 border-transparent hover:text-white'
@@ -490,7 +496,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     onResetMoviePage();
                   }
                 }}
-                className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                className={`min-h-11 whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
                   currentSort === '4k'
                     ? 'text-white border-white font-semibold'
                     : 'text-zinc-400 border-transparent hover:text-white'
@@ -513,7 +519,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                       onResetMoviePage();
                     }
                   }}
-                  className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                  className={`min-h-11 whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
                     currentGenre === g.id
                       ? 'text-white border-white font-semibold'
                       : 'text-zinc-400 border-transparent hover:text-white'
@@ -797,7 +803,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
               )}
 
               {/* Mobile quick genre strip */}
-              <div className="flex md:hidden items-center gap-4 overflow-x-auto no-scrollbar border-b border-white/[0.06] -mt-2 pb-1">
+              <div className="flex md:hidden items-center gap-2 overflow-x-auto no-scrollbar -mt-1 pb-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -812,7 +818,11 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                       onResetMoviePage();
                     }
                   }}
-                  className="text-[13px] font-medium text-zinc-300 hover:text-white whitespace-nowrap shrink-0 py-2"
+                  className={`min-h-11 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 border transition-colors ${
+                    currentSort === 'now_playing' && currentGenre === ''
+                      ? 'bg-white text-[#08080a] border-white font-semibold'
+                      : 'bg-white/[0.06] text-zinc-200 border-white/[0.08] hover:text-white'
+                  }`}
                 >
                   {pickLang(lang, { es: 'Estrenos', ca: 'Estrenes', en: 'New' })}
                 </button>
@@ -830,7 +840,11 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                       onResetMoviePage();
                     }
                   }}
-                  className="text-[13px] font-medium text-zinc-300 hover:text-white whitespace-nowrap shrink-0 py-2"
+                  className={`min-h-11 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 border transition-colors ${
+                    currentSort === '4k'
+                      ? 'bg-white text-[#08080a] border-white font-semibold'
+                      : 'bg-white/[0.06] text-zinc-200 border-white/[0.08] hover:text-white'
+                  }`}
                 >
                   4K UHD
                 </button>
@@ -848,7 +862,11 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                         onResetMoviePage();
                       }
                     }}
-                    className="text-[13px] font-medium text-zinc-400 hover:text-white whitespace-nowrap shrink-0 py-2"
+                    className={`min-h-11 px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 border transition-colors ${
+                      currentGenre === g.id
+                        ? 'bg-white text-[#08080a] border-white font-semibold'
+                        : 'bg-white/[0.06] text-zinc-300 border-white/[0.08] hover:text-white'
+                    }`}
                   >
                     {pickLang(lang, g)}
                   </button>

@@ -310,6 +310,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
     if (candidates.length === 0) return null;
     candidates.sort((a, b) => {
       const score = (v: CatalogMovie) =>
+        ((v.backdrop || '').includes('image.tmdb.org') || (v.poster || '').includes('image.tmdb.org') ? 20 : 0) +
         (v.backdrop && v.poster && v.backdrop !== v.poster ? 12 : v.backdrop ? 3 : 0) +
         (v.overview && v.overview.trim().length > 40 ? 6 : 0) +
         (v.rating ? 4 : 0) +
@@ -327,7 +328,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       className="rtv-home-editorial relative w-full bg-[var(--bg-obsidian)] overflow-x-clip"
     >
       <AmbientTopBackdrop rgb={heroAmbientRgb} heightClass="h-[400px] sm:h-[460px]" intensity="vivid" />
-      <div className="rtv-home-content relative z-10 w-full max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 pt-2 sm:pt-4 pb-4 space-y-6 sm:space-y-9">
+      <div className="rtv-home-content relative z-10 w-full max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 pt-2 sm:pt-4 pb-[calc(7.5rem+env(safe-area-inset-bottom,0px))] md:pb-8 space-y-6 sm:space-y-9">
         {!showHeroSkeleton && <h1 className="sr-only">{pickLang(lang,{es:'RiffanTV · Inicio',ca:'RiffanTV · Inici',en:'RiffanTV · Home'})}</h1>}
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (

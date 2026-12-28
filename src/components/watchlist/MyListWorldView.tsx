@@ -12,6 +12,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import {dailySeed,hash,keyOf} from '../catalog/cineDiscoverEngine';
 import {shouldHandleNavigation,titleHref} from '../../utils/semanticNavigation';
 import { upgradeTmdbArtwork } from '../../utils/artworkUrl';
+import { PosterImage } from '../ui/PosterImage';
 
 type MyListTab = 'titles' | 'channels' | 'history';
 
@@ -92,7 +93,7 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="rtv-list-world space-y-6 pb-8">
       {/* Header summary + tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
         <div
@@ -203,12 +204,11 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
                       onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();onOpenMovieDetails(m);}}}
                       className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-left cursor-pointer transition-colors min-h-[76px]"
                     >
-                      <img
+                      <PosterImage
                         src={upgradeTmdbArtwork(m.poster || m.backdrop, 'w342')}
                         alt={m.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-12 h-16 rounded-lg object-cover shrink-0 bg-[#181924]"
+                        aspect="none"
+                        className="rtv-list-thumb w-12 h-16 rounded-lg shrink-0"
                       />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-white line-clamp-2 leading-snug">
@@ -238,12 +238,13 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
                   className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#14151F] cursor-pointer text-left"
                 >
                   {item.poster || item.backdrop ? (
-                    <img
+                    <PosterImage
                       src={upgradeTmdbArtwork(item.poster || item.backdrop, 'w500')}
                       alt={item.title}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      aspect="none"
+                      className="w-full h-full"
+                      imgClassName="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      fallbackTitle={item.title}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-[#A1A6B8]">
@@ -454,12 +455,11 @@ export const MyListWorldView: React.FC<MyListWorldViewProps> = ({
                 >
                   <div className="relative w-16 h-20 rounded-lg overflow-hidden bg-[#181924] shrink-0">
                     {item.poster || item.backdrop ? (
-                      <img
+                      <PosterImage
                         src={upgradeTmdbArtwork(item.poster || item.backdrop, 'w342')}
                         alt={item.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        aspect="none"
+                        className="w-full h-full"
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-[#A1A6B8]">

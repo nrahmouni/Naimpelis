@@ -1786,12 +1786,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     }}
                   >
                     {m.poster ? (
-                      <img src={m.poster} alt={m.title} className="cs-movie-poster" loading="lazy" />
-                    ) : (
-                      <div className="cs-movie-poster flex items-center justify-center cs-muted">
-                        <Film className="w-6 h-6" />
-                      </div>
-                    )}
+                      <img
+                        src={m.poster}
+                        alt=""
+                        className="cs-movie-poster"
+                        loading="lazy"
+                        onError={(event) => {
+                          event.currentTarget.style.display = 'none';
+                          const fallback = event.currentTarget.nextElementSibling;
+                          if (fallback instanceof HTMLElement) fallback.hidden = false;
+                        }}
+                      />
+                    ) : null}
+                    <div
+                      className="cs-movie-poster flex items-center justify-center cs-muted"
+                      hidden={Boolean(m.poster)}
+                    >
+                      <Film className="w-6 h-6" />
+                    </div>
                     <div className="p-2.5">
                       <div className="text-xs font-semibold text-white truncate">{m.title}</div>
                       <div className="text-xs cs-muted">{m.year || '—'}</div>
@@ -1812,8 +1824,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 {chosenMovie.poster && (
                   <img
                     src={chosenMovie.poster}
-                    alt={chosenMovie.title}
-                    className="w-14 h-20 object-cover rounded-lg shrink-0"
+                    alt=""
+                    className="w-14 h-20 object-cover rounded-lg shrink-0 bg-[#151822]"
+                    onError={(event) => {
+                      event.currentTarget.hidden = true;
+                    }}
                   />
                 )}
                 <div className="flex-1 min-w-[200px] space-y-1.5">
@@ -2334,8 +2349,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 {chosenMovie.poster && (
                   <img
                     src={chosenMovie.poster}
-                    alt={chosenMovie.title}
-                    className="w-10 h-14 object-cover rounded-md shrink-0"
+                    alt=""
+                    className="w-10 h-14 object-cover rounded-md shrink-0 bg-[#151822]"
+                    onError={(event) => {
+                      event.currentTarget.hidden = true;
+                    }}
                   />
                 )}
                 <div className="min-w-0 flex-1">

@@ -430,7 +430,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                           <PosterImage
                             src={item.poster}
                             alt={item.title}
-                            fallbackTitle={item.title}
                             aspect="poster"
                           />
                         </div>
@@ -499,7 +498,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                           <PosterImage
                             src={item.poster}
                             alt={item.title}
-                            fallbackTitle={item.title}
                             aspect="poster"
                           />
                         </div>

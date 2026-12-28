@@ -37,6 +37,10 @@ export function buildTmdbPosterSrcSet(url: string | undefined): string | undefin
   return `${w342} 342w, ${w500} 500w, ${w780} 780w`;
 }
 
+export function hasReliableArtwork(url?: string): boolean {
+  return Boolean(url && /image\.tmdb\.org\/t\/p\//i.test(url));
+}
+
 export function hasDistinctBackdrop(backdrop?: string, poster?: string): boolean {
   const b = (backdrop || '').trim();
   const p = (poster || '').trim();

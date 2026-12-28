@@ -639,7 +639,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => handleMoodChange(opt.id)}
-                className={`min-h-8 sm:min-h-9 px-2.5 sm:px-3 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-all shrink-0 ${
+                className={`min-h-11 px-2.5 sm:px-3 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-all shrink-0 ${
                   active
                     ? 'bg-gradient-to-r from-[#FF2E63] to-[#9146FF] text-white shadow-[0_4px_16px_rgba(255,46,99,0.28)]'
                     : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 border border-white/[0.08]'
@@ -659,7 +659,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                 key={cm}
                 type="button"
                 onClick={() => handleContentModeChange(cm)}
-                className={`min-h-8 px-2 sm:px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                className={`min-h-11 px-2 sm:px-2.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-white text-black'
                     : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
@@ -681,7 +681,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
             }}
             aria-label="Refrescar feed"
             title="Cargar nuevos títulos"
-            className="min-w-8 min-h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center justify-center cursor-pointer"
+            className="min-w-11 min-h-11 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 flex items-center justify-center cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -970,7 +970,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                         >
                           <Heart className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
                         </span>
-                        <span className="text-[10px] font-semibold text-zinc-200 drop-shadow">
+                        <span className="text-[12px] font-semibold text-zinc-200 drop-shadow">
                           Me gusta
                         </span>
                       </button>
@@ -984,7 +984,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                         <span className="w-12 h-12 rounded-full bg-black/60 hover:bg-rose-500/25 border border-white/15 text-zinc-200 hover:text-rose-200 flex items-center justify-center backdrop-blur-xl active:scale-90 transition-all">
                           <ThumbsDown className="w-5 h-5" />
                         </span>
-                        <span className="text-[10px] font-semibold text-zinc-200 drop-shadow">
+                        <span className="text-[12px] font-semibold text-zinc-200 drop-shadow">
                           Pasar
                         </span>
                       </button>
@@ -1008,7 +1008,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                         >
                           <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-current' : ''}`} />
                         </span>
-                        <span className="text-[10px] font-semibold text-zinc-200 drop-shadow">
+                        <span className="text-[12px] font-semibold text-zinc-200 drop-shadow">
                           Guardar
                         </span>
                       </button>
@@ -1026,7 +1026,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                         <span className="w-12 h-12 rounded-full bg-black/60 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center backdrop-blur-xl active:scale-90 transition-all">
                           <ListPlus className="w-5 h-5" />
                         </span>
-                        <span className="text-[10px] font-semibold text-zinc-200 drop-shadow">
+                        <span className="text-[12px] font-semibold text-zinc-200 drop-shadow">
                           Cola
                         </span>
                       </button>
@@ -1040,7 +1040,7 @@ export const CineReelsWorldView: React.FC<CineReelsWorldViewProps> = ({
                         <span className="w-12 h-12 rounded-full bg-black/60 hover:bg-white/15 border border-white/15 text-[#22D3EE] flex items-center justify-center backdrop-blur-xl active:scale-90 transition-all">
                           <MessageCircle className="w-5 h-5" />
                         </span>
-                        <span className="text-[10px] font-semibold text-zinc-200 drop-shadow">
+                        <span className="text-[12px] font-semibold text-zinc-200 drop-shadow">
                           Comentar
                         </span>
                       </button>

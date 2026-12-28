@@ -1986,7 +1986,7 @@ a,
 
 /* Riffan UI polish: refined rail toggle, clean footer links, crisp focus. */
 .rtv-rail-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:4px}
-.rtv-rail-toggle{width:36px;height:36px;min-width:36px;min-height:36px;padding:0;background:transparent;border:1px solid transparent;border-radius:10px;color:#9ea3b4;flex-shrink:0}
+.rtv-rail-toggle{width:44px;height:44px;min-width:44px;min-height:44px;padding:0;background:transparent;border:1px solid transparent;border-radius:10px;color:#9ea3b4;flex-shrink:0}
 .rtv-rail-toggle:hover{background:rgba(255,255,255,.08);color:#fff}
 .rtv-desktop-rail[data-collapsed="true"] .rtv-rail-toggle-row{justify-content:center}
 .rtv-desktop-rail[data-collapsed="true"] .rtv-rail-label{display:none}
