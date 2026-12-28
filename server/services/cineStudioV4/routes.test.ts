@@ -38,7 +38,7 @@ test('API enforces ownership, default-on config, script/matches artifacts, media
   assert.equal((await fetch(base)).status,401);
   assert.equal((await call('',undefined,'test@example.org')).status,403);
   const id=randomUUID();const url='/'+id;
-  const payload={id,title:'Demo',mediaType:'movie',preferLang:'es',partCount:1,clipCount:0,clipDurationSec:35,partDurationSec:55,voiceId:'es-ES-AlvaroNeural',musicMood:'auto'};
+  const payload={id,title:'Demo',mediaType:'movie',preferLang:'es',partCount:1,clipCount:0,clipDurationSec:40,partDurationSec:55,voiceId:'es-ES-AlvaroNeural',musicMood:'auto'};
   assert.equal((await call('',payload)).status,201);
   assert.equal((await call('',payload)).status,200);
   assert.equal((await call(url+'/results',undefined,OWNER_EXCLUSIVE_EMAILS[1])).status,404);

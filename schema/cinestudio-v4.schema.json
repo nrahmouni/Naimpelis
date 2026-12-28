@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cinestudio.riffantv.local/schema/cinestudio-v4.schema.json",
+  "title": "CineStudio V4 Engagement Script",
+  "description": "Contrato del montaje automático de CineStudio V4. Cada parte y cada clip viral dura más de 55 segundos, queda anclado a escenas reales y sigue un arco que engancha.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "engine", "movie", "language", "source", "plan", "parts", "clips", "quality"],
+  "properties": {
+    "schemaVersion": { "const": "4.0" },
+    "engine": { "const": "cinestudio-v4" },
+    "movie": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "mediaType"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "originalTitle": { "type": "string", "maxLength": 240 },
+        "year": { "type": "integer", "minimum": 1880, "maximum": 2200 },
+        "mediaType": { "enum": ["movie", "tv"] },
+        "season": { "type": "integer", "minimum": 1 },
+        "episode": { "type": "integer", "minimum": 1 },
+        "genres": { "type": "array", "items": { "type": "string", "maxLength": 40 }, "maxItems": 8 },
+        "overview": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "language": { "enum": ["es", "lat", "en", "vose"] },
+    "spoilerFree": { "type": "boolean" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "language", "durationMs", "fingerprint"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "language": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "durationMs": { "type": "integer", "minimum": 1000 },
+        "fingerprint": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowedProviders": {
+          "type": "array",
+          "items": { "enum": ["BingeTrix", "Movidy", "GnulaHD", "SeriesMetro", "Belix"] }
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["partCount", "partDurationSec", "clipCount", "clipDurationSec", "minDurationSec"],
+      "properties": {
+        "partCount": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "partDurationSec": { "type": "integer", "minimum": 55, "maximum": 90 },
+        "clipCount": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "clipDurationSec": { "type": "integer", "minimum": 40, "maximum": 90 },
+        "minDurationSec": { "const": 55 },
+        "minClipDurationSec": { "const": 40 },
+        "voiceId": { "type": "string", "maxLength": 90 },
+        "framing": { "enum": ["cinema", "smart"] },
+        "musicMood": { "enum": ["auto", "dark_thriller", "emotional_drama", "epic_tension", "none"] }
+      }
+    },
+    "narrativeThread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["centralQuestion", "coldOpen", "promise"],
+      "properties": {
+        "centralQuestion": { "type": "string", "minLength": 8, "maxLength": 180 },
+        "coldOpen": { "type": "string", "minLength": 8, "maxLength": 180 },
+        "promise": { "type": "string", "minLength": 8, "maxLength": 180 },
+        "stakes": { "type": "string", "maxLength": 180 }
+      }
+    },
+    "facts": {
+      "type": "array",
+      "maxItems": 80,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "fact", "importance"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "fact": { "type": "string", "minLength": 2, "maxLength": 180 },
+          "importance": { "type": "number", "minimum": 0, "maximum": 10 },
+          "startMs": { "type": "integer", "minimum": 0 },
+          "endMs": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/part" }
+    },
+    "clips": {
+      "type": "array",
+      "maxItems": 5,
+      "items": { "$ref": "#/$defs/clip" }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "issues"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string", "maxLength": 64 },
+              "itemId": { "type": "string", "maxLength": 32 },
+              "message": { "type": "string", "maxLength": 240 }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "part", "title", "hook", "copy", "targetDurationSec", "arc", "openLoop", "cliffhanger", "beats"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^part-[1-5]$" },
+        "part": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "hook": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "copy": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "targetDurationSec": { "type": "integer", "minimum": 55, "maximum": 90 },
+        "measuredDurationMs": { "type": "integer", "minimum": 0 },
+        "arc": { "enum": ["cold_open", "rise", "turn", "climax", "resolution"] },
+        "openLoop": { "type": "string", "minLength": 4, "maxLength": 180 },
+        "cliffhanger": { "type": "string", "minLength": 4, "maxLength": 180 },
+        "stakes": { "type": "string", "maxLength": 180 },
+        "wordCount": { "type": "integer", "minimum": 0 },
+        "shots": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["startMs", "durationMs"],
+            "properties": {
+              "startMs": { "type": "integer", "minimum": 0 },
+              "durationMs": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "beats": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 9,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ids", "narration", "purpose"],
+            "properties": {
+              "ids": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+              },
+              "narration": { "type": "string", "minLength": 12, "maxLength": 650 },
+              "purpose": { "enum": ["hook", "cause", "conflict", "turn", "payoff", "cliffhanger"] },
+              "visual": { "type": "string", "maxLength": 180 },
+              "startMs": { "type": "integer", "minimum": 0 },
+              "endMs": { "type": "integer", "minimum": 1 },
+              "wordCount": { "type": "integer", "minimum": 0 },
+              "dialogue": { "type": "string", "maxLength": 280 }
+            }
+          }
+        }
+      }
+    },
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rank", "title", "hook", "copy", "sceneId", "targetDurationSec", "standalone"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^clip-[1-5]$" },
+        "rank": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "hook": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "copy": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "sceneId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "targetDurationSec": { "type": "integer", "minimum": 40, "maximum": 90 },
+        "measuredDurationMs": { "type": "integer", "minimum": 0 },
+        "standalone": { "const": true },
+        "startMs": { "type": "integer", "minimum": 0 },
+        "durationMs": { "type": "integer", "minimum": 1 },
+        "dialogue": { "type": "string", "maxLength": 500 },
+        "score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "arc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["setup", "escalation", "payoff"],
+          "properties": {
+            "setup": { "type": "string", "minLength": 4, "maxLength": 180 },
+            "escalation": { "type": "string", "minLength": 4, "maxLength": 180 },
+            "payoff": { "type": "string", "minLength": 4, "maxLength": 180 }
+          }
+        }
+      }
+    }
+  }
+}

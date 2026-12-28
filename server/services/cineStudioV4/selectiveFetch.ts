@@ -67,6 +67,34 @@ export function shouldUseSelectiveFetch(windows: TimeWindow[], durationMs: numbe
   return coverage > 0.04 && coverage <= SELECTIVE_COVERAGE_MAX;
 }
 
+export function sourceWindowBudgetMs(
+  plan: { partCount: number; partDurationSec: number; clipCount: number; clipDurationSec: number },
+  durationMs: number,
+): number {
+  const outputMs = (plan.partCount * plan.partDurationSec + plan.clipCount * plan.clipDurationSec) * 1000;
+  return Math.min(Math.round(durationMs * 0.28), Math.max(outputMs * 3, 8 * 60_000));
+}
+
+export function budgetWindowsFromSrt(srt: string, durationMs: number, budgetMs: number): TimeWindow[] {
+  const merged = mergeNearbyWindows(windowsFromSrt(srt, durationMs, 400), 800);
+  if (!merged.length) return [];
+  const covered = merged.reduce((sum, window) => sum + (window.endMs - window.startMs), 0);
+  if (covered <= budgetMs) return merged;
+  const slots = 16;
+  const picked: TimeWindow[] = [];
+  for (let slot = 0; slot < slots; slot++) {
+    const slotStart = Math.round((durationMs * slot) / slots);
+    const slotEnd = Math.round((durationMs * (slot + 1)) / slots);
+    const candidates = merged.filter((window) => window.endMs > slotStart && window.startMs < slotEnd);
+    if (!candidates.length) continue;
+    const best = candidates.sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs))[0];
+    const span = Math.min(best.endMs - best.startMs, Math.max(12_000, Math.round(budgetMs / slots)));
+    const startMs = Math.max(best.startMs, Math.min(best.endMs - span, Math.round((best.startMs + best.endMs - span) / 2)));
+    picked.push({ startMs, endMs: Math.min(durationMs, startMs + span) });
+  }
+  return mergeNearbyWindows(picked, 1500);
+}
+
 export function buildTimeMap(windows: TimeWindow[]): TimeMapEntry[] {
   let local = 0;
   return windows.map((window) => {
@@ -175,9 +203,9 @@ export async function probeSeekCapability(options: {
     ? await probeHttpRangeSupport(options.url, options.headerMap, options.fetchImpl)
     : false;
   if (httpRange) return { seekable: true, httpRange: true, rangeSupported: true, method: 'http-range' };
-  // HTTP mirrors without confirmed Range support are sequential-only. FFmpeg
-  // input seeking against a 200-only origin re-downloads the file per window.
-  if (/^https?:/i.test(options.url)) {
+  // HLS playlists seek by segment. A progressive HTTP file without Range would
+  // re-download from the start for every window, so those mirrors stay sequential.
+  if (/^https?:/i.test(options.url) && !isHlsPlaylistUrl(options.url)) {
     return { seekable: false, httpRange: false, rangeSupported: false, method: 'sequential' };
   }
   const ffmpegSeek = await probeFfmpegSeek(options.inputArgs, options.durationSec, options.signal);
@@ -192,8 +220,12 @@ export function mirrorAllowsSelectiveFetch(probe: {
   url?: string;
 }): boolean {
   if (probe.rangeSupported || probe.httpRange) return true;
-  if (probe.url && /^https?:/i.test(probe.url)) return false;
+  if (probe.url && /^https?:/i.test(probe.url) && !isHlsPlaylistUrl(probe.url)) return false;
   return Boolean(probe.seekable);
+}
+
+export function isHlsPlaylistUrl(url: string): boolean {
+  return /(?:\.m3u8(?:$|[?#])|\/hls-proxy\/|\/api\/hls-proxy\/)/i.test(url);
 }
 
 export function rankMirrorsBySeekability<
@@ -214,6 +246,22 @@ export function discardNonSeekableMirrors<T extends { seekable: boolean; rangeSu
   return seekable.length ? seekable : mirrors;
 }
 
+function withHttpReconnect(args: string[]): string[] {
+  if (!args.some((arg) => /^https?:\/\//i.test(arg)) || args.includes('-reconnect')) return args;
+  const inputAt = args.lastIndexOf('-i');
+  if (inputAt < 0) return args;
+  return [
+    ...args.slice(0, inputAt),
+    '-reconnect',
+    '1',
+    '-reconnect_streamed',
+    '1',
+    '-reconnect_delay_max',
+    '4',
+    ...args.slice(inputAt),
+  ];
+}
+
 export async function downloadSelectiveWindows(options: {
   inputArgs: string[];
   windows: TimeWindow[];
@@ -224,11 +272,13 @@ export async function downloadSelectiveWindows(options: {
   signal: AbortSignal;
   report?: (message: string, progress: number) => void;
   provider?: string;
+  refreshInputArgs?: () => Promise<string[]>;
 }): Promise<{ durationMs: number; timeMap: TimeMapEntry[] }> {
   const { mkdir, writeFile, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   await mkdir(options.workDir, { recursive: true });
   const parts: string[] = [];
+  let inputArgs = withHttpReconnect(options.inputArgs);
   try {
     for (const [index, window] of options.windows.entries()) {
       options.signal.throwIfAborted();
@@ -241,31 +291,48 @@ export async function downloadSelectiveWindows(options: {
           options.windows.length,
         4 + Math.floor((4 * index) / Math.max(1, options.windows.length)),
       );
-      await ffmpeg(
-        [
-          '-v',
-          'error',
-          '-ss',
-          String(window.startMs / 1000),
-          ...options.inputArgs,
-          '-t',
-          String((window.endMs - window.startMs) / 1000),
-          '-map',
-          '0:' + options.videoIndex,
-          '-map',
-          '0:' + options.audioIndex,
-          '-c:v',
-          'libx264',
-          '-preset',
-          'ultrafast',
-          '-c:a',
-          'aac',
-          '-avoid_negative_ts',
-          'make_zero',
-          part,
-        ],
-        options.signal,
-      );
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        options.signal.throwIfAborted();
+        try {
+          await ffmpeg(
+            [
+              '-v',
+              'error',
+              '-ss',
+              String(window.startMs / 1000),
+              ...inputArgs,
+              '-t',
+              String((window.endMs - window.startMs) / 1000),
+              '-map',
+              '0:' + options.videoIndex,
+              '-map',
+              '0:' + options.audioIndex,
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-c:a',
+              'aac',
+              '-avoid_negative_ts',
+              'make_zero',
+              part,
+            ],
+            options.signal,
+          );
+          lastError = undefined;
+          break;
+        } catch (error) {
+          options.signal.throwIfAborted();
+          lastError = error;
+          await rm(part, { force: true }).catch(() => {});
+          if (attempt === 3) break;
+          if (options.refreshInputArgs) {
+            inputArgs = withHttpReconnect(await options.refreshInputArgs());
+          }
+        }
+      }
+      if (lastError) throw lastError;
       parts.push(part);
     }
     const listPath = join(options.workDir, 'concat.txt');

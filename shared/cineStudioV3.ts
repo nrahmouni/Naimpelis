@@ -2739,7 +2739,7 @@ export function validateCineStudioV3Script(
         ? pObj.targetDuration
         : 55;
     const partEstTotalSec = partEstNarratorSec + partEstClipSec;
-    if (sanitizedSegments.length > 0 && partTargetDur >= 20 && partEstTotalSec < partTargetDur - 1.5) {
+    if (sanitizedSegments.length > 0 && partTargetDur >= 55 && partEstTotalSec < Math.max(55, partTargetDur) - 0.4) {
       const partBudget = computeCineStudioPartDurationBudget({
         targetDurationSec: partTargetDur,
         targetNarrationRatio:
@@ -3079,14 +3079,14 @@ export function validateCineStudioV3Script(
           message: `El clip viral "${vcId}" no tiene cortes válidos.`,
           suggestedAction: 'Añade al menos 1 corte válido en cuts[].',
         });
-      } else if (totalCutDurSec < 15 || totalCutDurSec > 50) {
+      } else if (totalCutDurSec < 40 || totalCutDurSec > 90) {
         issues.push({
-          severity: 'warning',
+          severity: 'error',
           part: 0,
           segmentId: vcId,
           code: 'VIRAL_CLIP_DURATION_OUTLIER',
-          message: `El clip viral "${vcId}" dura ~${totalCutDurSec.toFixed(1)}s (óptimo viral: 18–45 s).`,
-          suggestedAction: 'Ajusta los cortes para lograr un clip autónomo de 18–45 s.',
+          message: `El clip viral "${vcId}" dura ~${totalCutDurSec.toFixed(1)}s. Cada clip debe durar al menos 40 s y como máximo 90 s.`,
+          suggestedAction: 'Amplía cuts[] con diálogo y acción reales hasta cubrir 40–90 s.',
         });
       }
 
@@ -3867,7 +3867,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     : 0;
   const viralClipTargetSec = Math.max(
     18,
-    Math.min(65, Math.round(opts.viralClipDurationSec ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec))
+    Math.min(90, Math.max(40, Math.round(opts.viralClipDurationSec ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec)))
   );
   const includeHookB = opts.includeHookB !== false && includeRecapParts;
   const hideMovieTitleInSeo = opts.hideMovieTitleInSeo ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo;
@@ -4098,7 +4098,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
           : `**RAZOR-SHARP CLIFFHANGERS & ENDING**: End Parts 1..${Math.max(1, partCount - 1)} on an intense open cliffhanger; ${opts.spoilerFree ? `close Part ${partCount} on peak tension without spoiling the final ending.` : `close Part ${partCount} with the real ending.`}`
         : '',
       includeViralClips
-        ? `**MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Prioritize the ${viralClipCount} most **internet-famous, iconic, shocking, high-tension, or emotional** scenes you uncovered in Phase 1 research, cross-anchored to exact \`.srt\` cues with a complete mini-arc (instant conflict -> escalation -> punchline/twist -> cut on peak impact). Use \`dialoguePeaks\` above as helpful anchors and copy exact timestamps from the \`.srt\` (adding ~0.25s lead-in and ~0.35s tail so zero words are cut) — **do NOT pick boring office meetings, pure music montages, or flat exposition**. Each clip is **18–45 seconds** (target ~${viralClipTargetSec}s), starts *in media res* (zero slow silence), includes a punchy uppercase \`hookTitle\` + a crisp **<=2.2s \`introNarrator\`** ONLY when instant context multiplies the payoff (otherwise keep it ultra-short) + tight \`cuts[]\` (natural 1.0x playback) + full TikTok SEO.`
+        ? `**MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Prioritize the ${viralClipCount} most **internet-famous, iconic, shocking, high-tension, or emotional** scenes you uncovered in Phase 1 research, cross-anchored to exact \`.srt\` cues with a complete mini-arc (instant conflict -> escalation -> punchline/twist -> cut on peak impact). Use \`dialoguePeaks\` above as helpful anchors and copy exact timestamps from the \`.srt\` (adding ~0.25s lead-in and ~0.35s tail so zero words are cut) — **do NOT pick boring office meetings, pure music montages, or flat exposition**. Each clip is **at least 40 seconds** (target ~${viralClipTargetSec}s), starts *in media res* (zero slow silence), includes a punchy uppercase \`hookTitle\` + a crisp **<=2.2s \`introNarrator\`** ONLY when instant context multiplies the payoff (otherwise keep it ultra-short) + tight \`cuts[]\` (natural 1.0x playback) + full TikTok SEO.`
         : '',
       hideMovieTitleInSeo
         ? `**ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\`. Put a curiosity/debate CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
@@ -4111,7 +4111,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         : opts.transcriberReady === false
           ? `**AUDIO-ALIGNED SUBTITLING (WHISPER OFFLINE — PROVIDE DIALOGUE HINTS)**: Whisper is NOT currently reachable on this server, so original clip subtitles fall back to calibrated SRT cues or concise \`dialogue\`/\`subtitleText\` lines aligned to detected speech windows. Include **accurate short \`dialogue\`/\`subtitleText\` lines** on every \`"clip"\` and \`viralClips[].cuts[]\` alongside exact timestamps (never use \`"..."\` placeholders).`
           : `**DIRECT AUDIO SUBTITLING ENGINE (AUTO-SYNC)**: CineStudio Pro automatically transcribes original clip audio (when Whisper HTTP is confirmed online) or aligns word-by-word captions to calibrated SRT cues and real speech windows. Prioritize **exact high-impact moment timestamps** from the \`.srt\` and concise \`dialogue\`/\`subtitleText\` hints as backup (never \`"..."\`).`,
-      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and cross-anchored to real \`.srt\` dialogue (+0.25s pre-roll / +0.35s post-roll on clips), (c) zero invented \`frameId\`s, (d) strong 0–1.5s hook + micro-twists + open cliffhanger on every part, (e) **DURATION MATH CHECK**: every part has **${partBudget.minWords}–${partBudget.maxWords} narrator words** AND \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec}s\` so rendered duration is NEVER below ${partBudget.minDurationSec}s, (f) every requested viral clip is standalone (18–45s) and chosen from real iconic scenes. **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
+      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and cross-anchored to real \`.srt\` dialogue (+0.25s pre-roll / +0.35s post-roll on clips), (c) zero invented \`frameId\`s, (d) strong 0–1.5s hook + micro-twists + open cliffhanger on every part, (e) **DURATION MATH CHECK**: every part has **${partBudget.minWords}–${partBudget.maxWords} narrator words** AND \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec}s\` so rendered duration is NEVER below ${partBudget.minDurationSec}s, (f) every requested viral clip is standalone and at least 40s and chosen from real iconic scenes. **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
     ]);
     return [
       `# CINESTUDIO PRO 3.3 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODE ${effectiveMode})`,
@@ -4163,7 +4163,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         : `**CLIFFHANGERS EN SECO Y DESENLACE**: Cierra las Partes 1..${Math.max(1, partCount - 1)} en el punto más tenso de la secuencia; ${opts.spoilerFree ? `cierra la Parte ${partCount} en el punto álgido sin revelar el final.` : `cierra la Parte ${partCount} con el desenlace real.`}`
       : '',
     includeViralClips
-      ? `**TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Prioriza los ${viralClipCount} momentos más **famosos en internet, icónicos, tensos, impactantes o emocionales** descubiertos en tu investigación de Fase 1, cuadrándolos al milímetro con el \`.srt\` y con mini-arco completo (conflicto inmediato -> escalada -> golpe/revelación -> corte en seco en el pico). Usa los \`dialoguePeaks\` de arriba solo como **anclas orientativas** y copia timestamps EXACTOS del \`.srt\` (con ~0.25 s antes y ~0.35 s después para no cortar palabras) — **PROHIBIDO elegir reuniones aburridas, montajes solo con música o exposición plana**. Cada clip dura **18–45 segundos** (objetivo ~${viralClipTargetSec} s), arranca *in media res* (sin silencios lentos), lleva \`hookTitle\` breve en MAYÚSCULAS, un **\`introNarrator\` ultra-breve (<= 2.2 s)** solo si aporta contexto clave al instante, \`cuts[]\` dinámicos (velocidad natural 1.0x) y su SEO completo en \`tiktok\`.`
+      ? `**TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Prioriza los ${viralClipCount} momentos más **famosos en internet, icónicos, tensos, impactantes o emocionales** descubiertos en tu investigación de Fase 1, cuadrándolos al milímetro con el \`.srt\` y con mini-arco completo (conflicto inmediato -> escalada -> golpe/revelación -> corte en seco en el pico). Usa los \`dialoguePeaks\` de arriba solo como **anclas orientativas** y copia timestamps EXACTOS del \`.srt\` (con ~0.25 s antes y ~0.35 s después para no cortar palabras) — **PROHIBIDO elegir reuniones aburridas, montajes solo con música o exposición plana**. Cada clip dura **al menos 40 segundos** (objetivo ~${viralClipTargetSec} s), arranca *in media res* (sin silencios lentos), lleva \`hookTitle\` breve en MAYÚSCULAS, un **\`introNarrator\` ultra-breve (<= 2.2 s)** solo si aporta contexto clave al instante, \`cuts[]\` dinámicos (velocidad natural 1.0x) y su SEO completo en \`tiktok\`.`
       : '',
     hideMovieTitleInSeo
       ? `**SEO ESTRATÉGICO ANTI-SPOILER (OCULTAR TÍTULO EN DESCRIPCIÓN)**: NO reveles el título de la película en \`hookTitle\` ni en \`tiktok.description\`. Pon un comentario fijado en \`tiktok.pinnedComment\` que invite a comentar/guardar para saber el título, y coloca el nombre real de la obra en \`tiktok.revealComment\`.`
@@ -4176,7 +4176,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : opts.transcriberReady === false
         ? `**SUBTITULADO ALINEADO AL AUDIO (WHISPER NO DISPONIBLE — INCLUYE DIÁLOGO)**: Whisper NO está accesible ahora mismo en el servidor, así que los subtítulos de clips originales se apoyan en el SRT calibrado o en el texto de \`dialogue\`/\`subtitleText\` sincronizado con la voz detectada. Incluye **frases cortas y fieles en \`dialogue\`/\`subtitleText\`** (NUNCA pongas \`"..."\`) junto con timestamps exactos.`
         : `**SUBTITULADO DIRECTO DESDE EL AUDIO (AUTO-SYNC)**: CineStudio Pro transcribe automáticamente el audio real del clip (cuando Whisper HTTP está disponible) o alinea subtítulos dinámicos palabra a palabra con el SRT calibrado y las ventanas reales de voz. Prioriza **timestamps exactos del momento de máximo impacto** copiados del \`.srt\` y pistas fieles en \`dialogue\`/\`subtitleText\` como respaldo (NUNCA pongas \`"..."\`).`,
-    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y cuadradísimos con el \`.srt\` (+0.25 s antes y +0.35 s después en clips), (c) cero \`frameId\` inventados, (d) gancho de 0–1.5s potente + micro-giros + cierre tenso en cada parte, (e) **VERIFICACIÓN DE DURACIÓN**: cada parte tiene **${partBudget.minWords}–${partBudget.maxWords} palabras narradas** Y \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec} s\` para no bajar NUNCA de ${partBudget.minDurationSec} s reales, (f) cada clip viral viene de un momento realmente icónico, tiene arco completo y se entiende solo (18–45s). **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
+    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y cuadradísimos con el \`.srt\` (+0.25 s antes y +0.35 s después en clips), (c) cero \`frameId\` inventados, (d) gancho de 0–1.5s potente + micro-giros + cierre tenso en cada parte, (e) **VERIFICACIÓN DE DURACIÓN**: cada parte tiene **${partBudget.minWords}–${partBudget.maxWords} palabras narradas** Y \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec} s\` para no bajar NUNCA de ${partBudget.minDurationSec} s reales, (f) cada clip viral viene de un momento realmente icónico, tiene arco completo y se entiende solo y dura al menos 40 s. **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
   ]);
 
   return [

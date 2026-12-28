@@ -14,21 +14,20 @@ import { ffmpeg, inspect } from './renderProcess.ts';
 import type { Input, SourceManifest } from './types.ts';
 import {
   downloadSelectiveWindows,
-  mergeNearbyWindows,
   mirrorAllowsSelectiveFetch,
   probeSeekCapability,
-  rankMirrorsBySeekability,
-  shouldUseSelectiveFetch,
-  windowsFromSrt,
+  budgetWindowsFromSrt,
+  sourceWindowBudgetMs,
 } from './selectiveFetch.ts';
 
 const run = promisify(execFile);
-import { priority, providers } from './sourcePriority.ts';
+import { isAllowedCineStudioProvider, priority, providers } from './sourcePriority.ts';
 
 export function eligibleCandidates(candidates: Candidate[], input: Input) {
   const res = (c: Candidate) => Number(c.quality?.match(/\d{3,4}/)?.[0] ?? 0);
   return candidates
     .filter((c) => {
+      if (!isAllowedCineStudioProvider(c)) return false;
       if (detectVodAudioLanguage(c.resolvedLang, c.label) !== input.preferLang.toUpperCase()) return false;
       const episode = c.label?.match(/\bS?(\d{1,2})[xE](\d{1,3})\b/i);
       if (
@@ -181,7 +180,7 @@ export async function prepareSource(
     // Only the highest ranked provider can safely skip a full discovery pass.
     yield* unique(quick.filter((c) => priority(c) === 0));
     signal.throwIfAborted();
-    report('Comparando BingeTrix, Movidy, GnulaHD y SeriesMetro · ' + language, 3);
+    report('Comparando BingeTrix, Movidy, GnulaHD, SeriesMetro y Belix · ' + language, 3);
     const refreshed = await resolve(true);
     signal.throwIfAborted();
     yield* unique(eligibleCandidates([...quick, ...refreshed.candidates], input));
@@ -206,15 +205,24 @@ export async function prepareSource(
     try {
       const durationMsFull = Math.round(seconds * 1000);
       const srt = input.timedSubtitlesText?.trim() || '';
+      const longSource = durationMsFull >= 60_000;
+      if (longSource && !seekable) {
+        failures.push(provider + ' sin seek/range');
+        return null;
+      }
+      if (longSource && !srt) {
+        failures.push('falta SRT para descarga selectiva');
+        return null;
+      }
       const windows = srt
-        ? mergeNearbyWindows(windowsFromSrt(srt, durationMsFull))
+        ? budgetWindowsFromSrt(srt, durationMsFull, sourceWindowBudgetMs(input, durationMsFull))
         : [];
       const selective = Boolean(
-        seekable &&
-          rangeSupported &&
+        longSource &&
+          seekable &&
           mirrorAllowsSelectiveFetch({ seekable, httpRange: rangeSupported, rangeSupported, url: c.streamUrl }) &&
           srt &&
-          shouldUseSelectiveFetch(windows, durationMsFull),
+          windows.length,
       );
       if (selective) {
         step = 'descarga selectiva';
@@ -229,6 +237,27 @@ export async function prepareSource(
           signal,
           report,
           provider,
+          refreshInputArgs: async () => {
+            const refreshed = eligibleCandidates((await resolve(true)).candidates, input);
+            const next =
+              refreshed.find((item) => item.label === c.label && item.resolvedLang === c.resolvedLang) ??
+              refreshed.find((item) => priority(item) === priority(c)) ??
+              refreshed[0];
+            if (!next) return args;
+            const nextUrl = new URL(next.streamUrl);
+            const local =
+              nextUrl.origin === new URL(getLocalOrigin()).origin && nextUrl.pathname.startsWith('/api/');
+            if (!local && !(await validateSafeOutboundUrl(nextUrl.href)).safe) return args;
+            return [
+              '-protocol_whitelist',
+              'http,https,tcp,tls,crypto',
+              '-rw_timeout',
+              '15000000',
+              ...next.headersArgs,
+              '-i',
+              nextUrl.href,
+            ];
+          },
         });
         step = 'verificación';
         report(provider + ' · Verificando la copia selectiva', 9);
@@ -360,7 +389,8 @@ export async function prepareSource(
         continue;
       const { bavail, bsize } = await statfs(dir);
       const allowance = Math.floor(bavail * bsize - Math.max(bavail * bsize * 0.2, 256 * 1024 ** 2));
-      if (allowance < (seconds * (Number(format.bit_rate) || 2_000_000)) / 8) {
+      const neededSec = seconds >= 60 ? sourceWindowBudgetMs(input, Math.round(seconds * 1000)) / 1000 : seconds;
+      if (allowance < (neededSec * (Number(format.bit_rate) || 2_000_000)) / 8) {
         lowDisk = true;
         continue;
       }
@@ -380,12 +410,12 @@ export async function prepareSource(
         audioIndex: audio.index,
         seconds,
         allowance,
-        seekable: rangeSupported,
+        seekable: seek.seekable,
         rangeSupported,
         priority: priority(c),
       };
-      if (!rangeSupported) {
-        report(provider + ' · sin HTTP Range (206), se pospone frente a espejos Range', 3);
+      if (!seek.seekable) {
+        report(provider + ' · sin seek/range, se pospone frente a espejos seekable', 3);
         sequentialFallback.push({ ...probed, seekable: false, rangeSupported: false });
         continue;
       }
@@ -397,11 +427,7 @@ export async function prepareSource(
     }
   }
   if (sequentialFallback.length) {
-    report('Ningún espejo con HTTP Range; usando lectura secuencial como último recurso', 4);
-    for (const probed of rankMirrorsBySeekability(sequentialFallback)) {
-      const ready = await materialize({ ...probed, seekable: false, rangeSupported: false });
-      if (ready) return ready;
-    }
+    failures.push('ningún espejo permite seek/range; no se descarga la película entera');
   }
   throw new Error(
     lowDisk

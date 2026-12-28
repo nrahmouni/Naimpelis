@@ -15,6 +15,10 @@ import {
   rankMirrorsBySeekability,
   remapSrtToLocalTimeline,
   shouldUseSelectiveFetch,
+  budgetWindowsFromSrt,
+  isHlsPlaylistUrl,
+  sourceWindowBudgetMs,
+  windowsCoverage,
   windowsFromSrt,
 } from '../server/services/cineStudioV4/selectiveFetch.ts';
 
@@ -44,6 +48,26 @@ describe('CineStudio SRT selective fetch', () => {
     expect(shouldUseSelectiveFetch(merged, 20_000)).toBe(false);
   });
 
+  it('keeps a feature-length SRT inside a selective download budget', () => {
+    const cues = Array.from({ length: 900 }, (_, i) => {
+      const start = i * 8;
+      const stamp = (sec: number) => {
+        const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+        const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+        const s = String(sec % 60).padStart(2, '0');
+        return `${h}:${m}:${s},000`;
+      };
+      return `${i + 1}\n${stamp(start)} --> ${stamp(start + 3)}\nlinea ${i}\n`;
+    }).join('\n');
+    const durationMs = 120 * 60_000;
+    const budget = sourceWindowBudgetMs({ partCount: 5, partDurationSec: 55, clipCount: 0, clipDurationSec: 40 }, durationMs);
+    const windows = budgetWindowsFromSrt(cues, durationMs, budget);
+    expect(windows.length).toBeGreaterThan(4);
+    expect(windowsCoverage(windows, durationMs)).toBeLessThan(0.35);
+    expect(windows[0].startMs).toBeLessThan(durationMs * 0.2);
+    expect(windows.at(-1)!.endMs).toBeGreaterThan(durationMs * 0.8);
+  });
+
   it('detects Accept-Ranges / 206 and discards sequential-only mirrors when a seekable one exists', () => {
     expect(parseAcceptRanges({ 'accept-ranges': 'bytes' }, 200)).toBe(true);
     expect(parseAcceptRanges({}, 206)).toBe(true);
@@ -56,6 +80,23 @@ describe('CineStudio SRT selective fetch', () => {
     expect(ranked[0].id).toBe('seek');
     expect(discardNonSeekableMirrors(ranked).map((row) => row.id)).toEqual(['seek']);
     expect(discardNonSeekableMirrors([{ id: 'only', seekable: false, priority: 1 }])).toHaveLength(1);
+    expect(isHlsPlaylistUrl('https://riffantv.example/api/hls-proxy/stream.m3u8?url=abc')).toBe(true);
+    expect(
+      mirrorAllowsSelectiveFetch({
+        seekable: true,
+        httpRange: false,
+        rangeSupported: false,
+        url: 'https://cdn.example/movie/index.m3u8',
+      }),
+    ).toBe(true);
+    expect(
+      mirrorAllowsSelectiveFetch({
+        seekable: true,
+        httpRange: false,
+        rangeSupported: false,
+        url: 'https://cdn.example/movie.mp4',
+      }),
+    ).toBe(false);
   });
 
   it('marks a 200 non-Range mirror sequential-only and ranks a 206 Range mirror strictly ahead', async () => {
@@ -202,6 +243,59 @@ describe('CineStudio SRT selective fetch', () => {
       });
       expect(Number(probe)).toBeGreaterThan(3.2);
       expect(Number(probe)).toBeLessThan(5.2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refreshes the source URL when a selective window fails', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cine-selective-refresh-'));
+    const movie = join(dir, 'movie.mp4');
+    const output = join(dir, 'selective.mkv');
+    try {
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=size=160x90:rate=8:duration=6',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:sample_rate=48000:duration=6',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-shortest',
+          movie,
+        ],
+        { timeout: 30_000 },
+      );
+      let refreshes = 0;
+      const extracted = await downloadSelectiveWindows({
+        inputArgs: ['-i', join(dir, 'missing.mp4')],
+        windows: [{ startMs: 500, endMs: 2500 }],
+        videoIndex: 0,
+        audioIndex: 1,
+        workDir: join(dir, 'wins'),
+        outputPath: output,
+        signal: new AbortController().signal,
+        refreshInputArgs: async () => {
+          refreshes += 1;
+          return ['-i', movie];
+        },
+      });
+      expect(refreshes).toBeGreaterThan(0);
+      expect(extracted.durationMs).toBe(2000);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

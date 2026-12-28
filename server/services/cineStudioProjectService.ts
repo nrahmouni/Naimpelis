@@ -1,4 +1,4 @@
-import { priority as studioPriority } from './cineStudioV4/sourcePriority.ts';
+import { isAllowedCineStudioProvider, priority as studioPriority } from './cineStudioV4/sourcePriority.ts';
 import crypto from 'crypto';
 import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../shared/cineStudioViralStudio.ts';
 import {
@@ -884,6 +884,8 @@ export async function resolveWorkingSourceCandidate(opts: {
       upstreamError = detailed.upstreamError;
     }
     if (detailed.timedOut) timedOut = true;
+    detailed.candidates = detailed.candidates.filter((c) => isAllowedCineStudioProvider(c));
+    detailed.availableSources = detailed.availableSources.filter((c) => isAllowedCineStudioProvider(c));
     if (opts.requireReportedLanguage) {
       detailed.candidates.sort((a, b) => studioPriority(a) - studioPriority(b));
       detailed.availableSources.sort((a, b) => studioPriority(a) - studioPriority(b));
@@ -892,9 +894,10 @@ export async function resolveWorkingSourceCandidate(opts: {
       registerSource(src);
     }
 
-    return excluded?.size
+    const allowed = excluded?.size
       ? detailed.candidates.filter((c) => !excluded.has(c.streamUrl))
       : detailed.candidates;
+    return allowed;
   };
 
   if (candidates.length === 0 || opts.includeAllSources) {
@@ -1558,6 +1561,13 @@ async function executeAnalyzePipeline(
     const parsedExternalScript = rawExternalJson
       ? parseExternalRecapScriptJson(rawExternalJson)
       : null;
+    const externalDurationIssues = (parsedExternalScript?.v3Issues ?? []).filter(
+      (issue) =>
+        issue.code === 'PART_DURATION_UNDER_TARGET' || issue.code === 'VIRAL_CLIP_DURATION_OUTLIER'
+    );
+    if (externalDurationIssues.length) {
+      throw new Error(externalDurationIssues.slice(0, 3).map((issue) => issue.message).join(' '));
+    }
 
     const [resolved, tmdbMeta] = await Promise.all([
       resolveWorkingSourceCandidate({
@@ -5390,6 +5400,13 @@ export async function reimportCorrectedScriptJson(
   }
 
   const parsedScript = parseExternalRecapScriptJson(cleanJson);
+  const durationIssues = (parsedScript.v3Issues ?? []).filter(
+    (issue) =>
+      issue.code === 'PART_DURATION_UNDER_TARGET' || issue.code === 'VIRAL_CLIP_DURATION_OUTLIER'
+  );
+  if (durationIssues.length) {
+    throw new Error(durationIssues.slice(0, 3).map((issue) => issue.message).join(' '));
+  }
   const dir = getCineStudioProjectDir(projectId);
   await fs.promises.mkdir(dir, { recursive: true });
 

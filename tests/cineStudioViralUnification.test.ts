@@ -18,7 +18,7 @@ const options = {
   lang: 'ES' as const,
   partCount: 3,
   viralClipCount: 3,
-  viralClipDurationSec: 25,
+  viralClipDurationSec: 55,
   targetPartDurationSec: 55,
   exportProfile: 'viral_growth_55s' as const,
   spoilerFree: true,

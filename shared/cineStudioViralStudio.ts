@@ -48,7 +48,7 @@ export interface CineStudioContentPlan {
   targetPartDurationSec: 45 | 55 | 75 | 90;
   includeViralClips: boolean;
   viralClipCount: 0 | 1 | 2 | 3 | 4 | 5;
-  viralClipDurationSec: 25 | 35 | 45;
+  viralClipDurationSec: 40 | 45 | 55 | 60 | 75;
   editingProfileId: ViralEditingProfileId;
   endingMode: CineStudioEndingMode;
   includeHookB: boolean;
@@ -64,7 +64,7 @@ export const DEFAULT_CINESTUDIO_CONTENT_PLAN: CineStudioContentPlan = {
   targetPartDurationSec: 55,
   includeViralClips: true,
   viralClipCount: 3,
-  viralClipDurationSec: 25,
+  viralClipDurationSec: 40,
   editingProfileId: 'viral_fast',
   endingMode: 'cliffhanger_cut',
   includeHookB: true,
@@ -125,11 +125,13 @@ export function normalizeContentPlan(
       : 55;
 
   const validClipDur =
-    base.viralClipDurationSec === 25 ||
-    base.viralClipDurationSec === 35 ||
-    base.viralClipDurationSec === 45
+    base.viralClipDurationSec === 40 ||
+    base.viralClipDurationSec === 45 ||
+    base.viralClipDurationSec === 55 ||
+    base.viralClipDurationSec === 60 ||
+    base.viralClipDurationSec === 75
       ? base.viralClipDurationSec
-      : DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec;
+      : 40;
 
   return {
     contentMode,

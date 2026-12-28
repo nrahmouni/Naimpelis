@@ -68,14 +68,14 @@ test('normalizeContentPlan enforces bounds and clips-only fallback', () => {
     includeViralClips: true,
     partCount: 6,
     viralClipCount: 5,
-    viralClipDurationSec: 45,
+    viralClipDurationSec: 60,
     editingProfileId: 'suspense',
   });
   assert.equal(plan.includeRecapParts, false);
   assert.equal(plan.includeViralClips, true);
   assert.equal(plan.partCount, 6);
   assert.equal(plan.viralClipCount, 5);
-  assert.equal(plan.viralClipDurationSec, 45);
+  assert.equal(plan.viralClipDurationSec, 60);
   assert.equal(mapPlanToLegacyExportProfile(plan), 'viral_growth_55s');
   assert.equal(
     mapPlanToLegacyExportProfile({ ...plan, targetPartDurationSec: 75 }),
@@ -404,8 +404,8 @@ test('V3 schema validator and external parser accept clips-only mode with up to 
     hookTitle: `MIRA EL SEGUNDO #${idx + 1}`,
     cuts: [
       {
-        start: `00:0${idx}:10.000`,
-        end: `00:0${idx}:40.000`,
+        start: `00:0${idx}:00.000`,
+        end: `00:0${idx + 1}:05.000`,
         camera: 'slow_zoom_in',
         framing: 'blurred_background',
         transition: 'cut',
@@ -445,7 +445,7 @@ test('buildCineStudioV3MasterPrompt v3.2 embeds Viral Studio context and clips-o
     includeRecapParts: false,
     includeViralClips: true,
     viralClipCount: 5,
-    viralClipDurationSec: 35,
+    viralClipDurationSec: 40,
     editingProfileId: 'suspense',
     endingMode: 'cliffhanger_cut',
     captionPreset: 'mrbeast_style',
@@ -508,7 +508,7 @@ test('TikTok defaults align with strict viral_fast montage rules', () => {
   assert.equal(plan.partCount, 3);
   assert.equal(plan.targetPartDurationSec, 55);
   assert.equal(plan.viralClipCount, 3);
-  assert.equal(plan.viralClipDurationSec, 25);
+  assert.equal(plan.viralClipDurationSec, 40);
   assert.equal(plan.editingProfileId, 'viral_fast');
   assert.equal(plan.endingMode, 'cliffhanger_cut');
   assert.equal(plan.includeHookB, true);

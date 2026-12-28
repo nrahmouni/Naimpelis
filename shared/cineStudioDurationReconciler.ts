@@ -327,7 +327,7 @@ export function reconcilePartDurationsToMinimum(opts: {
 
     // Aim slightly above exact floor (+0.6s) so muxing/crossfade rounding still lands >= targetSec
     const desiredGoalSec = targetSec + 0.6;
-    const maxNaturalGoalSec = Math.min(desiredGoalSec, beforeSec * 1.58);
+    const maxNaturalGoalSec = Math.min(desiredGoalSec, Math.max(beforeSec * 1.58, targetSec + 0.6));
     const effectiveGoalSec = Math.max(beforeSec, maxNaturalGoalSec);
 
     let relaxedClipSpeedCount = 0;
@@ -380,7 +380,7 @@ export function reconcilePartDurationsToMinimum(opts: {
       const clipScenes = partScenes.filter((s) => s.keepOriginalDialogue);
       if (clipScenes.length > 0) {
         const deficit = effectiveGoalSec - currentSec;
-        const perClipAdd = Math.min(3.5, deficit / clipScenes.length);
+        const perClipAdd = Math.min(8, deficit / clipScenes.length);
         for (const sc of clipScenes) {
           const currentEnd = sc.sourceStartSec + sc.sourceDurationSec;
           const headroom = Math.max(0, maxMovieSec - currentEnd);

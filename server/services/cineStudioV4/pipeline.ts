@@ -10,9 +10,12 @@ import { render } from './render.ts';
 import { fetchPlotContext, resolveMusicAssetPath, resolveMusicMood } from './research.ts';
 import type { Input, SourceManifest, Segment, QualityReport, PlotContext } from './types.ts';
 import { remapSrtToLocalTimeline } from './selectiveFetch.ts';
+import { convertSubtitleToSrt } from '../../../shared/studioChatPrompt.ts';
 import { extractVisualQaFrames, localVisualQa } from './coverSelect.ts';
 import { reviewClipWithNvidiaVision } from './nvidiaVision.ts';
 import type { Job, Item } from './job.ts';
+import { buildCineStudioV4Script } from './scriptV4.ts';
+import type { Fact } from './director.ts';
 
 export function safeMessage(e: unknown) {
   const msg = e instanceof Error ? e.message : '';
@@ -96,12 +99,24 @@ function buildMatchesManifest(job: Job, source: SourceManifest) {
   };
 }
 
-async function persistAuditArtifacts(job: Job, source: SourceManifest, folder: string, plotContext?: PlotContext) {
+async function persistAuditArtifacts(
+  job: Job,
+  source: SourceManifest,
+  folder: string,
+  plotContext: PlotContext | undefined,
+  input: Input,
+  facts: Fact[],
+  scenes: { id: string; startMs: number; endMs: number; text: string }[],
+) {
   const scriptPath = join(folder, 'script.md');
+  const scriptJsonPath = join(folder, 'script.json');
   const matchesPath = join(folder, 'matches.json');
+  const script = buildCineStudioV4Script({ job, input, source, facts, scenes, plotContext });
   await writeFile(scriptPath + '.tmp', buildScriptMarkdown(job, plotContext), { mode: 0o600 });
   await rename(scriptPath + '.tmp', scriptPath);
-  await writeFile(matchesPath + '.tmp', JSON.stringify(buildMatchesManifest(job, source), null, 2), {
+  await writeFile(scriptJsonPath + '.tmp', JSON.stringify(script, null, 2), { mode: 0o600 });
+  await rename(scriptJsonPath + '.tmp', scriptJsonPath);
+  await writeFile(matchesPath + '.tmp', JSON.stringify({ ...buildMatchesManifest(job, source), schemaVersion: '4.0', script }, null, 2), {
     mode: 0o600,
   });
   await rename(matchesPath + '.tmp', matchesPath);
@@ -134,6 +149,45 @@ async function review(ask: Ask, output: string, report: QualityReport, item: Ite
   }
 }
 
+async function ensureTimedSubtitles(
+  input: Input,
+  signal: AbortSignal,
+  stage: (message: string, progress: number) => void,
+): Promise<Input> {
+  if (input.timedSubtitlesText?.trim()) return input;
+  try {
+    const { getLocalOrigin } = await import('../movieRecapService.ts');
+    const query = new URLSearchParams({
+      title: input.title,
+      mediaType: input.mediaType,
+    });
+    if (input.origTitle) query.set('origTitle', input.origTitle);
+    if (input.year) query.set('year', String(input.year));
+    if (input.imdbId) query.set('imdbId', input.imdbId);
+    if (input.tmdbId) query.set('tmdbId', String(input.tmdbId));
+    if (input.season) query.set('season', String(input.season));
+    if (input.episode) query.set('episode', String(input.episode));
+    const found = await fetch(getLocalOrigin() + '/api/subtitles/search?' + query, { signal });
+    const payload = found.ok ? ((await found.json()) as { tracks?: Array<{ url?: string; lang?: string }> }) : { tracks: [] };
+    const order = input.preferLang === 'en' ? ['EN', 'ES', 'LAT'] : input.preferLang === 'lat' ? ['LAT', 'ES', 'EN'] : ['ES', 'LAT', 'EN'];
+    const tracks = (payload.tracks || [])
+      .filter((track) => track.url)
+      .sort((a, b) => order.indexOf(String(a.lang || '').toUpperCase()) - order.indexOf(String(b.lang || '').toUpperCase()));
+    for (const track of tracks.slice(0, 3)) {
+      const sub = await fetch(track.url!.startsWith('http') ? track.url! : getLocalOrigin() + track.url!, { signal });
+      if (!sub.ok) continue;
+      const srt = convertSubtitleToSrt(await sub.text());
+      if (srt.includes('-->')) {
+        stage('SRT listo · se descargarán solo las escenas', 2);
+        return { ...input, timedSubtitlesText: srt };
+      }
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+  }
+  return input;
+}
+
 const dependencies = { prepareSource, analyze, director, render, review, recap, fetchPlotContext };
 
 export async function produce(
@@ -154,6 +208,8 @@ export async function produce(
     job.progress = progress;
     save();
   };
+  stage('Buscando subtítulos para descargar solo las escenas', 2);
+  const preparedInput = await ensureTimedSubtitles(input, signal, stage);
   stage('Verificando fuente y pistas de audio', 3);
   const manifest = join(work, 'source.json');
   let source: SourceManifest;
@@ -161,10 +217,10 @@ export async function produce(
     try {
       source = JSON.parse(await readFile(manifest, 'utf8'));
     } catch {
-      source = await resolvedDeps.prepareSource(input, work, signal, stage, job.owner);
+      source = await resolvedDeps.prepareSource(preparedInput, work, signal, stage, job.owner);
     }
   } else {
-    source = await resolvedDeps.prepareSource(input, work, signal, stage, job.owner);
+    source = await resolvedDeps.prepareSource(preparedInput, work, signal, stage, job.owner);
   }
   await writeFile(manifest, JSON.stringify(source));
   if (job.fingerprint && job.fingerprint !== source.fingerprint && job.items.some((i) => i.file)) {
@@ -174,14 +230,14 @@ export async function produce(
   job.fingerprint = source.fingerprint;
 
   const analysisInput: Input =
-    source.selective && source.timeMap?.length && input.timedSubtitlesText
+    source.selective && source.timeMap?.length && preparedInput.timedSubtitlesText
       ? {
-          ...input,
-          timedSubtitlesText: remapSrtToLocalTimeline(input.timedSubtitlesText, source.timeMap),
+          ...preparedInput,
+          timedSubtitlesText: remapSrtToLocalTimeline(preparedInput.timedSubtitlesText, source.timeMap),
           srtOffsetMs: 0,
           srtDriftRatio: 1,
         }
-      : input;
+      : preparedInput;
 
   stage('Analizando diálogos, planos y ficha de obra', 10);
   const [memory, plotContext] = await Promise.all([
@@ -311,7 +367,7 @@ export async function produce(
         next.shots = segments.flatMap((s) => s.shots);
 
         stage(label + ' · Renderizando y verificando MP4', job.progress + 1);
-        const minMs = (part ? input.partDurationSec : input.clipDurationSec - 5) * 1000;
+        const minMs = (part ? input.partDurationSec : input.clipDurationSec) * 1000;
         const report = await resolvedDeps.render({
           source,
           segments,
@@ -332,7 +388,7 @@ export async function produce(
         await rename(output + '.png', join(folder, id + '.png'));
         const old = item.file;
         Object.assign(item, next, { file: id, report, error: undefined, metrics: undefined });
-        await persistAuditArtifacts(job, source, folder, plotContext);
+        await persistAuditArtifacts(job, source, folder, plotContext, input, facts, memory.scenes);
         save();
         if (old) {
           for (const ext of ['.mp4', '.png']) {
@@ -352,7 +408,7 @@ export async function produce(
       }
     }
   }
-  await persistAuditArtifacts(job, source, folder, plotContext).catch(() => {});
+  await persistAuditArtifacts(job, source, folder, plotContext, input, facts, memory.scenes).catch(() => {});
   job.status = job.items.every((i) => i.file && !i.error) ? 'completed' : 'incomplete';
   job.message = job.status === 'completed' ? 'Montaje verificado' : 'Hay elementos que necesitan revisión';
   job.progress = 100;
