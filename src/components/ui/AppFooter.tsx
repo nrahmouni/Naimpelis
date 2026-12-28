@@ -6,12 +6,16 @@ import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { formatFooterVersionLabel } from '../../utils/versionSync';
 import { openKeyboardShortcutsModal } from './A11yUtilities';
+import { RiffanBrandLogo } from '../NaimBrandLogo';
 
 type FooterDocKey = 'help' | 'terms' | 'privacy' | 'contact' | null;
 
 export interface AppFooterProps {
   lang: AppLanguage;
 }
+
+const linkClass =
+  'inline-flex items-center gap-1 text-[11px] sm:text-xs text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer';
 
 export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
   const [activeDoc, setActiveDoc] = useState<FooterDocKey>(null);
@@ -77,69 +81,76 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
     },
   };
 
+  const helpLabel = pickLang(lang, { es: 'Ayuda', ca: 'Ajuda', en: 'Help' });
+  const termsLabel = pickLang(lang, { es: 'Términos', ca: 'Termes', en: 'Terms' });
+  const privacyLabel = pickLang(lang, { es: 'Privacidad', ca: 'Privacitat', en: 'Privacy' });
+  const cookiesLabel = pickLang(lang, { es: 'Cookies', ca: 'Cookies', en: 'Cookies' });
+  const contactLabel = pickLang(lang, { es: 'Contacto', ca: 'Contacte', en: 'Contact' });
+  const shortcutsLabel = pickLang(lang, { es: 'Atajos', ca: 'Dreceres', en: 'Shortcuts' });
+
   return (
     <>
       <footer
         aria-label="Pie de página de RiffanTV"
-        className="rtv-readable-footer w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-6 border-t border-white/[0.08] text-sm text-zinc-300"
+        className="rtv-readable-footer w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-24 md:pb-6 mt-auto shrink-0 border-t border-white/[0.06] text-zinc-500 opacity-90"
       >
-        <div className="rtv-obsidian-footer-brand mb-5">
-          <span className="font-display font-extrabold text-lg tracking-tight text-white">Riffan<span className="text-[#c7a6ff]">TV</span></span>
-          <p className="mt-1 text-sm text-zinc-400">{pickLang(lang, { es: "Tu universo de entretenimiento.", ca: "El teu univers d’entreteniment.", en: "Your entertainment universe." })}</p>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <nav aria-label={pickLang(lang,{es:'Ayuda y privacidad',ca:'Ajuda i privacitat',en:'Help and privacy'})} className="flex flex-wrap items-center gap-x-5 gap-y-1">
-            <button
-              type="button"
-              onClick={() => setActiveDoc('help')}
-              className="min-h-11 inline-flex items-center gap-1.5 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
-            >
-              <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{pickLang(lang, { es: 'Ayuda', ca: 'Ajuda', en: 'Help' })}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('terms')}
-              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
-            >
-              {pickLang(lang, { es: 'Términos', ca: 'Termes', en: 'Terms' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('privacy')}
-              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
-            >
-              {pickLang(lang, { es: 'Privacidad', ca: 'Privacitat', en: 'Privacy' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('rtv:open-cookie-banner'))}
-              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
-            >
-              {pickLang(lang, { es: 'Cookies', ca: 'Cookies', en: 'Cookies' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveDoc('contact')}
-              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
-            >
-              {pickLang(lang, { es: 'Contacto', ca: 'Contacte', en: 'Contact' })}
-            </button>
-            <button
-              type="button"
-              onClick={() => openKeyboardShortcutsModal()}
-              className="min-h-11 inline-flex items-center gap-1.5 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
-            >
-              <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{pickLang(lang, { es: 'Atajos', ca: 'Dreceres', en: 'Shortcuts' })}</span>
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2 text-xs text-zinc-500 shrink-0">
-            <span data-testid="app-footer-version" className="font-mono tabular-nums">
-              {formatFooterVersionLabel()}
+        <div className="flex flex-col items-center gap-2 md:flex-row md:items-center md:justify-between md:gap-4">
+          <div className="flex flex-col items-center gap-2 md:flex-row md:items-center md:gap-4 min-w-0">
+            <span className="inline-flex shrink-0 opacity-80">
+              <RiffanBrandLogo variant="wordmark" size={18} withFrame={false} />
             </span>
+            <nav
+              aria-label={pickLang(lang, { es: 'Ayuda y privacidad', ca: 'Ajuda i privacitat', en: 'Help and privacy' })}
+              className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 md:justify-start"
+            >
+              <button type="button" onClick={() => setActiveDoc('help')} className={linkClass}>
+                <HelpCircle className="w-3 h-3 hidden sm:inline" aria-hidden="true" />
+                <span>{helpLabel}</span>
+              </button>
+              <span className="text-zinc-700 select-none hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <button type="button" onClick={() => setActiveDoc('terms')} className={linkClass}>
+                {termsLabel}
+              </button>
+              <span className="text-zinc-700 select-none hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <button type="button" onClick={() => setActiveDoc('privacy')} className={linkClass}>
+                {privacyLabel}
+              </button>
+              <span className="text-zinc-700 select-none hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('rtv:open-cookie-banner'))}
+                className={linkClass}
+              >
+                {cookiesLabel}
+              </button>
+              <span className="text-zinc-700 select-none hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <button type="button" onClick={() => setActiveDoc('contact')} className={linkClass}>
+                {contactLabel}
+              </button>
+              <button
+                type="button"
+                onClick={() => openKeyboardShortcutsModal()}
+                className={`hidden md:inline-flex ${linkClass}`}
+              >
+                <Keyboard className="w-3 h-3" aria-hidden="true" />
+                <span>{shortcutsLabel}</span>
+              </button>
+            </nav>
           </div>
+          <span
+            data-testid="app-footer-version"
+            className="text-[10px] sm:text-[11px] font-mono tabular-nums text-zinc-600 shrink-0"
+          >
+            {formatFooterVersionLabel()}
+          </span>
         </div>
       </footer>
 
