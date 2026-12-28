@@ -53,6 +53,7 @@ describe('content-first navigation',()=>{
     act(()=>root.render(<DesktopNavigationRail lang="es" activeTab="cinestudio" onSelectTab={select} onSearch={()=>{}} onParty={()=>{}}/>));
     expect(host.querySelector('aside [aria-current="page"]')?.textContent).toBe('CineStudio');
     expect(host.querySelector('a[href="/reelsstudio"]')?.textContent).toBe('ReelsStudio');
+    expect(host.querySelector('a[href="/cinetic"]')?.textContent).toBe('Cinetic');
     expect(host.querySelector('a[href="/aichat"]')?.textContent).toBe('AICHAT');
   });
   it('keeps owner-only CineStudio shortcuts hidden from other users',()=>{

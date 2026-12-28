@@ -48,6 +48,7 @@ export type PrimaryWorldId =
   | 'cinestudio'
   | 'reelsstudio'
   | 'moneyprinter'
+  | 'cinetic'
   | 'aichat'
   | 'especial'
   | 'mi_lista';
@@ -125,6 +126,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'cinestudio',
   'reelsstudio',
   'moneyprinter',
+  'cinetic',
   'aichat',
   'especial',
   'mi_lista',

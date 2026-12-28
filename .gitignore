@@ -22,6 +22,7 @@ android/local.properties
 public/assets/aistudio/
 .cache/
 tmp/
+data/cinetic/
 logs/
 __pycache__/
 *.pyc
