@@ -35,20 +35,29 @@ function sendAiChatError(res: express.Response, error: unknown): void {
     error: publicErrorMessage(error),
     retryWithAuto: error instanceof AiChatError ? error.retryWithAuto : true,
     fallbackChain: error instanceof AiChatError ? error.fallbackChain : [],
-    suggestions: ['auto', 'nvidia', 'groq', 'cloudflare'],
+    suggestions: ['auto', 'nvidia', 'groq', 'cloudflare', 'ovhcloud'],
   };
   assertNoSecretLeak(payload);
   res.status(status >= 400 && status < 600 ? status : 502).json(payload);
 }
 
+function writeSse(res: express.Response, event: string, data: unknown): void {
+  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
 export function registerAiChatRoutes(app: express.Express): void {
-  const limiter = createSlidingWindowRateLimiter({
+  const chatLimiter = createSlidingWindowRateLimiter({
     maxRequests: 40,
     windowMs: 60_000,
     keyPrefix: 'aichat',
   });
+  const healthLimiter = createSlidingWindowRateLimiter({
+    maxRequests: 120,
+    windowMs: 60_000,
+    keyPrefix: 'aichat-health',
+  });
 
-  app.get('/api/aichat/models', requireLocalAuth, limiter, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/aichat/models', requireLocalAuth, healthLimiter, async (req: AuthenticatedRequest, res) => {
     if (!requireAiChatOwner(req, res)) return;
     try {
       const payload = await listAiChatModelsPayload();
@@ -60,7 +69,7 @@ export function registerAiChatRoutes(app: express.Express): void {
     }
   });
 
-  app.get('/api/aichat/health', requireLocalAuth, limiter, async (req: AuthenticatedRequest, res) => {
+  app.get('/api/aichat/health', requireLocalAuth, healthLimiter, async (req: AuthenticatedRequest, res) => {
     if (!requireAiChatOwner(req, res)) return;
     try {
       const payload = await listAiChatModelsPayload();
@@ -72,10 +81,11 @@ export function registerAiChatRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/aichat/chat', requireLocalAuth, limiter, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/aichat/chat', requireLocalAuth, chatLimiter, async (req: AuthenticatedRequest, res) => {
     if (!requireAiChatOwner(req, res)) return;
     const body = (req.body || {}) as Record<string, unknown>;
-    const wantsStream = body.stream === true || String(req.headers.accept || '').includes('text/event-stream');
+    const deepReasoning = body.deepReasoning === true;
+    const wantsStream = body.stream === true || deepReasoning || String(req.headers.accept || '').includes('text/event-stream');
     const request = {
       provider: typeof body.provider === 'string' ? body.provider : 'auto',
       model: typeof body.model === 'string' ? body.model : undefined,
@@ -85,33 +95,74 @@ export function registerAiChatRoutes(app: express.Express): void {
       maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
       imageDataUrl: typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
       includeCatalogContext: body.includeCatalogContext === true,
+      deepReasoning,
+      autoFallback: body.autoFallback === true,
     };
 
     if (wantsStream) {
+      const upstreamAbort = new AbortController();
+      let responseFinished = false;
+      const onClientGone = () => {
+        if (!responseFinished) upstreamAbort.abort();
+      };
+      res.on('finish', () => {
+        responseFinished = true;
+      });
+      req.on('aborted', onClientGone);
+      req.on('close', () => {
+        if (req.aborted) onClientGone();
+      });
+      res.on('close', onClientGone);
+      let heartbeat: ReturnType<typeof setInterval> | null = null;
       try {
-        const opened = await openAiChatStream(request);
+        const opened = await openAiChatStream({ ...request, stream: true, signal: upstreamAbort.signal });
         res.status(200);
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
         res.setHeader('Connection', 'keep-alive');
-        res.write(`event: meta\ndata: ${JSON.stringify({
+        res.setHeader('X-Accel-Buffering', 'no');
+        if (typeof res.flushHeaders === 'function') res.flushHeaders();
+        writeSse(res, 'meta', {
           providerUsed: opened.target.providerId,
           modelUsed: opened.target.modelId,
           fallbackChain: opened.fallbackChain,
-        })}\n\n`);
+        });
+        heartbeat = setInterval(() => {
+          if (!res.writableEnded) res.write(': ping\n\n');
+        }, 10_000);
         const reader = opened.body.getReader();
         const decoder = new TextDecoder();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
-          res.write(chunk);
+        try {
+          while (true) {
+            if (upstreamAbort.signal.aborted) break;
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) res.write(decoder.decode(value, { stream: true }));
+          }
+          if (!upstreamAbort.signal.aborted) writeSse(res, 'done', {});
+        } catch (streamError) {
+          if (!upstreamAbort.signal.aborted) {
+            writeSse(res, 'error', {
+              error: publicErrorMessage(streamError, 'El stream se interrumpió.'),
+              retryWithAuto: true,
+            });
+          }
         }
-        res.write('event: done\ndata: {}\n\n');
         res.end();
       } catch (error) {
         if (!res.headersSent) sendAiChatError(res, error);
-        else res.end();
+        else {
+          writeSse(res, 'error', {
+            error: publicErrorMessage(error),
+            retryWithAuto: error instanceof AiChatError ? error.retryWithAuto : true,
+            fallbackChain: error instanceof AiChatError ? error.fallbackChain : [],
+          });
+          res.end();
+        }
+      } finally {
+        if (heartbeat) clearInterval(heartbeat);
+        req.off('aborted', onClientGone);
+        res.off('close', onClientGone);
       }
       return;
     }
@@ -126,7 +177,7 @@ export function registerAiChatRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/aichat/compare', requireLocalAuth, limiter, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/aichat/compare', requireLocalAuth, chatLimiter, async (req: AuthenticatedRequest, res) => {
     if (!requireAiChatOwner(req, res)) return;
     const body = (req.body || {}) as Record<string, unknown>;
     const targets = Array.isArray(body.targets)
@@ -147,6 +198,7 @@ export function registerAiChatRoutes(app: express.Express): void {
         maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
         imageDataUrl: typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
         includeCatalogContext: body.includeCatalogContext === true,
+        deepReasoning: body.deepReasoning === true,
         targets,
       });
       const payload = { ok: true, ...result };
@@ -157,15 +209,23 @@ export function registerAiChatRoutes(app: express.Express): void {
     }
   });
 
-  app.post('/api/aichat/kaggle/:action', requireLocalAuth, limiter, async (req: AuthenticatedRequest, res) => {
+  app.post('/api/aichat/kaggle/:action', requireLocalAuth, chatLimiter, async (req: AuthenticatedRequest, res) => {
     if (!requireAiChatOwner(req, res)) return;
     const action = String(req.params.action || '');
     if (action !== 'start' && action !== 'stop') {
       res.status(400).json({ ok: false, error: 'Acción Kaggle no válida.' });
       return;
     }
+    const body = (req.body || {}) as Record<string, unknown>;
     try {
-      const result = await controlKaggleBridge(action);
+      const result = await controlKaggleBridge(action, {
+        model: typeof body.model === 'string' ? body.model : undefined,
+        confirmRestart: body.confirmRestart === true,
+      });
+      if (result.needsConfirmation) {
+        res.status(409).json({ ...result, ok: false, error: result.detail });
+        return;
+      }
       const payload = { ...result, ok: true };
       assertNoSecretLeak(payload);
       res.json(payload);

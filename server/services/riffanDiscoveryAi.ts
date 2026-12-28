@@ -92,7 +92,10 @@ export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
       provider: 'nvidia',
       baseUrl: NVIDIA_BASE,
       apiKey: nvidia,
-      model: env('NVIDIA_NIM_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      model: (() => {
+        const requested = env('NVIDIA_NIM_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+        return /nemotron-3-ultra-550b/i.test(requested) ? 'nvidia/nemotron-3.5-lightning-30b-a3b' : requested;
+      })(),
     });
   }
   const kiloKey = env('KILO_API_KEY');

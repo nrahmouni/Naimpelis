@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { logger } from '../../utils/logger.ts';
 
 const NVIDIA_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const OVH_CHAT_URL = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
+const OVH_VISION_MODEL = 'qwen3-vl-30b-a3b';
 const ERROR_SNIPPET_MAX = 180;
 
 export interface NvidiaVisionScore {
@@ -26,7 +28,14 @@ export function nvidiaVisionConfigured(): boolean {
 }
 
 export function nvidiaVisionModel(): string {
-  return process.env.NVIDIA_NIM_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const requested = process.env.NVIDIA_NIM_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  if (/nemotron-3-ultra-550b/i.test(requested)) return 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  return requested;
+}
+
+function ovhVisionEnabled(): boolean {
+  const raw = process.env.OVHCLOUD_ANON_ENABLED?.trim() || '';
+  return !/^(0|false|no|off)$/i.test(raw);
 }
 
 export function buildNvidiaVisionPayload(options: {
@@ -82,6 +91,56 @@ async function readErrorSnippet(response: Response): Promise<string> {
   }
 }
 
+async function readVisionImages(files: string[]): Promise<Array<{ mime: 'image/jpeg' | 'image/png'; base64: string }>> {
+  return Promise.all(
+    files.map(async (file) => ({
+      mime: file.endsWith('.png') ? ('image/png' as const) : ('image/jpeg' as const),
+      base64: (await readFile(file)).toString('base64'),
+    })),
+  );
+}
+
+async function ovhVisionRequest(options: {
+  prompt: string;
+  images: Array<{ mime: 'image/jpeg' | 'image/png'; base64: string }>;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<{ text: string | null; reason: string | null }> {
+  if (!ovhVisionEnabled()) return { text: null, reason: 'ovh_disabled' };
+  try {
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? 18_000);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    const response = await fetchImpl(OVH_CHAT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        buildNvidiaVisionPayload({
+          prompt: options.prompt,
+          images: options.images,
+          model: OVH_VISION_MODEL,
+        }),
+      ),
+      signal,
+    });
+    if (!response.ok) {
+      const snippet = await readErrorSnippet(response);
+      logger.info({ status: response.status, snippet }, 'cinestudio_ovh_vision_fallback');
+      return { text: null, reason: 'ovh_http_' + response.status };
+    }
+    const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const text = data.choices?.[0]?.message?.content?.trim() || '';
+    if (!text) return { text: null, reason: 'ovh_empty' };
+    return { text, reason: null };
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    logger.info(
+      { reason: error instanceof Error ? error.message : 'ovh_vision_failed' },
+      'cinestudio_ovh_vision_fallback',
+    );
+    return { text: null, reason: isTimeoutError(error) ? 'ovh_timeout' : 'ovh_error' };
+  }
+}
+
 async function nvidiaVisionRequest(options: {
   prompt: string;
   files: string[];
@@ -89,15 +148,13 @@ async function nvidiaVisionRequest(options: {
   signal?: AbortSignal;
 }): Promise<{ text: string | null; reason: string | null }> {
   const apiKey = process.env.NVIDIA_NIM_API_KEY?.trim();
-  if (!apiKey) return { text: null, reason: 'nvidia_unconfigured' };
   if (!options.files.length) return { text: null, reason: 'local_heuristic' };
+  if (!apiKey) return { text: null, reason: 'nvidia_unconfigured' };
+
+  let images: Array<{ mime: 'image/jpeg' | 'image/png'; base64: string }> = [];
+  let nvidiaReason = 'nvidia_error';
   try {
-    const images = await Promise.all(
-      options.files.map(async (file) => ({
-        mime: file.endsWith('.png') ? ('image/png' as const) : ('image/jpeg' as const),
-        base64: (await readFile(file)).toString('base64'),
-      })),
-    );
+    images = await readVisionImages(options.files);
     const timeout = AbortSignal.timeout(options.timeoutMs ?? 18_000);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const response = await fetchImpl(NVIDIA_CHAT_URL, {
@@ -116,30 +173,43 @@ async function nvidiaVisionRequest(options: {
     });
     if (!response.ok) {
       const snippet = await readErrorSnippet(response);
-      const reason = 'nvidia_http_' + response.status;
-      warnNvidiaVisionFailure(reason, { status: response.status, snippet });
-      logger.info({ status: response.status, reason, snippet }, 'cinestudio_nvidia_vision_fallback');
-      return { text: null, reason };
+      nvidiaReason = 'nvidia_http_' + response.status;
+      warnNvidiaVisionFailure(nvidiaReason, { status: response.status, snippet });
+      logger.info({ status: response.status, reason: nvidiaReason, snippet }, 'cinestudio_nvidia_vision_fallback');
+    } else {
+      const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+      const text = data.choices?.[0]?.message?.content?.trim() || '';
+      if (text) return { text, reason: null };
+      nvidiaReason = 'nvidia_empty';
+      warnNvidiaVisionFailure(nvidiaReason);
     }
-    const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const text = data.choices?.[0]?.message?.content?.trim() || '';
-    if (!text) {
-      warnNvidiaVisionFailure('nvidia_empty');
-      return { text: null, reason: 'nvidia_empty' };
-    }
-    return { text, reason: null };
   } catch (error) {
     options.signal?.throwIfAborted();
-    const reason = isTimeoutError(error) ? 'nvidia_timeout' : 'nvidia_error';
-    warnNvidiaVisionFailure(reason, {
+    nvidiaReason = isTimeoutError(error) ? 'nvidia_timeout' : 'nvidia_error';
+    warnNvidiaVisionFailure(nvidiaReason, {
       detail: sanitizeNvidiaVisionSnippet(error instanceof Error ? error.message : 'nvidia_vision_failed'),
     });
     logger.info(
       { reason: error instanceof Error ? error.message : 'nvidia_vision_failed' },
       'cinestudio_nvidia_vision_fallback',
     );
-    return { text: null, reason };
   }
+
+  if (!images.length) {
+    try {
+      images = await readVisionImages(options.files);
+    } catch {
+      return { text: null, reason: nvidiaReason };
+    }
+  }
+  const ovh = await ovhVisionRequest({
+    prompt: options.prompt,
+    images,
+    timeoutMs: options.timeoutMs,
+    signal: options.signal,
+  });
+  if (ovh.text) return ovh;
+  return { text: null, reason: nvidiaReason };
 }
 
 export async function attemptNvidiaVisionScores(options: {

@@ -1,6 +1,16 @@
 export type AiChatCapability = 'text' | 'vision' | 'long-context' | 'fast' | 'reasoning';
 
-export type AiChatLiveStatus = 'online' | 'offline' | 'unknown' | 'unconfigured' | 'stopped';
+export type AiChatLiveStatus =
+  | 'idle'
+  | 'queued'
+  | 'starting'
+  | 'online'
+  | 'degraded'
+  | 'offline'
+  | 'error'
+  | 'unconfigured'
+  | 'unknown'
+  | 'stopped';
 
 export type AiChatProviderId =
   | 'auto'
@@ -30,6 +40,7 @@ export interface AiChatPublicModel {
   priority: number;
   vision: boolean;
   tags: string[];
+  liveDetail?: string;
 }
 
 export interface AiChatProviderHealth {
@@ -39,6 +50,11 @@ export interface AiChatProviderHealth {
   live: AiChatLiveStatus;
   latencyMs: number | null;
   detail: string;
+  optional?: boolean;
+  envHint?: string;
+  state?: string | null;
+  upstreamReady?: boolean | null;
+  model?: string | null;
 }
 
 export interface AiChatTokenUsage {
@@ -72,16 +88,25 @@ export const AICHAT_AUTO_CASCADE: Array<Exclude<AiChatProviderId, 'auto'>> = [
   'groq',
   'cloudflare',
   'amd',
+  'kilo',
+  'ovhcloud',
 ];
 
 export const AICHAT_AUTO_EXTRAS: Array<Exclude<AiChatProviderId, 'auto'>> = [
   'requesty',
   'openrouter',
   'zai',
-  'kilo',
   'vaaya',
-  'ovhcloud',
 ];
+
+export const AICHAT_OPTIONAL_PROVIDER_ENV: Partial<Record<Exclude<AiChatProviderId, 'auto'>, string>> = {
+  requesty: 'REQUESTY_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+  zai: 'ZAI_API_KEY',
+  vaaya: 'VAAYA_API_KEY',
+  kilo: 'KILO_API_KEY o KILO_FREE_ENABLED',
+  ovhcloud: 'OVHCLOUD_ANON_ENABLED',
+};
 
 export const AICHAT_PRESET_IDS = [
   'general',

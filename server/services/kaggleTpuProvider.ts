@@ -1,3 +1,5 @@
+import type { AiChatLiveStatus } from '../../shared/aichat.ts';
+
 const KAGGLE_TPU_FREE_MODELS = new Set([
   'glm-5.3-flash',
   'glm53-flash',
@@ -48,29 +50,153 @@ export function kaggleTpuHealthTimeoutMs(): number {
   return Number.isFinite(raw) ? Math.max(250, Math.min(5_000, Math.round(raw))) : DEFAULT_HEALTH_TIMEOUT_MS;
 }
 
-export async function isKaggleTpuReady(
+export interface KaggleTpuHealthSnapshot {
+  reachable: boolean;
+  httpStatus: number;
+  ok: boolean;
+  state: string;
+  upstreamReady: boolean;
+  model: string | null;
+  detail: string;
+  live: AiChatLiveStatus;
+}
+
+export function mapKaggleHealthToLive(input: {
+  reachable: boolean;
+  httpStatus: number;
+  ok?: boolean;
+  state?: string;
+  upstreamReady?: boolean;
+}): AiChatLiveStatus {
+  if (!input.reachable) {
+    return input.httpStatus ? 'error' : 'offline';
+  }
+  const state = String(input.state || '').trim().toLowerCase();
+  if (input.upstreamReady === true || state === 'ready' || state === 'online' || state === 'running') {
+    return 'online';
+  }
+  if (state === 'queued' || state === 'pending' || state === 'queue' || state === 'waiting') {
+    return 'queued';
+  }
+  if (
+    state === 'starting' ||
+    state === 'booting' ||
+    state === 'initializing' ||
+    state === 'warming' ||
+    state === 'boot'
+  ) {
+    return 'starting';
+  }
+  if (state === 'error' || state === 'failed' || state === 'failure') {
+    return 'error';
+  }
+  if (state === 'idle' || state === 'stopped' || state === 'offline' || !state) {
+    return 'idle';
+  }
+  return input.upstreamReady ? 'online' : 'idle';
+}
+
+export function kaggleLiveDetail(snapshot: Pick<KaggleTpuHealthSnapshot, 'live' | 'detail' | 'state'>): string {
+  if (snapshot.detail) return snapshot.detail;
+  switch (snapshot.live) {
+    case 'online':
+      return 'TPU lista';
+    case 'idle':
+      return 'En espera · Encender';
+    case 'queued':
+    case 'starting':
+      return 'En cola / iniciando (6–22 min)';
+    case 'offline':
+      return 'Bridge no alcanzable';
+    case 'error':
+      return 'Error del bridge Kaggle';
+    default:
+      return snapshot.state || 'Estado desconocido';
+  }
+}
+
+export async function readKaggleTpuHealth(
   baseUrl = kaggleTpuBaseUrl(),
   fetchImpl: typeof fetch = fetch,
-): Promise<boolean> {
+  timeoutMs = Math.max(kaggleTpuHealthTimeoutMs(), 5_000),
+): Promise<KaggleTpuHealthSnapshot> {
   const healthUrl = kaggleTpuHealthUrl(baseUrl);
-  if (!healthUrl) return false;
+  if (!healthUrl) {
+    return {
+      reachable: false,
+      httpStatus: 0,
+      ok: false,
+      state: '',
+      upstreamReady: false,
+      model: null,
+      detail: 'Kaggle TPU Bridge no está configurado.',
+      live: 'unconfigured',
+    };
+  }
   try {
     const response = await fetchImpl(healthUrl, {
       method: 'GET',
       redirect: 'error',
-      signal: AbortSignal.timeout(kaggleTpuHealthTimeoutMs()),
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      return false;
+    const raw = await response.text().catch(() => '');
+    type HealthBody = {
+      ok?: boolean;
+      state?: string;
+      upstreamReady?: boolean;
+      model?: string;
+      detail?: string;
+    };
+    let data: HealthBody | null = null;
+    try {
+      data = raw ? JSON.parse(raw) as HealthBody : null;
+    } catch {
+      data = null;
     }
-    const data = (await response.json().catch(() => null)) as
-      | { state?: string; upstreamReady?: boolean }
-      | null;
-    if (!data) return false;
-    if (data.upstreamReady === true) return true;
-    return data.state === 'ready';
+    const reachable = true;
+    const state = String(data?.state || '');
+    const upstreamReady = data?.upstreamReady === true;
+    const live = mapKaggleHealthToLive({
+      reachable,
+      httpStatus: response.status,
+      ok: data?.ok,
+      state,
+      upstreamReady,
+    });
+    const snapshot: KaggleTpuHealthSnapshot = {
+      reachable,
+      httpStatus: response.status,
+      ok: data?.ok === true || response.ok,
+      state,
+      upstreamReady,
+      model: typeof data?.model === 'string' ? data.model : null,
+      detail: typeof data?.detail === 'string' ? data.detail : '',
+      live: response.ok || data ? live : (response.status ? 'error' : 'offline'),
+    };
+    snapshot.detail = kaggleLiveDetail(snapshot);
+    if (!response.ok && !data) {
+      snapshot.live = response.status === 401 || response.status === 403 ? 'error' : 'offline';
+      snapshot.detail = `Bridge HTTP ${response.status}`;
+    }
+    return snapshot;
   } catch {
-    return false;
+    return {
+      reachable: false,
+      httpStatus: 0,
+      ok: false,
+      state: '',
+      upstreamReady: false,
+      model: null,
+      detail: 'Bridge no alcanzable',
+      live: 'offline',
+    };
   }
+}
+
+export async function isKaggleTpuReady(
+  baseUrl = kaggleTpuBaseUrl(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  const snapshot = await readKaggleTpuHealth(baseUrl, fetchImpl, kaggleTpuHealthTimeoutMs());
+  return snapshot.live === 'online' && (snapshot.upstreamReady || snapshot.state === 'ready');
 }

@@ -70,7 +70,7 @@ describe('CineStudio cover selection and NVIDIA Vision', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it('scores gray frames with brightness, contrast and sharpness heuristics', () => {
     const black = Buffer.alloc(96 * 170, 4);
@@ -162,6 +162,35 @@ describe('CineStudio cover selection and NVIDIA Vision', () => {
       expect(logged.toLowerCase()).not.toContain('bearer nvapi-secret');
     } finally {
       warn.mockRestore();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('falls back to OVHcloud Qwen3 VL when NVIDIA Vision returns 503', async () => {
+    process.env.NVIDIA_NIM_API_KEY = 'test-key';
+    setNvidiaVisionFetchForTests(async (input) => {
+      const url = String(input);
+      if (url.includes('nvidia.com')) {
+        return new Response(JSON.stringify({ error: 'content safety screening is temporarily unavailable' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      expect(url).toContain('ovh.net');
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"scores":[{"index":0,"score":8.5,"reason":"ovh"}]}' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    const dir = await mkdtemp(join(tmpdir(), 'cine-vision-ovh-'));
+    const frame = join(dir, 'f.jpg');
+    try {
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=64x64:d=0.2', '-frames:v', '1', frame]);
+      const scores = await scoreFramesWithNvidiaVision({ prompt: 'score', files: [frame] });
+      expect(scores?.[0]).toMatchObject({ index: 0, score: 8.5, reason: 'ovh' });
+    } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
