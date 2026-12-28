@@ -1,3 +1,5 @@
+import type { AppLanguage } from '../../types';
+import { pickLang } from '../../utils/i18n';
 import React, { useMemo, useState } from 'react';
 
 function escapeHtml(value: string): string {
@@ -42,14 +44,14 @@ function renderTable(block: string): string {
     .join('')}</tbody></table></div>`;
 }
 
-function markdownToHtml(source: string): string {
+function markdownToHtml(source: string, uiLang: AppLanguage): string {
   const fences: string[] = [];
   let text = source.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_all, lang: string, code: string) => {
     const idx = fences.length;
     fences.push(
       `<div class="aichat-code" data-code-index="${idx}"><div class="aichat-code-bar"><span>${escapeHtml(
-        lang || 'code',
-      )}</span><button type="button" data-copy-code="${idx}">Copiar</button></div><pre><code>${escapeHtml(
+        lang || pickLang(uiLang, { es: 'código', ca: 'codi', en: 'code' }),
+      )}</span><button type="button" data-copy-code="${idx}">${escapeHtml(pickLang(uiLang, { es: 'Copiar', ca: 'Copiar', en: 'Copy' }))}</button></div><pre><code>${escapeHtml(
         code.replace(/\n$/, ''),
       )}</code></pre></div>`,
     );
@@ -89,8 +91,8 @@ function markdownToHtml(source: string): string {
   return html.replace(/\u0000FENCE(\d+)\u0000/g, (_all, idx: string) => fences[Number(idx)] || '');
 }
 
-export const AiChatMarkdown: React.FC<{ content: string }> = ({ content }) => {
-  const html = useMemo(() => markdownToHtml(content || ''), [content]);
+export const AiChatMarkdown: React.FC<{ content: string; lang?: AppLanguage }> = ({ content, lang = 'es' }) => {
+  const html = useMemo(() => markdownToHtml(content || '', lang), [content, lang]);
   const [copied, setCopied] = useState<string | null>(null);
 
   return (
@@ -109,7 +111,7 @@ export const AiChatMarkdown: React.FC<{ content: string }> = ({ content }) => {
       }}
     >
       <div dangerouslySetInnerHTML={{ __html: html }} />
-      {copied ? <span className="sr-only">Código copiado</span> : null}
+      {copied ? <span className="sr-only">{pickLang(lang, { es: 'Código copiado', ca: 'Codi copiat', en: 'Code copied' })}</span> : null}
     </div>
   );
 };
