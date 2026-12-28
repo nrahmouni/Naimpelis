@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ROOT_DIR } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 
-export type FreeTtsProviderId = 'speechify' | 'deepgram' | 'vaaya';
+export type FreeTtsProviderId = 'speechify' | 'deepgram' | 'cloudflare' | 'vaaya';
 
 export interface FreeTtsResult {
   audioBuffer: Buffer;
@@ -132,10 +132,41 @@ async function vaayaTts(text: string, voice: string, speed: number, signal?: Abo
   return audio;
 }
 
+async function cloudflareAuraTts(text: string, voice: string, signal?: AbortSignal): Promise<Buffer> {
+  const account = env('CLOUDFLARE_ACCOUNT_ID');
+  const token = env('CLOUDFLARE_API_TOKEN');
+  if (!account || !token) throw Object.assign(new Error('Cloudflare TTS no configurado'), { status: 503 });
+  const isEnglish = voice.startsWith('en-');
+  const model = isEnglish ? '@cf/deepgram/aura-2-en' : '@cf/deepgram/aura-2-es';
+  const speaker = env('CLOUDFLARE_TTS_SPEAKER') || (isEnglish ? 'luna' : 'celeste');
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`,
+    {
+      method: 'POST',
+      redirect: 'error',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: text.slice(0, 2000),
+        speaker,
+        encoding: 'mp3',
+      }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
+    }
+  );
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw Object.assign(new Error('Cloudflare Aura TTS falló'), { status: response.status });
+  }
+  const audio = Buffer.from(await response.arrayBuffer());
+  if (audio.length < 256) throw Object.assign(new Error('Cloudflare Aura devolvió audio vacío'), { status: 502 });
+  return audio;
+}
+
 export function listConfiguredFreeTtsProviders(): FreeTtsProviderId[] {
   const providers: FreeTtsProviderId[] = [];
   if (env('SPEECHIFY_API_KEY')) providers.push('speechify');
   if (env('DEEPGRAM_API_KEY')) providers.push('deepgram');
+  if (env('CLOUDFLARE_ACCOUNT_ID') && env('CLOUDFLARE_API_TOKEN')) providers.push('cloudflare');
   if (env('VAAYA_API_KEY')) providers.push('vaaya');
   return providers;
 }
@@ -160,7 +191,9 @@ export async function synthesizeFreeFallbackTts(opts: {
         ? await speechifyTts(text, opts.voiceId, opts.signal)
         : provider === 'deepgram'
           ? await deepgramTts(text, opts.voiceId, speed, opts.signal)
-          : await vaayaTts(text, opts.voiceId, speed, opts.signal);
+          : provider === 'cloudflare'
+            ? await cloudflareAuraTts(text, opts.voiceId, opts.signal)
+            : await vaayaTts(text, opts.voiceId, speed, opts.signal);
       writeCachedAudio(cacheKey, audioBuffer);
       return { audioBuffer, provider, voice: opts.voiceId };
     } catch (error) {

@@ -26,10 +26,15 @@ import {
   resetAiChatHealthCacheForTests,
   setAiChatFetchForTests,
 } from '../server/services/aichat/aichatRuntime.ts';
+import JSZip from 'jszip';
 import { setAiChatCatalogSearchForTests } from '../server/services/aichat/aichatCatalogContext.ts';
+import { formatAttachmentsForContext, sanitizeAiChatAttachments } from '../server/services/aichat/aichatAttachments.ts';
+import { runAiChatWebSearch, setAiChatWebSearchFetchForTests } from '../server/services/aichat/aichatWebSearch.ts';
 import { collectConfiguredSecrets } from '../server/services/aichat/aichatSecrets.ts';
 import { mapKaggleHealthToLive } from '../server/services/kaggleTpuProvider.ts';
 import { createSseParser, extractDeltaContent } from '../shared/aichatSse.ts';
+import { compactSubtitleText, extractAttachmentsFromZipBuffer, sanitizeZipEntryPath } from '../src/components/aichat/aichatFiles.ts';
+import { extractDownloadableArtifacts } from '../src/components/aichat/aichatArtifacts.ts';
 
 vi.mock('../server/routes/authRoutes.ts', async () => {
   const actual = await vi.importActual<typeof import('../server/routes/authRoutes.ts')>('../server/routes/authRoutes.ts');
@@ -129,6 +134,7 @@ describe('AICHAT free playground', () => {
       else process.env[key] = savedEnv[key];
     }
     setAiChatFetchForTests(null);
+    setAiChatWebSearchFetchForTests(null);
     setAiChatCatalogSearchForTests(null);
     resetAiChatHealthCacheForTests();
   });
@@ -729,5 +735,156 @@ describe('AICHAT free playground', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('sanitizes MD/JSON/SRT/ZIP attachments, blocks zip-slip paths, compacts SRT, and extracts downloadable artifacts', async () => {
+    expect(sanitizeZipEntryPath('../../etc/passwd')).toBeNull();
+    expect(sanitizeZipEntryPath('/abs/secret.txt')).toBeNull();
+    expect(sanitizeZipEntryPath('pack/README.md')).toBe('pack/README.md');
+
+    const srtRaw = `1\n00:00:01,000 --> 00:00:03,000\nHola mundo\n\n2\n00:00:04,000 --> 00:00:06,500\nSegunda línea larga de prueba`;
+    const compacted = compactSubtitleText(srtRaw, 50);
+    expect(compacted.text).toContain('[00:00:01]');
+    expect(compacted.text).toContain('Hola mundo');
+    expect(compacted.text).not.toContain('-->');
+
+    const zip = new JSZip();
+    zip.file('README.md', '# Proyecto RiffanTV\nGuía completa');
+    zip.file('manifest.json', JSON.stringify({ version: 4, scenes: 12 }));
+    zip.file('subtitles.srt', srtRaw);
+    zip.file('binary.mp4', new Uint8Array([0, 1, 2, 3, 4]));
+    const zipBytes = await zip.generateAsync({ type: 'uint8array' });
+
+    const extracted = await extractAttachmentsFromZipBuffer(zipBytes, 'project.zip');
+    expect(extracted.attachments.map((item) => item.name)).toEqual(['README.md', 'manifest.json', 'subtitles.srt']);
+    expect(extracted.skippedCount).toBeGreaterThanOrEqual(1);
+
+    const sanitized = sanitizeAiChatAttachments([
+      ...extracted.attachments,
+      { name: '../../evil/path.txt', content: 'contenido limpio' },
+    ]);
+    expect(sanitized.some((item) => item.name.includes('..'))).toBe(false);
+    const context = formatAttachmentsForContext(sanitized);
+    expect(context).toContain('README.md');
+    expect(context).toContain('manifest.json');
+    expect(context).toContain('subtitles.srt');
+
+    const markdown = [
+      'Aquí tienes los entregables:',
+      '```json:script_v4.json',
+      '{"title":"Demo","scenes":3}',
+      '```',
+      '```markdown:README.md',
+      '# Resumen',
+      '```',
+    ].join('\n');
+    const artifacts = extractDownloadableArtifacts(markdown);
+    expect(artifacts.map((a) => a.filename)).toEqual(['script_v4.json', 'README.md']);
+  });
+
+  it('runs live web search via Groq browser_search and emits SSE sources without leaking secrets', async () => {
+    process.env.GROQ_API_KEY = 'gsk-super-secret-web-key';
+    process.env.KILO_FREE_ENABLED = 'false';
+    process.env.OVHCLOUD_ANON_ENABLED = 'false';
+
+    setAiChatWebSearchFetchForTests(async (input, init) => {
+      const url = String(input);
+      expect(url).toContain('api.groq.com');
+      expect(init?.redirect).toBe('error');
+      const body = JSON.parse(String(init?.body || '{}')) as { tools?: Array<{ type: string }> };
+      expect(body.tools).toEqual([{ type: 'browser_search' }]);
+      return jsonResponse({
+        choices: [
+          {
+            message: {
+              content: 'Resumen actualizado con fuente https://example.com/news',
+              executed_tools: [
+                {
+                  search_results: {
+                    results: [
+                      { title: 'Noticia verificada', url: 'https://example.com/news', content: 'Dato real 2026' },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+
+    const search = await runAiChatWebSearch('noticias cine 2026');
+    expect(search.provider).toBe('groq-browser');
+    expect(search.sources).toHaveLength(1);
+    expect(search.sources[0]?.url).toBe('https://example.com/news');
+
+    setAiChatFetchForTests(async (_input, init) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { messages?: Array<{ role: string; content: string }> };
+      expect(body.messages?.[0]?.content).toContain('INVESTIGACIÓN WEB EN TIEMPO REAL');
+      expect(body.messages?.[0]?.content).toContain('https://example.com/news');
+      return sseResponse([sseDelta('Según las fuentes recientes...'), 'data: [DONE]\n\n']);
+    });
+
+    const app = express();
+    app.use(express.json({ limit: '12mb' }));
+    registerAiChatRoutes(app);
+    const server: Server = await new Promise((resolve) => {
+      const httpServer = createServer(app);
+      httpServer.listen(0, '127.0.0.1', () => resolve(httpServer));
+    });
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    try {
+      const sseRes = await fetch(`http://127.0.0.1:${port}/api/aichat/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+        body: JSON.stringify({
+          provider: 'groq',
+          stream: true,
+          webSearch: true,
+          messages: [{ role: 'user', content: 'noticias cine 2026' }],
+        }),
+      });
+      const sseText = await sseRes.text();
+      expect(sseRes.status).toBe(200);
+      expect(sseText).toContain('event: sources');
+      expect(sseText).toContain('https://example.com/news');
+      expect(sseText).not.toContain('gsk-super-secret-web-key');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('normalizes Kaggle tpu_inactive 503 errors in Compare Mode and exposes live Cloudflare image models', async () => {
+    process.env.KAGGLE_TPU_BASE_URL = 'http://kaggle-tpu-bridge:8080/v1';
+    process.env.GROQ_API_KEY = 'gsk-compare-key';
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'cf-acc';
+    process.env.CLOUDFLARE_API_TOKEN = 'cf-tok';
+
+    const publicModels = listPublicModels();
+    expect(publicModels.some((m) => m.modelId === '@cf/black-forest-labs/flux-2-klein-4b' && m.imageGen)).toBe(true);
+    expect(publicModels.some((m) => m.modelId === '@cf/leonardo/lucid-origin' && m.imageGen)).toBe(true);
+    expect(publicModels.some((m) => m.providerId === 'groq' && m.capabilities.includes('web-search'))).toBe(true);
+
+    setAiChatFetchForTests(async (input) => {
+      const url = String(input);
+      if (url.includes('kaggle-tpu-bridge')) {
+        return jsonResponse({ error: { message: 'Kaggle TPU session is not active', type: 'tpu_inactive' } }, 503);
+      }
+      return jsonResponse({ choices: [{ message: { content: 'Respuesta rápida de Groq' }, finish_reason: 'stop' }] });
+    });
+
+    const compare = await executeAiChatCompare({
+      messages: [{ role: 'user', content: 'Hola arena' }],
+      targets: [
+        { provider: 'groq', model: 'openai/gpt-oss-120b' },
+        { provider: 'kaggle', model: 'qwen3.8-27b' },
+      ],
+    });
+    expect(compare.results).toHaveLength(2);
+    expect(compare.results[0]?.ok).toBe(true);
+    expect(compare.results[1]?.ok).toBe(false);
+    expect(compare.results[1]?.error).toContain('La TPU de Kaggle está apagada');
+    expect(compare.results[1]?.error).not.toContain('tpu_inactive');
   });
 });

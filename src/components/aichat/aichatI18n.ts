@@ -36,6 +36,7 @@ const labels: Record<string, Copy> = {
   ':free': c('Gratis', 'Gratis', 'Free'),
   'No card': c('Sin tarjeta', 'Sense targeta', 'No card'),
   Anonymous: c('Anónimo', 'Anònim', 'Anonymous'),
+  Web: c('Web', 'Web', 'Web'),
 };
 
 export function catalogLabel(lang: AppLanguage, value: string): string {
@@ -84,6 +85,10 @@ const messages: Copy[] = [
   c('No se pudo generar la imagen.', 'No s’ha pogut generar la imatge.', 'Could not generate the image.'),
   c('Failed to fetch', 'Error de xarxa', 'Network error'),
   c('Load failed', 'Error de xarxa', 'Network error'),
+  c('This operation was aborted', 'La solicitud tardó demasiado y fue cancelada.', 'The request timed out and was aborted.'),
+  c('La TPU de Kaggle está apagada. Enciéndela en Ajustes → TPU de Kaggle o elige otro modelo.', 'La TPU de Kaggle està apagada. Encén-la a Ajustos → TPU de Kaggle o tria un altre model.', 'Kaggle TPU is turned off. Turn it on in Settings → Kaggle TPU or choose another model.'),
+  c('El archivo .zip supera el límite de 25 MB.', 'El fitxer .zip supera el límit de 25 MB.', 'The .zip file exceeds the 25 MB limit.'),
+  c('El .zip no contiene archivos de texto legibles (.md, .json, .srt, .txt, código).', 'El .zip no conté fitxers de text llegibles (.md, .json, .srt, .txt, codi).', 'The .zip contains no readable text files (.md, .json, .srt, .txt, code).'),
 ];
 
 const patterns: Array<[RegExp, (m: RegExpMatchArray) => Copy]> = [
@@ -115,6 +120,9 @@ export function localizeAiChatMessage(lang: AppLanguage, message: string): strin
   if (exact) {
     if (message === 'Failed to fetch' || message === 'Load failed') {
       return pickLang(lang, c('Error de red', 'Error de xarxa', 'Network error'));
+    }
+    if (message === 'This operation was aborted') {
+      return pickLang(lang, c('La solicitud tardó demasiado y se canceló. Reintenta o usa Auto.', 'La sol·licitud ha trigat massa i s’ha cancel·lat. Torna-ho a provar o usa Auto.', 'The request timed out and was aborted. Try again or use Auto.'));
     }
     if (message === 'Online') return pickLang(lang, c('En línea', 'En línia', 'Online'));
     return pickLang(lang, exact);

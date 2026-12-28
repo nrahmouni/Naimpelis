@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { findDuplicateCatalogGroups } from '../db/masterCatalogRepository.ts';
-import { amdChat, amdDecide } from './amdTokenLab.ts';
+import { amdChat, amdDecide, hasAmdTokenLab } from './amdTokenLab.ts';
+import { cineStudioFreeCascadeChat, hasAnyFreeCascadeProvider } from './cineStudioFallbackAi.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
 import { observability } from './observabilityService.ts';
 
@@ -26,14 +27,28 @@ export async function summarizeAmdSourceFailures() {
   const key = 'amd:source-summary:v1:' + fingerprint;
   const cached = await loadDistributedKey<{ text: string; sampleSize: number }>(key);
   if (cached) return cached;
-  const result = await amdChat({
-    timeoutMs: 9_000, maxTokens: 480,
-    messages: [
-      { role: 'system', content: 'Resume estos recuentos de errores de streaming en español. Distingue las observaciones de las posibles causas. Sugiere una comprobación concreta por el fallo principal. No inventes proveedores, incidencias ni porcentajes.' },
-      { role: 'user', content: JSON.stringify({ windowMinutes: 60, sampleLimitPerComponent: 50, metrics }) },
-    ],
-  });
-  const response = { text: result.text, sampleSize: events.length };
+  const messages = [
+    { role: 'system' as const, content: 'Resume estos recuentos de errores de streaming en español. Distingue las observaciones de las posibles causas. Sugiere una comprobación concreta por el fallo principal. No inventes proveedores, incidencias ni porcentajes.' },
+    { role: 'user' as const, content: JSON.stringify({ windowMinutes: 60, sampleLimitPerComponent: 50, metrics }) },
+  ];
+  let summaryText = '';
+  if (hasAmdTokenLab()) {
+    try {
+      const result = await amdChat({ timeoutMs: 9_000, maxTokens: 480, messages });
+      summaryText = result.text;
+    } catch {
+      // fall through to free cascade
+    }
+  }
+  if (!summaryText && hasAnyFreeCascadeProvider()) {
+    const result = await cineStudioFreeCascadeChat({ timeoutMs: 14_000, maxTokens: 480, messages });
+    summaryText = result.text;
+  }
+  if (!summaryText) {
+    const result = await amdChat({ timeoutMs: 9_000, maxTokens: 480, messages });
+    summaryText = result.text;
+  }
+  const response = { text: summaryText, sampleSize: events.length };
   await saveDistributedKey(key, response, 900);
   return response;
 }

@@ -48,6 +48,11 @@ export const GROQ_FAST_MODEL = 'openai/gpt-oss-20b';
 export const GROQ_QWEN_MODEL = 'qwen/qwen3.8-27b';
 export const CLOUDFLARE_DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 export const CLOUDFLARE_IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
+export const CLOUDFLARE_IMAGE_MODELS = [
+  '@cf/black-forest-labs/flux-1-schnell',
+  '@cf/black-forest-labs/flux-2-klein-4b',
+  '@cf/leonardo/lucid-origin',
+] as const;
 export const KILO_DEFAULT_MODEL = 'kilo-auto/free';
 export const OVH_DEFAULT_MODEL = 'Qwen3.8-27B';
 export const OVH_VISION_MODEL = 'qwen3-vl-30b-a3b';
@@ -272,7 +277,7 @@ function cloudflareImageModels(): string[] {
   const configured = envValue('CLOUDFLARE_IMAGE_MODEL');
   return unique([
     configured && configured.startsWith('@cf/') ? configured : CLOUDFLARE_IMAGE_MODEL,
-    CLOUDFLARE_IMAGE_MODEL,
+    ...CLOUDFLARE_IMAGE_MODELS,
   ]).filter((model) => model.startsWith('@cf/') && !looksPaidModel(model) && !/sdxl-lightning|stable-diffusion-xl-lightning/i.test(model));
 }
 
@@ -337,23 +342,28 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         tags: ['Free'],
       }));
     case 'groq':
-      return groqModels().map((modelId, index) => ({
-        providerId,
-        providerLabel: 'Groq',
-        modelId,
-        label: modelId === GROQ_DEFAULT_MODEL
-          ? 'GPT-OSS 120B'
-          : modelId === GROQ_FAST_MODEL
-            ? 'GPT-OSS 20B'
-            : modelId === GROQ_QWEN_MODEL
-              ? 'Qwen 3.8 27B'
-              : modelId,
-        capabilities: ['text', 'fast', 'reasoning'],
-        contextWindow: 131072,
-        contextLabel: '128k',
-        priority: 30 + index,
-        tags: ['Ultra-Fast', 'Groq'],
-      }));
+      return groqModels().map((modelId, index) => {
+        const supportsWeb = modelId === GROQ_DEFAULT_MODEL || modelId === GROQ_FAST_MODEL;
+        return {
+          providerId,
+          providerLabel: 'Groq',
+          modelId,
+          label: modelId === GROQ_DEFAULT_MODEL
+            ? 'GPT-OSS 120B'
+            : modelId === GROQ_FAST_MODEL
+              ? 'GPT-OSS 20B'
+              : modelId === GROQ_QWEN_MODEL
+                ? 'Qwen 3.8 27B'
+                : modelId,
+          capabilities: supportsWeb
+            ? (['text', 'fast', 'reasoning', 'web-search'] as AiChatCapability[])
+            : (['text', 'fast', 'reasoning'] as AiChatCapability[]),
+          contextWindow: 131072,
+          contextLabel: '128k',
+          priority: 30 + index,
+          tags: supportsWeb ? ['Ultra-Fast', 'Web', 'Groq'] : ['Ultra-Fast', 'Groq'],
+        };
+      });
     case 'cloudflare': {
       const textDrafts: ModelDraft[] = cloudflareModels().map((modelId, index) => ({
         providerId,
@@ -370,7 +380,13 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
         providerId,
         providerLabel: 'Cloudflare Workers AI',
         modelId,
-        label: modelId === CLOUDFLARE_IMAGE_MODEL ? 'FLUX.1 Schnell' : modelId.replace('@cf/', ''),
+        label: modelId === '@cf/black-forest-labs/flux-1-schnell'
+          ? 'FLUX.1 Schnell'
+          : modelId === '@cf/black-forest-labs/flux-2-klein-4b'
+            ? 'FLUX.2 Klein 4B'
+            : modelId === '@cf/leonardo/lucid-origin'
+              ? 'Leonardo Lucid Origin'
+              : modelId.replace('@cf/', ''),
         capabilities: ['image-gen', 'fast'],
         contextWindow: null,
         contextLabel: 'Imagen',

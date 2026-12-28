@@ -1,4 +1,18 @@
-export type AiChatCapability = 'text' | 'vision' | 'image-gen' | 'long-context' | 'fast' | 'reasoning';
+export type AiChatCapability = 'text' | 'vision' | 'image-gen' | 'long-context' | 'fast' | 'reasoning' | 'web-search';
+
+export interface AiChatAttachment {
+  name: string;
+  content: string;
+  sizeBytes?: number;
+  sourceArchive?: string;
+  truncated?: boolean;
+}
+
+export interface AiChatWebSource {
+  title: string;
+  url: string;
+  snippet?: string;
+}
 
 export type AiChatLiveStatus =
   | 'idle'

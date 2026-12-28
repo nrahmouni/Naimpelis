@@ -1,10 +1,12 @@
 import { logger } from '../../utils/logger.ts';
 import type {
+  AiChatAttachment,
   AiChatFallbackStep,
   AiChatLiveStatus,
   AiChatProviderHealth,
   AiChatProviderId,
   AiChatTokenUsage,
+  AiChatWebSource,
 } from '../../../shared/aichat.ts';
 import { AICHAT_AUTO_CASCADE } from '../../../shared/aichat.ts';
 import {
@@ -34,6 +36,16 @@ import {
   detectImageGenerationIntent,
   extractImagePrompt,
 } from './aichatImageGen.ts';
+import {
+  AICHAT_COMPACT_TOTAL_CHARS,
+  formatAttachmentsForContext,
+  sanitizeAiChatAttachments,
+} from './aichatAttachments.ts';
+import {
+  formatWebSearchForContext,
+  runAiChatWebSearch,
+  type AiChatWebSearchResult,
+} from './aichatWebSearch.ts';
 import { kaggleTpuApiKey, readKaggleTpuHealth } from '../kaggleTpuProvider.ts';
 import { formatCatalogContext, searchAiChatCatalog } from './aichatCatalogContext.ts';
 import { collectConfiguredSecrets, publicErrorMessage, redactSecrets } from './aichatSecrets.ts';
@@ -51,11 +63,14 @@ export interface AiChatRequest {
   temperature?: number;
   maxTokens?: number;
   imageDataUrl?: string;
+  attachments?: AiChatAttachment[];
   includeCatalogContext?: boolean;
+  webSearch?: boolean;
   stream?: boolean;
   deepReasoning?: boolean;
   autoFallback?: boolean;
   signal?: AbortSignal;
+  precomputedWebSearch?: AiChatWebSearchResult;
 }
 
 export interface AiChatResult {
@@ -67,6 +82,7 @@ export interface AiChatResult {
   fallbackChain: AiChatFallbackStep[];
   catalogHits?: number;
   generatedImageDataUrl?: string;
+  webSources?: AiChatWebSource[];
 }
 
 export class AiChatError extends Error {
@@ -228,10 +244,24 @@ function buildUpstreamMessages(
   messages: AiChatMessage[],
   systemPrompt: string,
   catalogBlock: string,
+  attachments: AiChatAttachment[],
+  webSearchBlock: string,
   imageDataUrl: string | null,
   vision: boolean,
+  providerId?: AiChatProviderId,
 ): Array<{ role: string; content: unknown }> {
-  const systemParts = [systemPrompt.trim(), catalogBlock.trim()].filter(Boolean);
+  const attachmentsBlock = attachments.length
+    ? formatAttachmentsForContext(
+        attachments,
+        providerId === 'cloudflare' ? { maxTotalChars: AICHAT_COMPACT_TOTAL_CHARS } : undefined,
+      )
+    : '';
+  const systemParts = [
+    systemPrompt.trim(),
+    catalogBlock.trim(),
+    webSearchBlock.trim(),
+    attachmentsBlock.trim(),
+  ].filter(Boolean);
   const upstream: Array<{ role: string; content: unknown }> = [];
   if (systemParts.length) {
     upstream.push({ role: 'system', content: systemParts.join('\n\n') });
@@ -352,13 +382,13 @@ class StreamTimeoutController {
   private sawContent = false;
   timedOut = false;
 
-  constructor(private readonly parent?: AbortSignal) {
+  constructor(private readonly parent?: AbortSignal, initialTimeoutMs?: number) {
     if (parent) {
       if (parent.aborted) this.controller.abort();
       else parent.addEventListener('abort', () => this.controller.abort(), { once: true });
     }
     this.maxTimer = setTimeout(() => this.fail(), maxDurationMs());
-    this.ttftTimer = setTimeout(() => this.fail(), ttftTimeoutMs());
+    this.ttftTimer = setTimeout(() => this.fail(), initialTimeoutMs ?? ttftTimeoutMs());
   }
 
   get signal(): AbortSignal {
@@ -428,7 +458,13 @@ async function callTarget(
   timeouts?: StreamTimeoutController;
 }> {
   const started = Date.now();
-  const timeouts = new StreamTimeoutController(opts.signal);
+  const stream = Boolean(opts.stream || opts.deepReasoning);
+  const initialTimeout = stream
+    ? ttftTimeoutMs()
+    : timeoutOverrides?.ttftMs != null
+      ? timeoutOverrides.ttftMs
+      : Math.max(ttftTimeoutMs(), 60_000);
+  const timeouts = new StreamTimeoutController(opts.signal, initialTimeout);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (!target.anonymous && target.apiKey) {
     headers.Authorization = `Bearer ${target.apiKey}`;
@@ -438,7 +474,6 @@ async function callTarget(
     headers['X-Title'] = 'RiffanTV AICHAT';
   }
 
-  const stream = Boolean(opts.stream || opts.deepReasoning);
   let response: Response;
   try {
     response = await fetchImpl(chatCompletionsUrl(target.baseUrl), {
@@ -460,6 +495,15 @@ async function callTarget(
   if (!response.ok) {
     timeouts.dispose();
     const snippet = await readErrorSnippet(response);
+    if (
+      target.providerId === 'kaggle' &&
+      (response.status === 503 || /tpu_inactive|session is not active/i.test(snippet))
+    ) {
+      throw new AiChatError(
+        503,
+        'La TPU de Kaggle está apagada. Enciéndela en Ajustes → TPU de Kaggle o elige otro modelo.',
+      );
+    }
     throw new AiChatError(
       response.status,
       `${target.providerLabel} respondió ${response.status}${snippet ? `: ${snippet}` : ''}`,
@@ -631,6 +675,9 @@ async function prepareConversation(req: AiChatRequest): Promise<{
   systemPrompt: string;
   catalogBlock: string;
   catalogHits: number;
+  attachments: AiChatAttachment[];
+  webSearchBlock: string;
+  webSources: AiChatWebSource[];
   image: { mime: string; dataUrl: string } | null;
 }> {
   const messages = sanitizeMessages(req.messages);
@@ -641,19 +688,30 @@ async function prepareConversation(req: AiChatRequest): Promise<{
   if (req.imageDataUrl && !image) {
     throw new AiChatError(400, 'La imagen debe ser un data URL JPEG, PNG, WEBP, GIF, BMP o AVIF.', false);
   }
+  const attachments = sanitizeAiChatAttachments(req.attachments);
+  const lastUser = [...messages].reverse().find((message) => message.role === 'user');
   let catalogBlock = '';
   let catalogHits = 0;
   if (req.includeCatalogContext) {
-    const lastUser = [...messages].reverse().find((message) => message.role === 'user');
     const hits = lastUser ? await searchAiChatCatalog(lastUser.content, 8) : [];
     catalogHits = hits.length;
     catalogBlock = formatCatalogContext(hits);
+  }
+  let webSearchBlock = '';
+  let webSources: AiChatWebSource[] = [];
+  if (req.webSearch && lastUser) {
+    const webResult = req.precomputedWebSearch ?? (await runAiChatWebSearch(lastUser.content, req.signal));
+    webSearchBlock = formatWebSearchForContext(webResult);
+    webSources = webResult.sources;
   }
   return {
     messages,
     systemPrompt: String(req.systemPrompt || '').trim().slice(0, 4000),
     catalogBlock,
     catalogHits,
+    attachments,
+    webSearchBlock,
+    webSources,
     image,
   };
 }
@@ -904,8 +962,11 @@ export async function executeAiChat(req: AiChatRequest): Promise<AiChatResult> {
       prepared.messages,
       prepared.systemPrompt,
       prepared.catalogBlock,
+      prepared.attachments,
+      prepared.webSearchBlock,
       prepared.image?.dataUrl || null,
       target.vision,
+      target.providerId,
     );
     if (deepReasoning) {
       const opened = await callTarget(target, {
@@ -968,6 +1029,7 @@ export async function executeAiChat(req: AiChatRequest): Promise<AiChatResult> {
         tokenUsage: result.usage,
         fallbackChain,
         catalogHits: prepared.catalogHits,
+        webSources: prepared.webSources.length ? prepared.webSources : undefined,
       };
     } catch (error) {
       if (wantsVision && target.providerId === 'nvidia') {
@@ -996,24 +1058,30 @@ export async function executeAiChat(req: AiChatRequest): Promise<AiChatResult> {
               tokenUsage: result.usage,
               fallbackChain,
               catalogHits: prepared.catalogHits,
+              webSources: prepared.webSources.length ? prepared.webSources : undefined,
             };
           } catch {
             // fall through to original error
           }
         }
       }
-      const status = error instanceof AiChatError ? error.status : 502;
+      const status = error instanceof AiChatError ? error.status : isTimeoutError(error) ? 504 : 502;
+      const errMsg = error instanceof AiChatError
+        ? error.message
+        : isTimeoutError(error)
+          ? timeoutMessage(target)
+          : publicErrorMessage(error, `${target.providerLabel} no pudo responder.`);
       throw new AiChatError(
         status,
-        publicErrorMessage(error, `${target.providerLabel} no pudo responder.`),
+        errMsg,
         true,
-        [{ providerId: target.providerId, modelId: target.modelId, ok: false, status, reason: publicErrorMessage(error) }],
+        [{ providerId: target.providerId, modelId: target.modelId, ok: false, status, reason: errMsg }],
       );
     }
   }
 
   const promptText = lastUserPrompt(prepared.messages);
-  if (!wantsVision && detectImageGenerationIntent(promptText)) {
+  if (!wantsVision && prepared.attachments.length === 0 && detectImageGenerationIntent(promptText)) {
     const imageTargets = findImageGenTargets();
     if (imageTargets.length) {
       const generated = await runImageGenTargets(imageTargets, promptText, fallbackChain, req.signal);
@@ -1059,6 +1127,7 @@ export async function executeAiChat(req: AiChatRequest): Promise<AiChatResult> {
         tokenUsage: result.usage,
         fallbackChain,
         catalogHits: prepared.catalogHits,
+        webSources: prepared.webSources.length ? prepared.webSources : undefined,
       };
     } catch (error) {
       lastError = error;
@@ -1095,24 +1164,39 @@ export async function executeAiChatCompare(req: AiChatRequest & { targets: Array
   if (uniqueTargets.length < 2) {
     throw new AiChatError(400, 'El modo Arena necesita 2 o 3 modelos gratuitos.', false);
   }
+  let precomputedWebSearch: AiChatWebSearchResult | undefined;
+  if (req.webSearch) {
+    const cleanMessages = sanitizeMessages(req.messages);
+    const query = lastUserPrompt(cleanMessages);
+    if (query) {
+      precomputedWebSearch = await runAiChatWebSearch(query, req.signal);
+    }
+  }
   const results = await Promise.all(uniqueTargets.map(async (item) => {
+    const itemStarted = Date.now();
     try {
       const result = await executeAiChat({
         ...req,
         provider: item.provider,
         model: item.model,
+        precomputedWebSearch,
       });
       return { ...result, ok: true };
     } catch (error) {
+      const errText = error instanceof AiChatError
+        ? error.message
+        : isTimeoutError(error)
+          ? `${item.provider} tardó demasiado en responder; intenta con otro modelo o modo Auto.`
+          : publicErrorMessage(error);
       return {
         reply: '',
         providerUsed: item.provider,
         modelUsed: item.model || '',
-        latencyMs: 0,
+        latencyMs: Date.now() - itemStarted,
         tokenUsage: null,
         fallbackChain: error instanceof AiChatError ? error.fallbackChain : [],
         ok: false,
-        error: publicErrorMessage(error),
+        error: errText,
       };
     }
   }));
@@ -1123,6 +1207,7 @@ export async function openAiChatStream(req: AiChatRequest): Promise<{
   target: AiChatRuntimeTarget;
   body: ReadableStream<Uint8Array>;
   fallbackChain: AiChatFallbackStep[];
+  webSources: AiChatWebSource[];
 }> {
   const prepared = await prepareConversation(req);
   const wantsVision = Boolean(prepared.image);
@@ -1140,9 +1225,10 @@ export async function openAiChatStream(req: AiChatRequest): Promise<{
         target: generated.target,
         body: buildImageSseStream({ dataUrl: generated.dataUrl, replyText: generated.replyText }),
         fallbackChain,
+        webSources: [],
       };
     }
-  } else if (!wantsVision && detectImageGenerationIntent(promptText)) {
+  } else if (!wantsVision && prepared.attachments.length === 0 && detectImageGenerationIntent(promptText)) {
     const imageTargets = findImageGenTargets();
     if (imageTargets.length) {
       const generated = await runImageGenTargets(imageTargets, promptText, fallbackChain, req.signal);
@@ -1150,6 +1236,7 @@ export async function openAiChatStream(req: AiChatRequest): Promise<{
         target: generated.target,
         body: buildImageSseStream({ dataUrl: generated.dataUrl, replyText: generated.replyText }),
         fallbackChain,
+        webSources: [],
       };
     }
   }
@@ -1170,8 +1257,11 @@ export async function openAiChatStream(req: AiChatRequest): Promise<{
       prepared.messages,
       prepared.systemPrompt,
       prepared.catalogBlock,
+      prepared.attachments,
+      prepared.webSearchBlock,
       prepared.image?.dataUrl || null,
       target.vision,
+      target.providerId,
     );
     const result = await callTarget(target, {
       messages: upstream,
@@ -1187,7 +1277,7 @@ export async function openAiChatStream(req: AiChatRequest): Promise<{
     const peeked = await awaitFirstVisibleToken(target, result.streamBody, result.timeouts);
     recordOutcome(target, true, 200, 'Online');
     fallbackChain.push({ providerId: target.providerId, modelId: target.modelId, ok: true, latencyMs: result.latencyMs });
-    return { target, body: peeked.stream, fallbackChain };
+    return { target, body: peeked.stream, fallbackChain, webSources: prepared.webSources };
   };
 
   for (const target of filtered.ready) {

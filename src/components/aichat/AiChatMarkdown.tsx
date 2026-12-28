@@ -1,6 +1,7 @@
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import React, { useMemo, useState } from 'react';
+import { downloadTextFile, extractDownloadableArtifacts } from './aichatArtifacts';
 
 function escapeHtml(value: string): string {
   return value
@@ -45,14 +46,27 @@ function renderTable(block: string): string {
 }
 
 function markdownToHtml(source: string, uiLang: AppLanguage): string {
+  const artifacts = extractDownloadableArtifacts(source);
   const fences: string[] = [];
-  let text = source.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_all, lang: string, code: string) => {
+  let artifactCursor = 0;
+  let text = source.replace(/```([^\n`]*)\n([\s\S]*?)```/g, (_all, info: string, code: string) => {
     const idx = fences.length;
+    const cleanedCode = code.replace(/\n$/, '');
+    const artifact = cleanedCode.trim() ? artifacts[artifactCursor++] : undefined;
+    const rawInfo = String(info || '').trim();
+    const label = artifact?.filename && (rawInfo.includes(':') || rawInfo.includes('.'))
+      ? artifact.filename
+      : rawInfo || pickLang(uiLang, { es: 'código', ca: 'codi', en: 'code' });
+    const downloadLabel = pickLang(uiLang, { es: 'Descargar', ca: 'Descarregar', en: 'Download' });
+    const copyLabel = pickLang(uiLang, { es: 'Copiar', ca: 'Copiar', en: 'Copy' });
+    const downloadBtn = artifact
+      ? `<button type="button" data-download-code="${idx}" data-filename="${escapeHtml(artifact.filename)}">${escapeHtml(downloadLabel)}</button>`
+      : '';
     fences.push(
-      `<div class="aichat-code" data-code-index="${idx}"><div class="aichat-code-bar"><span>${escapeHtml(
-        lang || pickLang(uiLang, { es: 'código', ca: 'codi', en: 'code' }),
-      )}</span><button type="button" data-copy-code="${idx}">${escapeHtml(pickLang(uiLang, { es: 'Copiar', ca: 'Copiar', en: 'Copy' }))}</button></div><pre><code>${escapeHtml(
-        code.replace(/\n$/, ''),
+      `<div class="aichat-code" data-code-index="${idx}"><div class="aichat-code-bar"><span class="truncate">${escapeHtml(
+        label,
+      )}</span><div class="aichat-code-actions">${downloadBtn}<button type="button" data-copy-code="${idx}">${escapeHtml(copyLabel)}</button></div></div><pre><code>${escapeHtml(
+        cleanedCode,
       )}</code></pre></div>`,
     );
     return `\u0000FENCE${idx}\u0000`;
@@ -100,6 +114,14 @@ export const AiChatMarkdown: React.FC<{ content: string; lang?: AppLanguage }> =
       className="aichat-md"
       onClick={(event) => {
         const target = event.target as HTMLElement | null;
+        const downloadButton = target?.closest<HTMLButtonElement>('[data-download-code]');
+        if (downloadButton) {
+          const wrap = downloadButton.closest('.aichat-code');
+          const code = wrap?.querySelector('code')?.textContent || '';
+          const filename = downloadButton.dataset.filename || 'archivo.txt';
+          downloadTextFile(filename, code);
+          return;
+        }
         const button = target?.closest<HTMLButtonElement>('[data-copy-code]');
         if (!button) return;
         const wrap = button.closest('.aichat-code');

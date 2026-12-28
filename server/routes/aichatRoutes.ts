@@ -11,6 +11,7 @@ import {
   AiChatError,
   type AiChatMessage,
 } from '../services/aichat/aichatRuntime.ts';
+import type { AiChatAttachment } from '../../shared/aichat.ts';
 import { assertNoSecretLeak, publicErrorMessage } from '../services/aichat/aichatSecrets.ts';
 
 function requireAiChatOwner(req: AuthenticatedRequest, res: express.Response): boolean {
@@ -94,7 +95,9 @@ export function registerAiChatRoutes(app: express.Express): void {
       temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
       maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
       imageDataUrl: typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
+      attachments: Array.isArray(body.attachments) ? (body.attachments as AiChatAttachment[]) : undefined,
       includeCatalogContext: body.includeCatalogContext === true,
+      webSearch: body.webSearch === true,
       deepReasoning,
       autoFallback: body.autoFallback === true,
     };
@@ -127,6 +130,9 @@ export function registerAiChatRoutes(app: express.Express): void {
           modelUsed: opened.target.modelId,
           fallbackChain: opened.fallbackChain,
         });
+        if (opened.webSources.length) {
+          writeSse(res, 'sources', { webSources: opened.webSources });
+        }
         heartbeat = setInterval(() => {
           if (!res.writableEnded) res.write(': ping\n\n');
         }, 10_000);
@@ -197,7 +203,9 @@ export function registerAiChatRoutes(app: express.Express): void {
         temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
         maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
         imageDataUrl: typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined,
+        attachments: Array.isArray(body.attachments) ? (body.attachments as AiChatAttachment[]) : undefined,
         includeCatalogContext: body.includeCatalogContext === true,
+        webSearch: body.webSearch === true,
         deepReasoning: body.deepReasoning === true,
         targets,
       });

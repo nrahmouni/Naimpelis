@@ -550,17 +550,24 @@ async function openAiCompatibleChat(
     headers['HTTP-Referer'] = env('PUBLIC_BASE_URL') || 'https://riffantv.duckdns.org';
     headers['X-Title'] = 'CineStudio';
   }
+  const payload: Record<string, unknown> = {
+    model: attempt.model,
+    messages: opts.messages,
+    max_tokens: opts.maxTokens,
+    temperature: 0.3,
+    stream: false,
+  };
+  if (attempt.provider === 'nvidia' && /nemotron/i.test(attempt.model)) {
+    payload.chat_template_kwargs = { enable_thinking: false };
+  }
+  if (attempt.provider === 'groq' && /gpt-oss/i.test(attempt.model)) {
+    payload.reasoning_effort = 'low';
+  }
   const response = await fetch(chatCompletionsUrl(attempt.baseUrl), {
     method: 'POST',
     redirect: 'error',
     headers,
-    body: JSON.stringify({
-      model: attempt.model,
-      messages: opts.messages,
-      max_tokens: opts.maxTokens,
-      temperature: 0.3,
-      stream: false,
-    }),
+    body: JSON.stringify(payload),
     signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
   });
   const status = response.status;

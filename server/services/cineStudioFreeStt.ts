@@ -95,8 +95,11 @@ async function transcribeGroq(wavPath: string, language: string, signal?: AbortS
   form.set('model', 'whisper-large-v3-turbo');
   form.set('language', language.startsWith('en') ? 'en' : 'es');
   form.set('response_format', 'verbose_json');
+  form.append('timestamp_granularities[]', 'word');
+  form.append('timestamp_granularities[]', 'segment');
   const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST',
+    redirect: 'error',
     headers: { Authorization: 'Bearer ' + key },
     body: form,
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
@@ -133,23 +136,13 @@ async function transcribeGroq(wavPath: string, language: string, signal?: AbortS
   };
 }
 
-async function transcribeCloudflare(wavPath: string, signal?: AbortSignal): Promise<FreeSttResult> {
-  const account = env('CLOUDFLARE_ACCOUNT_ID');
-  const token = env('CLOUDFLARE_API_TOKEN');
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/@cf/openai/whisper`,
-    {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
-      body: fs.readFileSync(wavPath),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
-    }
-  );
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    throw Object.assign(new Error('Cloudflare Whisper falló'), { status: response.status });
-  }
-  const json = await response.json() as { result?: { text?: string; words?: Array<{ word?: string; start?: number; end?: number }> } };
+function parseCloudflareWhisperJson(json: {
+  result?: {
+    text?: string;
+    words?: Array<{ word?: string; start?: number; end?: number }>;
+    segments?: Array<{ text?: string; start?: number; end?: number }>;
+  };
+}): FreeSttResult {
   const words = (json.result?.words || []).flatMap((word) => {
     const text = String(word.word || '').trim();
     const startSec = Number(word.start);
@@ -157,9 +150,18 @@ async function transcribeCloudflare(wavPath: string, signal?: AbortSignal): Prom
     if (!text || !Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return [];
     return [{ text, startSec, endSec }];
   });
-  const text = String(json.result?.text || words.map((w) => w.text).join(' '));
-  const fallbackWords = words.length || !text
+  const segWords = words.length
     ? words
+    : (json.result?.segments || []).flatMap((seg) => {
+        const text = String(seg.text || '').trim();
+        const startSec = Number(seg.start);
+        const endSec = Number(seg.end);
+        if (!text || !Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return [];
+        return [{ text, startSec, endSec }];
+      });
+  const text = String(json.result?.text || segWords.map((w) => w.text).join(' ')).trim();
+  const fallbackWords = segWords.length || !text
+    ? segWords
     : [{ text, startSec: 0, endSec: Math.max(1, text.split(/\s+/).length * 0.35) }];
   return {
     ok: Boolean(text),
@@ -168,6 +170,56 @@ async function transcribeCloudflare(wavPath: string, signal?: AbortSignal): Prom
     srt: wordsToSrt(fallbackWords),
     provider: 'cloudflare',
   };
+}
+
+async function transcribeCloudflare(wavPath: string, language: string, signal?: AbortSignal): Promise<FreeSttResult> {
+  const account = env('CLOUDFLARE_ACCOUNT_ID');
+  const token = env('CLOUDFLARE_API_TOKEN');
+  const audioBuf = fs.readFileSync(wavPath);
+  const lang = language.startsWith('en') ? 'en' : 'es';
+
+  try {
+    const turboRes = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/@cf/openai/whisper-large-v3-turbo`,
+      {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audio: audioBuf.toString('base64'),
+          task: 'transcribe',
+          language: lang,
+        }),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
+      }
+    );
+    if (turboRes.ok) {
+      const turboJson = await turboRes.json() as Parameters<typeof parseCloudflareWhisperJson>[0];
+      const parsed = parseCloudflareWhisperJson(turboJson);
+      if (parsed.ok) return parsed;
+    } else {
+      await turboRes.body?.cancel().catch(() => {});
+    }
+  } catch {
+    // Fall back to @cf/openai/whisper binary endpoint
+  }
+
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/@cf/openai/whisper`,
+    {
+      method: 'POST',
+      redirect: 'error',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
+      body: audioBuf,
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000),
+    }
+  );
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw Object.assign(new Error('Cloudflare Whisper falló'), { status: response.status });
+  }
+  const json = await response.json() as Parameters<typeof parseCloudflareWhisperJson>[0];
+  return parseCloudflareWhisperJson(json);
 }
 
 export function listConfiguredFreeSttProviders(): FreeSttProviderId[] {
@@ -191,7 +243,7 @@ export async function transcribeWithFreeCloudStt(opts: {
         ? await transcribeDeepgram(opts.wavPath, language, opts.signal)
         : provider === 'groq'
           ? await transcribeGroq(opts.wavPath, language, opts.signal)
-          : await transcribeCloudflare(opts.wavPath, opts.signal);
+          : await transcribeCloudflare(opts.wavPath, language, opts.signal);
       if (result.ok) return result;
     } catch (error) {
       const status = typeof (error as { status?: unknown })?.status === 'number'

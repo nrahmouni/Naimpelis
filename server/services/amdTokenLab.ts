@@ -35,6 +35,23 @@ function apiKey(): string | undefined {
 export function hasAmdTokenLab(): boolean {
   return Boolean(apiKey());
 }
+
+export function getAmdTokenLabConfig(): {
+  baseUrl: string;
+  apiKey: string;
+  models: { fast: string; vision: string };
+} | null {
+  const key = apiKey();
+  if (!key) return null;
+  return {
+    baseUrl: base,
+    apiKey: key,
+    models: {
+      fast: modelFor('text'),
+      vision: modelFor('vision'),
+    },
+  };
+}
 export class AmdTokenLabError extends Error {
   constructor(
     public readonly status: number,

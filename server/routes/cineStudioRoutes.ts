@@ -1,7 +1,7 @@
 import { rememberProbe } from '../services/cineStudioV4/sourceSelection.ts';
 import { ownerKey } from '../services/cineStudioV4/queue.ts';
 import {registerV4} from './cineStudioV4Routes.ts';
-import { amdChat, type AmdMessage } from '../services/amdTokenLab.ts';
+import { amdChat, hasAmdTokenLab, type AmdMessage } from '../services/amdTokenLab.ts';
 import { buildTokenLabReviewState, reviewTokenLabScript } from '../services/cineStudioTokenLabReview.ts';
 import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { isOwnerFullAccessEmail } from '../../src/shared/adminAccess.ts';
@@ -352,20 +352,90 @@ export function registerCineStudioRoutes(app: express.Application): void {
         content.push({ type: 'text', text: JSON.stringify({ toma: frame.number, titulo: frame.title, subtitulo: frame.caption }) },
           { type: 'image_url', image_url: { url: frame.image } });
       }
+      const messages: AmdMessage[] = [
+        { role: 'system', content: 'Revisa estos fotogramas autorizados del montaje. Identifica recortes de sujetos, barras, encuadres confusos y legibilidad para el formato solicitado. Numera las tomas que requieren cambios. No deduzcas movimiento ni hechos ausentes. Responde en español en cinco líneas como máximo.' },
+        { role: 'user', content },
+      ];
       const disconnect = new AbortController();
       const cancel = () => disconnect.abort();
       res.once('close', cancel);
       try {
-        const result = await amdChat({
-          task: 'vision', timeoutMs: 20_000, maxTokens: 700, signal: disconnect.signal,
-          messages: [
-            { role: 'system', content: 'Revisa estos fotogramas autorizados del montaje. Identifica recortes de sujetos, barras, encuadres confusos y legibilidad para el formato solicitado. Numera las tomas que requieren cambios. No deduzcas movimiento ni hechos ausentes. Responde en español en cinco líneas como máximo.' },
-            { role: 'user', content },
-          ],
-        });
-        res.json({ ok: true, review: result.text, model: result.model, frames: frames.length });
+        let reviewText = '';
+        let modelUsed = '';
+        if (hasAmdTokenLab()) {
+          try {
+            const result = await amdChat({
+              task: 'vision', timeoutMs: 20_000, maxTokens: 700, signal: disconnect.signal,
+              messages,
+            });
+            reviewText = result.text;
+            modelUsed = result.model;
+          } catch {
+            // fall through to NVIDIA NIM / OVHcloud Vision
+          }
+        }
+        if (!reviewText && !disconnect.signal.aborted) {
+          const nvidiaKey = process.env.NVIDIA_NIM_API_KEY?.trim();
+          const nvidiaModel = process.env.NVIDIA_NIM_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+          const visionTargets: Array<{ url: string; model: string; headers: Record<string, string>; extra?: Record<string, unknown> }> = [];
+          if (nvidiaKey) {
+            visionTargets.push({
+              url: 'https://integrate.api.nvidia.com/v1/chat/completions',
+              model: nvidiaModel,
+              headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + nvidiaKey },
+              extra: /nemotron/i.test(nvidiaModel) ? { chat_template_kwargs: { enable_thinking: false } } : undefined,
+            });
+          }
+          if (!/^(0|false|no|off)$/i.test(process.env.OVHCLOUD_ANON_ENABLED?.trim() || '')) {
+            visionTargets.push({
+              url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
+              model: 'qwen3-vl-30b-a3b',
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          for (const target of visionTargets) {
+            if (disconnect.signal.aborted) break;
+            try {
+              const timeout = AbortSignal.timeout(22_000);
+              const resp = await fetch(target.url, {
+                method: 'POST',
+                redirect: 'error',
+                headers: target.headers,
+                body: JSON.stringify({
+                  model: target.model,
+                  temperature: 0.2,
+                  max_tokens: 700,
+                  stream: false,
+                  messages,
+                  ...(target.extra || {}),
+                }),
+                signal: AbortSignal.any([disconnect.signal, timeout]),
+              });
+              if (!resp.ok) {
+                await resp.body?.cancel().catch(() => {});
+                continue;
+              }
+              const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+              const text = data.choices?.[0]?.message?.content?.trim() || '';
+              if (text) {
+                reviewText = text;
+                modelUsed = target.model;
+                break;
+              }
+            } catch {
+              // try next vision provider
+            }
+          }
+        }
+        if (!reviewText) {
+          if (!disconnect.signal.aborted) {
+            res.status(502).json({ ok: false, error: 'No se pudieron revisar los fotogramas con IA visual en este momento.' });
+          }
+          return;
+        }
+        res.json({ ok: true, review: reviewText, model: modelUsed, frames: frames.length });
       } catch {
-        if (!disconnect.signal.aborted) res.status(502).json({ ok: false, error: 'AMD no pudo revisar los fotogramas en este momento.' });
+        if (!disconnect.signal.aborted) res.status(502).json({ ok: false, error: 'No se pudieron revisar los fotogramas con IA visual en este momento.' });
       } finally { res.off('close', cancel); }
     })
   );

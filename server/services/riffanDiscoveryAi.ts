@@ -8,9 +8,10 @@ import {
   type DiscoveryIntent,
 } from '../../shared/riffanDiscovery.ts';
 import { DISCOVERY_INTENT_TTL_MS, discoveryCacheGet, discoveryCacheSet } from './riffanDiscoveryCache.ts';
+import { getAmdTokenLabConfig } from './amdTokenLab.ts';
 import { isKaggleTpuReady, kaggleTpuApiKey, kaggleTpuBaseUrl, kaggleTpuConfigured, kaggleTpuModel } from './kaggleTpuProvider.ts';
 
-export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud' | 'kaggle-tpu' | 'freeai' | 'amd-factory';
+export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'amd' | 'kilo' | 'ovhcloud' | 'kaggle-tpu' | 'freeai' | 'amd-factory';
 
 export interface DiscoveryAiAttempt {
   provider: DiscoveryAiProviderId;
@@ -106,6 +107,15 @@ export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
         const requested = env('NVIDIA_NIM_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
         return /nemotron-3-ultra-550b/i.test(requested) ? 'nvidia/nemotron-3.5-lightning-30b-a3b' : requested;
       })(),
+    });
+  }
+  const amdCfg = getAmdTokenLabConfig();
+  if (amdCfg) {
+    attempts.push({
+      provider: 'amd',
+      baseUrl: amdCfg.baseUrl,
+      apiKey: amdCfg.apiKey,
+      model: amdCfg.models.fast,
     });
   }
   if (amdTokenFactoryConfigured()) {
@@ -224,6 +234,9 @@ function discoveryChatBody(attempt: DiscoveryAiAttempt, prompt: string, suppress
     body.chat_template_kwargs = { enable_thinking: false };
     body.reasoning_effort = 'low';
   }
+  if (attempt.provider === 'groq' && /gpt-oss/i.test(attempt.model)) {
+    body.reasoning_effort = 'low';
+  }
   return body;
 }
 
@@ -318,38 +331,105 @@ export async function enrichDiscoveryIntentWithAi(
   return { intent: base, provider: null, cached: false };
 }
 
+function scoreEmbeddingVectors(
+  documents: Array<{ id: string; text: string }>,
+  vectors: number[][],
+): Map<string, number> | null {
+  if (vectors.length !== documents.length + 1) return null;
+  const queryVec = vectors[0];
+  const scores = new Map<string, number>();
+  documents.forEach((doc, index) => {
+    scores.set(doc.id, cosine(queryVec, vectors[index + 1]));
+  });
+  return scores;
+}
+
 export async function rerankWithNvidiaEmbeddings(
   query: string,
   documents: Array<{ id: string; text: string }>,
   signal?: AbortSignal,
 ): Promise<Map<string, number> | null> {
-  if (!isDiscoveryAiEnabled()) return null;
-  const key = env('NVIDIA_NIM_API_KEY');
-  if (!key || documents.length === 0) return null;
-  if (!allowDiscoveryProviderRequest('nvidia')) return null;
-  try {
-    const response = await fetchImpl(NVIDIA_BASE + '/embeddings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-      body: JSON.stringify({
-        model: env('NVIDIA_NIM_EMBED_MODEL') || 'nvidia/nemotron-3.5-embed-8b',
-        input: [query, ...documents.map((doc) => doc.text.slice(0, 500))],
-      }),
-      signal: signal ?? AbortSignal.timeout(12_000),
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { data?: Array<{ embedding?: number[] }> };
-    const vectors = data.data?.map((row) => row.embedding).filter((row): row is number[] => Array.isArray(row));
-    if (!vectors || vectors.length !== documents.length + 1) return null;
-    const queryVec = vectors[0];
-    const scores = new Map<string, number>();
-    documents.forEach((doc, index) => {
-      scores.set(doc.id, cosine(queryVec, vectors[index + 1]));
-    });
-    return scores;
-  } catch {
-    return null;
+  if (!isDiscoveryAiEnabled() || documents.length === 0) return null;
+  const inputs = [query, ...documents.map((doc) => doc.text.slice(0, 500))];
+
+  const nvidiaKey = env('NVIDIA_NIM_API_KEY');
+  if (nvidiaKey && allowDiscoveryProviderRequest('nvidia')) {
+    try {
+      const response = await fetchImpl(NVIDIA_BASE + '/embeddings', {
+        method: 'POST',
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + nvidiaKey },
+        body: JSON.stringify({
+          model: env('NVIDIA_NIM_EMBED_MODEL') || 'nvidia/nemotron-3.5-embed-8b',
+          input: inputs,
+          input_type: 'query',
+          truncate: 'END',
+        }),
+        signal: signal ?? AbortSignal.timeout(12_000),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as { data?: Array<{ embedding?: number[] }> };
+        const vectors = data.data?.map((row) => row.embedding).filter((row): row is number[] => Array.isArray(row)) || [];
+        const scored = scoreEmbeddingVectors(documents, vectors);
+        if (scored) return scored;
+      } else {
+        await response.body?.cancel().catch(() => {});
+      }
+    } catch {
+      // fall through to Cloudflare bge-m3
+    }
   }
+
+  const cfAccount = env('CLOUDFLARE_ACCOUNT_ID');
+  const cfToken = env('CLOUDFLARE_API_TOKEN');
+  if (cfAccount && cfToken && allowDiscoveryProviderRequest('cloudflare')) {
+    try {
+      const response = await fetchImpl(
+        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccount)}/ai/run/@cf/baai/bge-m3`,
+        {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfToken },
+          body: JSON.stringify({ text: inputs }),
+          signal: signal ?? AbortSignal.timeout(12_000),
+        },
+      );
+      if (response.ok) {
+        const data = (await response.json()) as { result?: { data?: number[][] } };
+        const vectors = (data.result?.data || []).filter((row): row is number[] => Array.isArray(row));
+        const scored = scoreEmbeddingVectors(documents, vectors);
+        if (scored) return scored;
+      } else {
+        await response.body?.cancel().catch(() => {});
+      }
+    } catch {
+      // fall through to OVHcloud anonymous bge-m3
+    }
+  }
+
+  if (/^(1|true|yes)$/i.test(env('OVHCLOUD_ANON_ENABLED')) && allowDiscoveryProviderRequest('ovhcloud')) {
+    try {
+      const response = await fetchImpl(OVH_BASE + '/embeddings', {
+        method: 'POST',
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'bge-m3', input: inputs }),
+        signal: signal ?? AbortSignal.timeout(12_000),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as { data?: Array<{ embedding?: number[] }> };
+        const vectors = data.data?.map((row) => row.embedding).filter((row): row is number[] => Array.isArray(row)) || [];
+        const scored = scoreEmbeddingVectors(documents, vectors);
+        if (scored) return scored;
+      } else {
+        await response.body?.cancel().catch(() => {});
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 function cosine(a: number[], b: number[]): number {

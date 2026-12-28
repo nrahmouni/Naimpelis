@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { logger } from '../../utils/logger.ts';
+import { getAmdTokenLabConfig } from '../amdTokenLab.ts';
 
 const NVIDIA_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
 const OVH_CHAT_URL = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
@@ -43,8 +44,9 @@ export function buildNvidiaVisionPayload(options: {
   images: Array<{ mime: 'image/jpeg' | 'image/png'; base64: string }>;
   model?: string;
 }) {
-  return {
-    model: options.model || nvidiaVisionModel(),
+  const model = options.model || nvidiaVisionModel();
+  const payload: Record<string, unknown> = {
+    model,
     temperature: 0.1,
     max_tokens: 500,
     messages: [
@@ -60,6 +62,10 @@ export function buildNvidiaVisionPayload(options: {
       },
     ],
   };
+  if (/nemotron/i.test(model)) {
+    payload.chat_template_kwargs = { enable_thinking: false };
+  }
+  return payload;
 }
 
 export function sanitizeNvidiaVisionSnippet(raw: string): string {
@@ -112,6 +118,7 @@ async function ovhVisionRequest(options: {
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const response = await fetchImpl(OVH_CHAT_URL, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(
         buildNvidiaVisionPayload({
@@ -141,6 +148,52 @@ async function ovhVisionRequest(options: {
   }
 }
 
+async function amdVisionRequest(options: {
+  prompt: string;
+  images: Array<{ mime: 'image/jpeg' | 'image/png'; base64: string }>;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<{ text: string | null; reason: string | null }> {
+  const cfg = getAmdTokenLabConfig();
+  if (!cfg) return { text: null, reason: 'amd_unconfigured' };
+  try {
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? 18_000);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+    const response = await fetchImpl(`${cfg.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      redirect: 'error',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + cfg.apiKey,
+      },
+      body: JSON.stringify(
+        buildNvidiaVisionPayload({
+          prompt: options.prompt,
+          images: options.images,
+          model: cfg.models.vision,
+        }),
+      ),
+      signal,
+    });
+    if (!response.ok) {
+      const snippet = await readErrorSnippet(response);
+      logger.info({ status: response.status, snippet }, 'cinestudio_amd_vision_fallback');
+      return { text: null, reason: 'amd_http_' + response.status };
+    }
+    const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const text = data.choices?.[0]?.message?.content?.trim() || '';
+    if (!text) return { text: null, reason: 'amd_empty' };
+    return { text, reason: null };
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    logger.info(
+      { reason: error instanceof Error ? error.message : 'amd_vision_failed' },
+      'cinestudio_amd_vision_fallback',
+    );
+    return { text: null, reason: isTimeoutError(error) ? 'amd_timeout' : 'amd_error' };
+  }
+}
+
 async function nvidiaVisionRequest(options: {
   prompt: string;
   files: string[];
@@ -159,6 +212,7 @@ async function nvidiaVisionRequest(options: {
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const response = await fetchImpl(NVIDIA_CHAT_URL, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer ' + apiKey,
@@ -202,6 +256,14 @@ async function nvidiaVisionRequest(options: {
       return { text: null, reason: nvidiaReason };
     }
   }
+  const amd = await amdVisionRequest({
+    prompt: options.prompt,
+    images,
+    timeoutMs: options.timeoutMs,
+    signal: options.signal,
+  });
+  if (amd.text) return amd;
+
   const ovh = await ovhVisionRequest({
     prompt: options.prompt,
     images,

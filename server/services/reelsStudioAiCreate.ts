@@ -238,13 +238,18 @@ async function generateCloudflareSceneImage(prompt: string, outPath: string): Pr
   const account = env('CLOUDFLARE_ACCOUNT_ID');
   const token = env('CLOUDFLARE_API_TOKEN');
   if (!account || !token) return false;
-  const models = ['@cf/black-forest-labs/flux-1-schnell', '@cf/bytedance/stable-diffusion-xl-lightning'];
+  const models = [
+    '@cf/black-forest-labs/flux-1-schnell',
+    '@cf/black-forest-labs/flux-2-klein-4b',
+    '@cf/leonardo/lucid-origin',
+  ];
   for (const model of models) {
     try {
       const response = await fetch(
         `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`,
         {
           method: 'POST',
+          redirect: 'error',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt, steps: 4 }),
           signal: AbortSignal.timeout(45_000),

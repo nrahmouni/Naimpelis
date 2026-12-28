@@ -167,8 +167,10 @@ it('fails over cloud STT providers before local whisper and writes SRT from word
   expect(listConfiguredFreeSttProviders()).toEqual(['deepgram', 'groq']);
   const wavPath = path.join(os.tmpdir(), 'cinestudio-free-stt.wav');
   fs.writeFileSync(wavPath, Buffer.alloc(4096, 1));
-  const upstream = vi.fn(async (url: string) => {
+  const upstream = vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url).includes('deepgram.com')) return new Response('', { status: 429 });
+    const form = init?.body as FormData;
+    expect(form.getAll('timestamp_granularities[]')).toEqual(['word', 'segment']);
     return Response.json({
       text: 'hola mundo',
       words: [
@@ -182,5 +184,53 @@ it('fails over cloud STT providers before local whisper and writes SRT from word
   expect(result?.provider).toBe('groq');
   expect(result?.words).toHaveLength(2);
   expect(wordsToSrt(result!.words)).toContain('hola mundo');
+  fs.rmSync(wavPath, { force: true });
+});
+
+it('uses Cloudflare Deepgram Aura-2 TTS and Whisper Large v3 Turbo STT when configured', async () => {
+  clearEnv();
+  vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'cf-acct');
+  vi.stubEnv('CLOUDFLARE_API_TOKEN', 'cf-tok');
+  expect(listConfiguredFreeTtsProviders()).toEqual(['cloudflare']);
+  expect(listConfiguredFreeSttProviders()).toEqual(['cloudflare']);
+
+  const mp3 = Buffer.alloc(512, 9);
+  const upstream = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(init?.redirect).toBe('error');
+    if (String(url).includes('@cf/deepgram/aura-2-es')) {
+      return new Response(mp3, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    if (String(url).includes('@cf/openai/whisper-large-v3-turbo')) {
+      const payload = JSON.parse(String(init?.body || '{}')) as { audio?: string; language?: string };
+      expect(typeof payload.audio).toBe('string');
+      expect(payload.language).toBe('es');
+      return Response.json({
+        result: {
+          text: 'prueba cloudflare turbo',
+          words: [
+            { word: 'prueba', start: 0, end: 0.3 },
+            { word: 'cloudflare', start: 0.3, end: 0.7 },
+          ],
+        },
+      });
+    }
+    return new Response('', { status: 500 });
+  });
+  vi.stubGlobal('fetch', upstream);
+
+  const tts = await synthesizeFreeFallbackTts({
+    text: 'Hola Cloudflare ' + Date.now(),
+    voiceId: 'es-ES-AlvaroNeural',
+    speed: 1,
+  });
+  expect(tts?.provider).toBe('cloudflare');
+  expect(tts?.audioBuffer.length).toBe(512);
+
+  const wavPath = path.join(os.tmpdir(), 'cinestudio-cf-turbo.wav');
+  fs.writeFileSync(wavPath, Buffer.alloc(1024, 2));
+  const stt = await transcribeWithFreeCloudStt({ wavPath, language: 'es' });
+  expect(stt?.provider).toBe('cloudflare');
+  expect(stt?.text).toBe('prueba cloudflare turbo');
+  expect(stt?.words).toHaveLength(2);
   fs.rmSync(wavPath, { force: true });
 });

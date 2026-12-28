@@ -1,6 +1,7 @@
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
 import { decryptDesEcbBase64 } from '../utils/desEcb.ts';
+import { cineStudioFreeCascadeChat, hasAnyFreeCascadeProvider } from './cineStudioFallbackAi.ts';
 import {
   fetchItunesAlbumById,
   fetchSpotifyChartsAndAlbums,
@@ -2746,34 +2747,64 @@ export async function generateAiMoodPlaylist(params: {
   let searchQueries: string[] = [cleanPrompt];
   let aiPowered = false;
 
-  const {
-    createGeminiClientSafe,
-    markGeminiKeyUnavailableIfAuthError,
-  } = await import('./geminiKeyState.ts');
-  const ai = params.apiKey
-    ? new (await import('@google/genai')).GoogleGenAI({
-        apiKey: params.apiKey,
-        httpOptions: { headers: { 'User-Agent': 'riffantv-server' } },
-      })
-    : createGeminiClientSafe();
-  if (ai) {
+  if (hasAnyFreeCascadeProvider()) {
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
-        contents: `Eres curador musical experto. Para el mood/contexto: "${cleanPrompt}", responde SOLO JSON estricto con: {"title":"Nombre corto playlist (max 32 chars)","description":"Descripción 1 frase","queries":["artista o subgénero 1","canción o artista 2","artista o subgénero 3","canción o artista 4","estilo musical 5"]}. Usa consultas concretas reales para buscar música en Spotify/Deezer/YouTube Music.`,
-        config: { responseMimeType: 'application/json', temperature: 0.5 },
+      const cascadeResp = await cineStudioFreeCascadeChat({
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Eres curador musical experto. Responde SOLO JSON estricto sin markdown con: {"title":"Nombre corto playlist (max 32 chars)","description":"Descripción 1 frase","queries":["artista o subgénero 1","canción o artista 2","artista o subgénero 3","canción o artista 4","estilo musical 5"]}. Usa consultas reales para buscar música en Spotify/Deezer/YouTube Music.',
+          },
+          { role: 'user', content: `Mood/contexto: "${cleanPrompt}"` },
+        ],
+        maxTokens: 450,
+        timeoutMs: 12_000,
       });
-      const raw = String(response.text || '').replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      const parsed = JSON.parse(raw) as { title?: string; description?: string; queries?: string[] };
+      const raw = cascadeResp.text.replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim();
+      const jsonStr = raw.match(/\{[\s\S]*\}/)?.[0] || raw;
+      const parsed = JSON.parse(jsonStr) as { title?: string; description?: string; queries?: string[] };
       if (Array.isArray(parsed?.queries) && parsed.queries.length > 0) {
         searchQueries = parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 5);
         if (parsed.title) playlistTitle = String(parsed.title).trim().slice(0, 48);
         if (parsed.description) playlistDesc = String(parsed.description).trim().slice(0, 120);
         aiPowered = true;
       }
-    } catch (err) {
-      markGeminiKeyUnavailableIfAuthError(err, 'music_ai_mix');
-      // fallback cleanly to heuristic queries
+    } catch {
+      // Fall through to Gemini or heuristic queries
+    }
+  }
+
+  if (!aiPowered) {
+    const {
+      createGeminiClientSafe,
+      markGeminiKeyUnavailableIfAuthError,
+    } = await import('./geminiKeyState.ts');
+    const ai = params.apiKey
+      ? new (await import('@google/genai')).GoogleGenAI({
+          apiKey: params.apiKey,
+          httpOptions: { headers: { 'User-Agent': 'riffantv-server' } },
+        })
+      : createGeminiClientSafe();
+    if (ai) {
+      try {
+        const response = await ai.models.generateContent({
+          model: 'gemini-3.1-flash-lite',
+          contents: `Eres curador musical experto. Para el mood/contexto: "${cleanPrompt}", responde SOLO JSON estricto con: {"title":"Nombre corto playlist (max 32 chars)","description":"Descripción 1 frase","queries":["artista o subgénero 1","canción o artista 2","artista o subgénero 3","canción o artista 4","estilo musical 5"]}. Usa consultas concretas reales para buscar música en Spotify/Deezer/YouTube Music.`,
+          config: { responseMimeType: 'application/json', temperature: 0.5 },
+        });
+        const raw = String(response.text || '').replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+        const parsed = JSON.parse(raw) as { title?: string; description?: string; queries?: string[] };
+        if (Array.isArray(parsed?.queries) && parsed.queries.length > 0) {
+          searchQueries = parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 5);
+          if (parsed.title) playlistTitle = String(parsed.title).trim().slice(0, 48);
+          if (parsed.description) playlistDesc = String(parsed.description).trim().slice(0, 120);
+          aiPowered = true;
+        }
+      } catch (err) {
+        markGeminiKeyUnavailableIfAuthError(err, 'music_ai_mix');
+        // fallback cleanly to heuristic queries
+      }
     }
   }
 

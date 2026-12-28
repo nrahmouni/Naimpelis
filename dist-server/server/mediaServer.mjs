@@ -1393,11 +1393,11 @@ var init_processBudgetGuard = __esm({
         }
       }
       acquireSlot(kind, options = {}) {
-        const priority = options.priority || "live";
+        const priority2 = options.priority || "live";
         if (options.signal?.aborted) {
           return Promise.reject(new Error(`Subprocess slot aborted (${kind})`));
         }
-        if (priority === "background") {
+        if (priority2 === "background") {
           const rss = process.memoryUsage().rss;
           if (rss > this.backgroundRssCapBytes) {
             this.rejectedByMemoryCount += 1;
@@ -1408,11 +1408,11 @@ var init_processBudgetGuard = __esm({
           this.activeCount[kind] += 1;
           return Promise.resolve(this.createReleaseFn(kind));
         }
-        const waitTimeoutMs = Math.max(250, options.timeoutMs ?? (priority === "live" ? 12e3 : 25e3));
+        const waitTimeoutMs = Math.max(250, options.timeoutMs ?? (priority2 === "live" ? 12e3 : 25e3));
         return new Promise((resolve, reject) => {
           const waiter = {
             kind,
-            priority,
+            priority: priority2,
             resolve,
             reject,
             timer: null,
@@ -1449,7 +1449,7 @@ var init_processBudgetGuard = __esm({
             };
             options.signal.addEventListener("abort", waiter.onAbort, { once: true });
           }
-          if (priority === "live") {
+          if (priority2 === "live") {
             const firstBgIdx = this.queues[kind].findIndex((w) => w.priority === "background");
             if (firstBgIdx === -1) {
               this.queues[kind].push(waiter);
@@ -3154,8 +3154,8 @@ function dispatchNextWaiter(host, state2) {
     grantSlot(host, state2, next.priority, next.resolve);
   }
 }
-function grantSlot(host, state2, priority, resolve) {
-  if (priority === "interactive") {
+function grantSlot(host, state2, priority2, resolve) {
+  if (priority2 === "interactive") {
     state2.activeInteractive += 1;
   } else {
     state2.activeNonInteractive += 1;
@@ -3165,7 +3165,7 @@ function grantSlot(host, state2, priority, resolve) {
   resolve(() => {
     if (released) return;
     released = true;
-    if (priority === "interactive") {
+    if (priority2 === "interactive") {
       state2.activeInteractive = Math.max(0, state2.activeInteractive - 1);
     } else {
       state2.activeNonInteractive = Math.max(0, state2.activeNonInteractive - 1);
@@ -3193,19 +3193,19 @@ function sleepAbortable(ms, signal) {
 }
 async function acquireHostTrafficSlot(targetOrHost, options) {
   const host = extractNormalizedHost(targetOrHost);
-  const priority = options?.priority ?? "interactive";
+  const priority2 = options?.priority ?? "interactive";
   const state2 = getOrCreateHostState(host);
   if (options?.signal?.aborted) {
     throw new DOMException("The operation was aborted.", "AbortError");
   }
   const jitter = options?.jitterMs ?? 0;
-  if (jitter > 0 && priority !== "interactive") {
+  if (jitter > 0 && priority2 !== "interactive") {
     const waitJitter = Math.floor(Math.random() * jitter);
     if (waitJitter > 0) {
       await sleepAbortable(waitJitter, options?.signal);
     }
   }
-  if (priority === "background" && state2.cooldownUntil > Date.now()) {
+  if (priority2 === "background" && state2.cooldownUntil > Date.now()) {
     const cooldownWait = Math.min(800, state2.cooldownUntil - Date.now());
     if (cooldownWait > 0) {
       await sleepAbortable(cooldownWait, options?.signal);
@@ -3214,15 +3214,15 @@ async function acquireHostTrafficSlot(targetOrHost, options) {
   if (options?.signal?.aborted) {
     throw new DOMException("The operation was aborted.", "AbortError");
   }
-  const interactiveBlocked = priority === "background" && (state2.activeInteractive > 0 || state2.waiters.some((w) => w.priority === "interactive"));
+  const interactiveBlocked = priority2 === "background" && (state2.activeInteractive > 0 || state2.waiters.some((w) => w.priority === "interactive"));
   if (!interactiveBlocked && totalActive(state2) < state2.maxConcurrent) {
     return new Promise((resolve) => {
-      grantSlot(host, state2, priority, resolve);
+      grantSlot(host, state2, priority2, resolve);
     });
   }
   return new Promise((resolve, reject) => {
     const waiter = {
-      priority,
+      priority: priority2,
       enqueuedAt: Date.now(),
       resolve: (rel) => {
         if (options?.signal && onAbort) {
@@ -32924,10 +32924,10 @@ var activeRenderJobs = 0;
 var renderWaitQueue = [];
 var CLIP_RENDER_LOCK_KEY = "lock:ffmpeg:clip-render";
 var CLIP_RENDER_LOCK_TTL_MS = 18e4;
-function applyLowCpuPriority(pid, priority = 5) {
+function applyLowCpuPriority(pid, priority2 = 5) {
   if (!pid || !Number.isFinite(pid)) return;
   try {
-    os6.setPriority(pid, priority);
+    os6.setPriority(pid, priority2);
   } catch {
   }
 }
@@ -34768,6 +34768,35 @@ async function deleteMatchRecap(recapId) {
   return true;
 }
 
+// server/services/cineStudioV4/sourcePriority.ts
+function providerHint(c) {
+  return [c.providerId, c.providerName, c.trackId ?? c.id, c.label, c.resolverType, c.pageUrl].join(" ").toLowerCase().replace(/[-_ ]/g, "");
+}
+function priority(c) {
+  const hint = providerHint(c);
+  if (/bingetrix|bigntrx/.test(hint)) return 0;
+  if (hint.includes("movidy")) return 1;
+  if (hint.includes("gnula")) return 2;
+  if (hint.includes("seriesmetro")) return 3;
+  if (hint.includes("belix")) return 4;
+  return 9;
+}
+
+// shared/vodAudioLanguage.ts
+function normalize(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+}
+function detectVodAudioLanguage(code, label) {
+  const raw = normalize(code).replace(/_/g, "-");
+  const text2 = normalize(label).replace(/_/g, "-");
+  if (/^(?:vose|sub|subs|sub-es|es-sub)$/.test(raw) || /\b(?:vose|subtitulad[oa]s?|subtitles?|subs?|sub-es|es-sub|sub\s+espanol)\b/.test(text2)) return "VOSE";
+  const latinLocale = /\bes-(?:419|la|mx|ar|bo|cl|co|cr|cu|do|ec|gt|hn|ni|pa|pe|pr|py|sv|uy|ve)\b/;
+  if (/^(?:lat|la|mx|latam|spa-lat)$/.test(raw) || latinLocale.test(raw) || latinLocale.test(text2) || /\b(?:lat|latam|latino(?:american[oa]|america)?|latin (?:american|spanish)|mexic[oa](?:n[oa])?|mx)\b/.test(text2) || text2.includes("\u{1F1F2}\u{1F1FD}") || raw === "\u{1F1F2}\u{1F1FD}") return "LAT";
+  if (/^(?:es|esp|spa|es-es|castellano)$/.test(raw) || /\b(?:castellano|espana|es-es)\b/.test(text2) || text2.includes("\u{1F1EA}\u{1F1F8}") || raw === "\u{1F1EA}\u{1F1F8}") return "ES";
+  if (/^(?:en(?:-[a-z]{2})?|eng|vo|english)$/.test(raw) || /\b(?:english|ingles|original|vo)\b/.test(text2)) return "EN";
+  return void 0;
+}
+
 // server/services/movieRecapService.ts
 init_env();
 init_httpHelpers();
@@ -35257,6 +35286,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
   let timedOut = false;
   const pushCandidate = (c) => {
     if (!c || seenUrls.has(c.streamUrl)) return;
+    if (params.requireReportedLanguage && detectVodAudioLanguage(c.resolvedLang, c.label) !== primaryLang) return;
     seenUrls.add(c.streamUrl);
     candidates.push(c);
     const sourceKey = `${c.streamUrl}|${c.resolvedLang}`;
@@ -35278,7 +35308,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
     }
   };
   const rawDirect = String(params.directUrl || "").trim();
-  if (rawDirect) {
+  if (rawDirect && !params.requireReportedLanguage) {
     pushCandidate(
       buildStreamCandidateFromUrl(rawDirect, primaryLang, void 0, {
         trackId: "direct_catalog",
@@ -35289,6 +35319,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
   const safeTmdbId = extractSafeTmdbId(params.tmdbId, params.catalogId);
   const extractTimeoutMs = Math.max(VOD_CLIENT_SEARCH_TIMEOUT_MS, 22e3);
   const tryExtract = async (query) => {
+    if (params.requireReportedLanguage) query.set("prefetch", "1");
     const timeoutSig = AbortSignal.timeout(extractTimeoutMs);
     const mergedSig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
     try {
@@ -35338,7 +35369,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
       pushCandidate(
         buildStreamCandidateFromUrl(
           extracted.streamUrl,
-          extracted.resolvedLang || matchingTrack?.lang || (params.requireReportedLanguage ? "" : lang),
+          params.requireReportedLanguage ? matchingTrack?.lang || extracted.resolvedLang || "" : extracted.resolvedLang || matchingTrack?.lang || lang,
           matchingTrack?.headers || extracted.headers,
           {
             trackId: matchingTrack?.id,
@@ -35354,7 +35385,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
       );
     }
     if (Array.isArray(extracted.tracks)) {
-      for (const tr of extracted.tracks.slice(0, 14)) {
+      for (const tr of extracted.tracks.slice(0, params.requireReportedLanguage ? 64 : 14)) {
         const effectiveLang = tr.lang || (params.requireReportedLanguage ? "" : extracted.resolvedLang || lang);
         const directPlayable = tr.resolvedStreamUrl || tr.streamUrl || (tr.url && isDirectlyPlayableMediaUrl(tr.url) ? tr.url : "");
         if (directPlayable) {
@@ -35411,13 +35442,21 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
   };
   await queryLanguagePass(primaryLang, Boolean(params.forceAllMirrors));
   if ((candidates.length === 0 || params.forceAllMirrors) && !unreleased && pendingUnresolvedTracks.length > 0 && !signal?.aborted) {
-    const uniqueUnresolved = pendingUnresolvedTracks.filter(
+    const eligible = params.requireReportedLanguage ? pendingUnresolvedTracks.filter(({ track, lang }) => {
+      const known = detectVodAudioLanguage(lang, track.label);
+      return !known || known === primaryLang;
+    }).sort((a, b) => priority(a.track) - priority(b.track)) : pendingUnresolvedTracks;
+    const ranked = eligible.filter(
       (entry, idx, arr) => arr.findIndex((other) => (other.track.sourceUrl || other.track.url) === (entry.track.sourceUrl || entry.track.url)) === idx
     );
-    for (const entry of uniqueUnresolved.slice(0, 3)) {
-      if (signal?.aborted) break;
+    const distinct = params.requireReportedLanguage ? ranked.filter(
+      (v, i) => ranked.findIndex((x) => priority(x.track) === priority(v.track)) === i
+    ) : [];
+    const selected = params.requireReportedLanguage ? [...distinct, ...ranked.filter((x) => !distinct.includes(x))].slice(0, 8) : ranked.slice(0, 3);
+    const resolveTrack = async (entry) => {
+      if (signal?.aborted) return;
       const trackSourceUrl = String(entry.track.sourceUrl || entry.track.url || "").trim();
-      if (!trackSourceUrl) continue;
+      if (!trackSourceUrl) return;
       const qs = buildCinemaExtractQueryParams({
         title: params.title,
         origTitle: params.origTitle,
@@ -35427,10 +35466,12 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
         mediaType: params.mediaType,
         season: params.season,
         episode: params.episode,
-        preferLang: entry.lang,
+        preferLang: params.requireReportedLanguage ? primaryLang : entry.lang,
         url: trackSourceUrl,
         resolverType: entry.track.resolverType
       });
+      const sourceLang = detectVodAudioLanguage(entry.lang, entry.track.label);
+      if (params.requireReportedLanguage && sourceLang) qs.set("sourceLang", sourceLang);
       const resolvedTrack = await tryExtract(qs);
       if (resolvedTrack.ok && resolvedTrack.data?.streamUrl) {
         pushCandidate(
@@ -35451,6 +35492,10 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
           )
         );
       }
+    };
+    const concurrency = params.requireReportedLanguage ? 3 : 1;
+    for (let i = 0; i < selected.length && !signal?.aborted; i += concurrency) {
+      await Promise.all(selected.slice(i, i + concurrency).map(resolveTrack));
     }
   }
   const shouldTryFallbackLangs = !params.singleLanguageOnly && params.tryFallbackLanguages !== false && !unreleased && (candidates.length === 0 || params.forceAllMirrors);

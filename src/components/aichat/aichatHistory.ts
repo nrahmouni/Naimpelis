@@ -1,3 +1,5 @@
+import type { AiChatWebSource } from '../../../shared/aichat';
+
 export interface AiChatStoredMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -7,6 +9,8 @@ export interface AiChatStoredMessage {
   modelUsed?: string;
   latencyMs?: number;
   imageDataUrl?: string;
+  attachmentNames?: string[];
+  webSources?: AiChatWebSource[];
   error?: string;
   fallbackChain?: Array<{ providerId: string; modelId: string; ok: boolean }>;
 }
