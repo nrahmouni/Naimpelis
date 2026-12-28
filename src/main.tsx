@@ -12,6 +12,8 @@ import './design-system/prestige.css';
 import './design-system/materialGlass.css';
 import './design-system/motionFlow100.css';
 import './design-system/riffanUsability.css';
+import './design-system/cinema2026.css';
+import './design-system/designFixes.css';
 
 declare global {
   interface Window {

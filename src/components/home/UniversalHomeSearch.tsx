@@ -25,6 +25,7 @@ import { UniversalSearchAiCard } from './UniversalSearchAiCard';
 import { UniversalSearchResultsList } from './UniversalSearchResultsList';
 import { useUniversalSearch } from '../../hooks/useUniversalSearch';
 import { useRiffanDiscovery, useRiffanRecommendations } from '../../hooks/useRiffanDiscovery';
+import { DiscoveryIntentPills, DiscoveryPromptChips } from './DiscoveryIntentPills';
 
 export type { SearchCategoryFilter };
 
@@ -691,14 +692,14 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, y: 10 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 bg-[#000000]/96 backdrop-blur-2xl flex flex-col px-3.5 sm:px-8 md:px-10 pb-8 overflow-y-auto"
+            className="rtv-search-overlay rtv-command-search fixed inset-0 z-50 bg-[#07080B]/96 backdrop-blur-2xl flex flex-col px-3.5 sm:px-8 md:px-10 pb-8 overflow-y-auto"
           >
             <div className="max-w-6xl mx-auto w-full space-y-3 sm:space-y-4">
               {/* Compact Sticky Header-Takeover Bar: [ <- ] [ Search ... X ] */}
               <div
                 data-testid="mobile-search-takeover"
                 role="search"
-                className="sticky top-0 z-20 -mx-3.5 sm:-mx-8 md:-mx-10 px-2 sm:px-8 md:px-10 py-2 sm:py-4 bg-[#000000]/98 backdrop-blur-2xl border-b border-white/[0.08] pt-safe"
+                className="sticky top-0 z-20 -mx-3.5 sm:-mx-8 md:-mx-10 px-2 sm:px-8 md:px-10 py-2 sm:py-4 bg-[#07080B]/92 backdrop-blur-2xl border-b border-white/[0.08] pt-safe"
               >
                 <div className="flex items-center gap-1.5 sm:gap-3">
                 <button
@@ -718,7 +719,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                   <ArrowLeft className="w-5 h-5 pointer-events-none" aria-hidden="true" />
                 </button>
 
-                <div className="relative flex-1 min-w-0 flex items-center h-10 sm:min-h-[52px] px-3 sm:px-4 rounded-xl sm:rounded-2xl bg-[#13131A] border border-white/[0.12] focus-within:border-[#A78BFA]/70 transition-colors">
+                <div className="rtv-search-field relative flex-1 min-w-0 flex items-center h-10 sm:min-h-[52px] px-3 sm:px-4 rounded-xl sm:rounded-2xl bg-[#151822] border border-white/[0.12] focus-within:border-[#A78BFA]/70 transition-colors">
                   <Search className="w-4 h-4 text-zinc-400 mr-2 shrink-0 pointer-events-none" aria-hidden="true" />
                   <input
                     ref={overlayInputRef}
@@ -848,14 +849,21 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     </div>
                   )}
 
-                  <div className="py-8 px-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] text-center space-y-3">
+                  <div className="rtv-search-empty py-8 px-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] text-center space-y-3">
                     <p className="text-sm font-semibold text-zinc-200">
                       {pickLang(lang, {
-                        es: 'Escribe al menos 2 letras o prueba una búsqueda rápida',
-                        ca: 'Escriu almenys 2 lletres o prova una cerca ràpida',
-                        en: 'Type at least 2 characters or try a quick search',
+                        es: 'Escribe al menos 2 letras o prueba una búsqueda en lenguaje natural',
+                        ca: 'Escriu almenys 2 lletres o prova una cerca en llenguatge natural',
+                        en: 'Type at least 2 characters or try a natural-language search',
                       })}
                     </p>
+                    <DiscoveryPromptChips
+                      lang={lang}
+                      onPick={(nextQuery) => {
+                        triggerHaptic('light');
+                        setQuery(nextQuery);
+                      }}
+                    />
                     <div className="flex flex-wrap items-center justify-center gap-2">
                       {[
                         { label: 'Música', q: 'Bad Bunny' },
@@ -880,6 +888,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                 </div>
               ) : (
                 <>
+                  <DiscoveryIntentPills query={cleanQuery} lang={lang} />
                   {/* Filter Tabs */}
                   <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
                     {categories.map((cat) => {

@@ -10,6 +10,7 @@ import { mergeAndRankCatalogResults, compactSearchText, normalizeSearchText } fr
 import { useUniversalSearch } from '../hooks/useUniversalSearch';
 import { useRiffanDiscovery, useRiffanRecommendations } from '../hooks/useRiffanDiscovery';
 import { BottomSheet, StandardInput } from './ui/DesignSystem';
+import { DiscoveryIntentPills, DiscoveryPromptChips } from './home/DiscoveryIntentPills';
 import { PosterImage } from './ui/PosterImage';
 import { ChannelLogoBadge } from './ui/ChannelLogoBadge';
 
@@ -236,6 +237,21 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
   const searchResultsBody = (
     <>
+      {!normQuery && (
+        <div className="rtv-search-empty space-y-2.5 p-3">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
+            {pickLang(lang, {
+              es: 'Prueba una búsqueda de cine',
+              ca: 'Prova una cerca de cinema',
+              en: 'Try a cinema search',
+            })}
+          </span>
+          <DiscoveryPromptChips lang={lang} onPick={setQuery} />
+        </div>
+      )}
+
+      {normQuery ? <DiscoveryIntentPills query={query} lang={lang} /> : null}
+
       {!normQuery && recommendations.length > 0 && (
         <div className="space-y-2">
           <span className="text-xs font-medium text-[var(--text-secondary)]">
@@ -414,7 +430,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                           <PosterImage
                             src={item.poster}
                             alt={item.title}
-                            fallbackTitle={item.title}
                             aspect="poster"
                           />
                         </div>
@@ -483,7 +498,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                           <PosterImage
                             src={item.poster}
                             alt={item.title}
-                            fallbackTitle={item.title}
                             aspect="poster"
                           />
                         </div>
@@ -613,12 +627,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         aria-modal="true"
         aria-label={pickLang(lang, { es: 'Búsqueda global', ca: 'Cerca global', en: 'Global search' })}
         onKeyDown={handleKeyDown}
-        className="rtv-command-search fixed inset-0 z-[220] bg-[#000000] flex flex-col pt-safe"
+        className="rtv-command-search rtv-search-overlay fixed inset-0 z-[220] bg-[#07080B] flex flex-col pt-safe"
       >
         <div
           data-testid="mobile-search-takeover"
           role="search"
-          className="sticky top-0 z-20 w-full h-14 px-2 bg-[#000000]/98 backdrop-blur-xl border-b border-white/[0.08] flex items-center gap-1.5 shrink-0"
+          className="sticky top-0 z-20 w-full h-14 px-2 bg-[#07080B]/92 backdrop-blur-xl border-b border-white/[0.08] flex items-center gap-1.5 shrink-0"
         >
           <button
             type="button"
@@ -637,7 +651,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             <ArrowLeft className="w-5 h-5 pointer-events-none" aria-hidden="true" />
           </button>
 
-          <div className="relative flex-1 min-w-0 h-10 rounded-xl bg-[#13131A] border border-white/[0.12] focus-within:border-[#A78BFA]/80 focus-within:ring-2 focus-within:ring-[#A78BFA]/35 flex items-center transition-colors">
+          <div className="rtv-search-field relative flex-1 min-w-0 h-10 rounded-xl bg-[#151822] border border-white/[0.12] focus-within:border-[#A78BFA]/80 focus-within:ring-2 focus-within:ring-[#A78BFA]/35 flex items-center transition-colors">
             <Search className="w-4 h-4 text-zinc-400 ml-3 mr-2 shrink-0 pointer-events-none" aria-hidden="true" />
             <input
               ref={inputRef}

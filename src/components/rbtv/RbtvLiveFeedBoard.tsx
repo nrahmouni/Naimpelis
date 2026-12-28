@@ -782,7 +782,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                       centerTabInScrollStrip(e.currentTarget);
                       handleSelectSport(sport.id);
                     }}
-                    className={`min-h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                    className={`min-h-11 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                       active
                         ? 'bg-white text-black'
                         : 'bg-[#101018] text-[#B8BCCB] hover:text-white hover:bg-[#171722] border border-white/[0.08]'
@@ -840,7 +840,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                   centerTabInScrollStrip(e.currentTarget);
                   handleSelectCompetitionFilter(comp.id);
                 }}
-                className={`min-h-9 px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                   active
                     ? 'bg-[#9146FF] text-white shadow-sm'
                     : 'bg-[#12121A] text-[#C2C6D4] hover:text-white hover:bg-[#1B1B26] border border-white/[0.08]'
@@ -876,7 +876,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                   setStatusTab(tab.id);
                   setVisibleLimit(INITIAL_VISIBLE_LIMIT);
                 }}
-                className={`min-h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                className={`min-h-11 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                   active
                     ? 'bg-white text-black'
                     : 'bg-[#101018] text-[#B8BCCB] hover:text-white hover:bg-[#171722] border border-white/[0.08]'
@@ -916,7 +916,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                 en: 'Team or league...',
                 zh: '搜索球队或联赛...',
               })}
-              className="w-full min-h-10 pl-8.5 pr-8 rounded-xl bg-[#0D0D14] border border-white/[0.09] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
+              className="w-full min-h-11 pl-8.5 pr-8 rounded-xl bg-[#0D0D14] border border-white/[0.09] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
             />
             {searchQuery && (
               <button
@@ -938,7 +938,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
               void loadCatalog(selectedSport, { forceRefresh: true, silent: Boolean(catalog) });
             }}
             aria-label={pickLang(lang, { es: 'Actualizar cartelera', ca: 'Actualitzar cartellera', en: 'Refresh schedule' })}
-            className="min-w-10 min-h-10 rounded-xl bg-[#0D0D14] hover:bg-[#171722] border border-white/[0.09] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="min-w-11 min-h-11 rounded-xl bg-[#0D0D14] hover:bg-[#171722] border border-white/[0.09] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <RefreshCw className={`w-4 h-4 ${loading || refreshing || loadingCalendar ? 'animate-spin' : ''}`} />
           </button>
@@ -975,7 +975,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
             type="button"
             data-tv-focusable="true"
             onClick={() => void loadCatalog(selectedSport, { forceRefresh: true, silent: false })}
-            className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold inline-flex items-center gap-2 cursor-pointer shrink-0"
+            className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold inline-flex items-center gap-2 cursor-pointer shrink-0"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
@@ -1000,7 +1000,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                 setSearchQuery('');
                 setCompetitionFilter('');
               }}
-              className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold cursor-pointer"
+              className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold cursor-pointer"
             >
               {pickLang(lang, { es: 'Ver toda la cartelera', ca: 'Veure tota la cartellera', en: 'Show all matches' })}
             </button>
@@ -1125,7 +1125,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                               triggerHaptic('success');
                               onPlaySportsMatch(toSportsMatch(item, lang), 0);
                             }}
-                            className={`flex-1 min-w-0 min-h-8 px-2.5 rounded-full text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.98] border ${
+                            className={`flex-1 min-w-0 min-h-11 px-2.5 rounded-full text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.98] border ${
                               isLive
                                 ? 'bg-white/[0.11] hover:bg-white/[0.19] border-white/[0.14] text-white'
                                 : 'bg-white/[0.06] hover:bg-white/[0.13] border-white/[0.08] text-zinc-100'
@@ -1206,7 +1206,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                             e.stopPropagation();
                             void handleQuickPlayMatch(match);
                           }}
-                          className={`flex-1 min-w-0 min-h-8 px-2.5 rounded-full text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-60 border ${
+                          className={`flex-1 min-w-0 min-h-11 px-2.5 rounded-full text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-60 border ${
                             isLive
                               ? 'bg-white/[0.11] hover:bg-white/[0.19] border-white/[0.14] text-white'
                               : 'bg-white/[0.06] hover:bg-white/[0.13] border-white/[0.08] text-zinc-100'
@@ -1241,7 +1241,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                             ca: 'Veure senyals disponibles',
                             en: 'View available feeds',
                           })}
-                          className={`h-8 min-w-8 px-2 rounded-full border text-[11px] font-semibold inline-flex items-center justify-center gap-1 shrink-0 tabular-nums cursor-pointer transition-colors ${
+                          className={`min-h-11 min-w-11 px-2 rounded-full border text-[11px] font-semibold inline-flex items-center justify-center gap-1 shrink-0 tabular-nums cursor-pointer transition-colors ${
                             isExpanded
                               ? 'bg-white text-black border-white'
                               : 'bg-white/[0.04] hover:bg-white/[0.11] border-white/[0.08] text-zinc-300 hover:text-white'

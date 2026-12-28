@@ -1967,7 +1967,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
   return (
     <div
-      className={`min-h-screen w-full max-w-[1520px] mx-auto bg-[var(--bg-obsidian)] flex flex-col gap-5 px-3.5 sm:px-6 lg:px-8 pt-2 sm:pt-4 ${
+      className={`rtv-music-world min-h-screen w-full max-w-[1520px] mx-auto bg-[var(--bg-obsidian)] flex flex-col gap-5 px-3.5 sm:px-6 lg:px-8 pt-2 sm:pt-4 ${
         hasBottomBar ? 'pb-40 sm:pb-44 lg:pb-28' : 'pb-24 lg:pb-12'
       }`}
     >

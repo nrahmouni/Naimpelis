@@ -96,10 +96,10 @@
 }
 
 :root {
-  --bg-obsidian: #000000;
-  --bg-oled: #000000;
-  --bg-surface: #0b0b0e;
-  --bg-elevated: #141418;
+  --bg-obsidian: #07080b;
+  --bg-oled: #07080b;
+  --bg-surface: #0e1016;
+  --bg-elevated: #151822;
 
   --brand-primary: #9146ff;
   --brand-glow: #c4b5fd;
@@ -112,7 +112,7 @@
   /* WCAG AA Contrast Verified on #000000, #0B0B0E and #141418 (>= 4.5:1) */
   --text-primary: #f4f5f8;
   --text-secondary: #c2c6d4;
-  --text-muted: #a1a6b8;
+  --text-muted: #a1a8b8;
 
   --semantic-live: #e50914;
   --semantic-error: #f87171;
@@ -126,18 +126,18 @@
   --world-games: #c084fc;
   --world-kids: #fbbf24;
 
-  --glass-bg: rgba(8, 8, 11, 0.9);
-  --glass-blur: blur(12px) saturate(120%);
-  --glass-border: 1px solid rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.08);
+  --glass-bg: rgba(14, 16, 22, 0.78);
+  --glass-blur: blur(18px) saturate(160%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.07);
+  --border-subtle: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.16);
-  --border-oled-hairline: rgba(255, 255, 255, 0.08);
+  --border-oled-hairline: rgba(255, 255, 255, 0.07);
 
   /* Compatibility mappings for existing components */
   --nc-bg-canvas: var(--bg-obsidian);
   --nc-bg-elevated: var(--bg-surface);
   --nc-bg-surface: var(--bg-elevated);
-  --nc-bg-subtle: #1c1c22;
+  --nc-bg-subtle: #1c202e;
   --nc-text-primary: var(--text-primary);
   --nc-text-secondary: var(--text-secondary);
   --nc-accent: var(--brand-primary);
@@ -155,13 +155,13 @@
 :root[data-theme="obsidian"],
 :root[data-theme="dark"],
 :root[data-theme="soft-dark"] {
-  --bg-obsidian: #000000;
-  --bg-surface: #0b0b0e;
-  --bg-elevated: #141418;
-  --nc-bg-canvas: #000000;
-  --nc-bg-elevated: #0b0b0e;
-  --nc-bg-surface: #141418;
-  --nc-bg-subtle: #1c1c22;
+  --bg-obsidian: #07080b;
+  --bg-surface: #0e1016;
+  --bg-elevated: #151822;
+  --nc-bg-canvas: #07080b;
+  --nc-bg-elevated: #0e1016;
+  --nc-bg-surface: #151822;
+  --nc-bg-subtle: #1c202e;
   --nc-text-primary: #f4f5f8;
   --nc-text-secondary: #c2c6d4;
   --nc-border: rgba(255, 255, 255, 0.08);
@@ -169,13 +169,13 @@
 
 :root[data-theme="oled"],
 :root[data-oled="true"] {
-  --bg-obsidian: #000000;
-  --bg-surface: #0b0b0e;
-  --bg-elevated: #141418;
-  --nc-bg-canvas: #000000;
-  --nc-bg-elevated: #0b0b0e;
-  --nc-bg-surface: #141418;
-  --nc-bg-subtle: #1c1c22;
+  --bg-obsidian: #07080b;
+  --bg-surface: #0e1016;
+  --bg-elevated: #151822;
+  --nc-bg-canvas: #07080b;
+  --nc-bg-elevated: #0e1016;
+  --nc-bg-surface: #151822;
+  --nc-bg-subtle: #1c202e;
   --nc-text-primary: #f4f5f8;
   --nc-text-secondary: #b0b3c0;
   --nc-border: rgba(255, 255, 255, 0.06);

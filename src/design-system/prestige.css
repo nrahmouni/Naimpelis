@@ -7,11 +7,11 @@
    ========================================================================== */
 
 :root {
-  --bg-obsidian: #050507;
-  --bg-oled: #050507;
-  --bg-surface: #0c0c10;
-  --bg-elevated: #14141a;
-  --nc-bg-subtle: #1c1c24;
+  --bg-obsidian: #07080b;
+  --bg-oled: #07080b;
+  --bg-surface: #0e1016;
+  --bg-elevated: #151822;
+  --nc-bg-subtle: #1c202e;
 
   /* Disciplined Prestige Palette: Ivory/Platinum primary, Cinema Gold & Broadcast Red semantic */
   --cta-primary-bg: #f8f9fb;

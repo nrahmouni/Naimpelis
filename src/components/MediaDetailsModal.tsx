@@ -589,7 +589,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
             })()}
 
             {/* Action Buttons Row */}
-            <div className="pt-2 flex flex-wrap items-center gap-2.5">
+            <div className="rtv-details-actions pt-2 flex flex-wrap items-center gap-2.5">
               {isSeries ? (
                 <>
                   <button
@@ -669,10 +669,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     onClick={() => {
                       playAudio(selectedAudioLang);
                     }}
-                    className="rtv-cta-primary flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95"
+                    className="rtv-cta-primary flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 whitespace-nowrap"
                   >
                     <Play className="w-4 h-4 fill-current shrink-0" />
-                    <span>
+                    <span className="whitespace-nowrap">
                       {pickLang(lang,{es:'Buscar fuente',ca:'Cercar font',en:'Find source'})} · {selectedAudioLang}
                     </span>
                   </button>

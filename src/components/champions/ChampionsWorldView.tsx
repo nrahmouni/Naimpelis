@@ -547,7 +547,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/35 text-[10px] font-extrabold uppercase tracking-wider text-sky-200">
+                  <span className="px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/35 text-[11px] font-extrabold uppercase tracking-wider text-sky-200">
                     {pickLang(lang, { es: 'Paso 1 · Tus pantallas', ca: 'Pas 1 · Les teves pantalles', en: 'Step 1 · Your screens' })}
                   </span>
                   <span className="text-xs font-bold text-emerald-300 tabular-nums">
@@ -970,7 +970,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
 
           {/* STICKY FLOATING LAUNCH BAR WHEN 2+ MATCHES ARE SELECTED */}
           {selectedSources.length >= 2 && (
-            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-2xl rounded-lg bg-[#071324]/95 border border-emerald-400/50 p-3 shadow-[0_16px_48px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3">
+            <div className="rtv-champions-launch fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-24px)] max-w-2xl rounded-lg bg-[#071324]/95 border border-emerald-400/50 p-3 shadow-[0_16px_48px_rgba(0,0,0,0.85)] flex items-center justify-between gap-3">
               <div className="min-w-0 flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-xs font-extrabold text-emerald-300 tabular-nums shrink-0">
                   {selectedSources.length}/4
@@ -986,7 +986,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
                   triggerHaptic('medium');
                   onLaunchMultiMatchPreset(selectedSources);
                 }}
-                className="min-h-10 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04130d] text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
+                className="min-h-11 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#04130d] text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>

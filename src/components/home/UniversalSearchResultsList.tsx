@@ -448,7 +448,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       fallbackTitle={movie.title}
                     />
                     {movie.rating && (
-                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-mono font-bold text-amber-300 tabular-nums">
+                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[11px] font-mono font-bold text-amber-300 tabular-nums">
                         ★ {movie.rating}
                       </span>
                     )}
@@ -457,10 +457,10 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     <p className="text-xs font-bold text-white leading-snug group-hover:text-[#D8B4FE]">
                       {movie.title}
                     </p>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400 mt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400 mt-1">
                       {movie.year && <span>{movie.year}</span>}
                       {Boolean(movie.is4k) && (
-                        <span className="px-1 rounded bg-amber-400/20 text-amber-300 font-mono text-[9px] font-bold">
+                        <span className="px-1 rounded bg-amber-400/20 text-amber-300 font-mono text-[11px] font-bold">
                           4K
                         </span>
                       )}
@@ -523,7 +523,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       fallbackTitle={s.title}
                     />
                     {s.rating && (
-                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-mono font-bold text-amber-300 tabular-nums">
+                      <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[11px] font-mono font-bold text-amber-300 tabular-nums">
                         ★ {s.rating}
                       </span>
                     )}
@@ -532,7 +532,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     <p className="text-xs font-bold text-white leading-snug group-hover:text-[#D8B4FE]">
                       {s.title}
                     </p>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400 mt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400 mt-1">
                       <span>
                         {s.year && s.year + ' · '}{pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}
                       </span>

@@ -345,7 +345,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               ca: 'Cercar',
               en: 'Search',
             })}
-            className="w-10 h-10 lg:w-[272px] xl:w-[340px] lg:px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.09] hover:border-white/[0.16] flex items-center justify-center lg:justify-start gap-2.5 text-zinc-300 hover:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="w-11 h-11 lg:w-[272px] xl:w-[340px] lg:h-10 lg:px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.09] hover:border-white/[0.16] flex items-center justify-center lg:justify-start gap-2.5 text-zinc-300 hover:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <Search className="w-4 h-4 shrink-0 text-zinc-400" aria-hidden="true" />
             <span className="hidden lg:inline text-[13px] font-medium text-zinc-400 truncate">
@@ -376,7 +376,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               }}
               title={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
               aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
-              className="lg:hidden w-10 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors shrink-0"
+              className="lg:hidden w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors shrink-0"
             >
               <MoreHorizontal className="w-4 h-4 pointer-events-none" aria-hidden="true" />
             </button>
@@ -391,7 +391,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             }}
             title={profileAriaLabel}
             aria-label={profileAriaLabel}
-            className="h-10 min-w-10 px-0.5 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            className="h-11 min-w-11 px-0.5 rounded-full hover:bg-white/[0.08] flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
             <span
               className="relative w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold text-white tracking-tight ring-1 ring-white/20 shadow-sm overflow-hidden"

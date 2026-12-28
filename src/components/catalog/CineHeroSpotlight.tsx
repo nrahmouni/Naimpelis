@@ -216,6 +216,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           syncHeroPaused(event.currentTarget.matches(':hover'));
         }
       }}
+      data-art={showTrueBackdrop || showPosterArtwork ? 'ready' : 'missing'}
       className="rtv-cine-feature rtv-cine-scroll-hero group relative w-full overflow-hidden rounded-[22px] border border-white/[0.09] bg-[#0b0b0f]"
     >
       {showTrueBackdrop ? (
@@ -275,6 +276,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             aria-hidden="true"
             decoding="async"
             referrerPolicy="no-referrer"
+            onError={() => setPosterFailed(true)}
             className="hidden sm:block absolute inset-0 w-full h-full object-cover object-center scale-110 blur-2xl opacity-45"
           />
         </>
@@ -289,8 +291,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       <div
         className="rtv-cine-feature-scrim absolute inset-0 pointer-events-none"
         style={{
-          background:
-            'linear-gradient(to top, rgba(5,5,7,0.98) 0%, rgba(5,5,7,0.78) 34%, rgba(5,5,7,0.22) 66%, rgba(5,5,7,0.12) 100%)',
+          background: showTrueBackdrop || showPosterArtwork
+            ? 'linear-gradient(to top, rgba(5,5,7,0.98) 0%, rgba(5,5,7,0.78) 34%, rgba(5,5,7,0.22) 66%, rgba(5,5,7,0.12) 100%)'
+            : 'linear-gradient(to top, rgba(7,8,11,0.82) 0%, rgba(7,8,11,0.38) 46%, rgba(7,8,11,0.08) 100%)',
         }}
       />
       <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-black/88 via-black/36 to-transparent pointer-events-none" />

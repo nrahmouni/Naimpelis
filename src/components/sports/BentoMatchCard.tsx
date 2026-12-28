@@ -319,7 +319,7 @@ export const BentoMatchCard: React.FC<BentoMatchCardProps> = ({
             </span>
           )}
           {shortComp && (
-            <span className="text-[10px] sm:text-[11px] font-semibold text-zinc-300 truncate leading-none">
+            <span className="text-[11px] font-semibold text-zinc-300 truncate leading-none">
               {shortComp}
             </span>
           )}
@@ -356,7 +356,7 @@ export const BentoMatchCard: React.FC<BentoMatchCardProps> = ({
             )}
 
             <span
-              className={`mt-1.5 inline-flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-medium leading-none truncate max-w-[88px] ${
+              className={`mt-1.5 inline-flex items-center justify-center gap-1 text-[11px] font-medium leading-none truncate max-w-[96px] ${
                 phase === 'live' ? 'text-[#FF5A65] font-semibold' : 'text-zinc-400'
               }`}
             >

@@ -1,12 +1,12 @@
 /* CineStudio Pro — True Mobile-First Editorial Studio Design System */
 
 .cs-studio {
-  --cs-bg: #0a0a0c;
-  --cs-surface: #111114;
-  --cs-surface-2: #18181c;
-  --cs-surface-hover: #202026;
-  --cs-border: rgba(255, 255, 255, 0.06);
-  --cs-border-strong: rgba(255, 255, 255, 0.12);
+  --cs-bg: #07080b;
+  --cs-surface: #0e1016;
+  --cs-surface-2: #151822;
+  --cs-surface-hover: #1c202e;
+  --cs-border: rgba(255, 255, 255, 0.07);
+  --cs-border-strong: rgba(255, 255, 255, 0.16);
   --cs-text: #f4f4f5;
   --cs-text-muted: #a1a1aa;
   --cs-text-dim: #a1a1aa;

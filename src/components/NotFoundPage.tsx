@@ -45,13 +45,13 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({
   return (
     <main
       data-testid="not-found-page"
-      className="min-h-[100dvh] w-full bg-[#060608] text-[#F4F5F8] flex items-center justify-center px-6 py-12 relative overflow-hidden"
+      className="min-h-[100dvh] w-full bg-[#07080B] text-[#F4F5F8] flex items-center justify-center px-6 py-12 relative overflow-hidden"
     >
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_18%,rgba(145,70,255,0.16),transparent_56%)]"
       />
-      <section className="relative z-10 w-full max-w-md rounded-2xl border border-white/10 bg-[#0D0E14]/90 backdrop-blur-xl p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+      <section className="relative z-10 w-full max-w-md rounded-2xl border border-white/10 bg-[#0E1016]/92 backdrop-blur-xl p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
         <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05] text-[#A78BFA]">
           <Compass className="h-7 w-7" aria-hidden="true" />
         </div>
