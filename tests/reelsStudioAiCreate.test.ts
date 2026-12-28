@@ -10,12 +10,14 @@ import {
   buildProportionalCaptionCues,
   buildTikTokAssSubtitles,
   extractJsonObject,
+  stockFootageSearchQuery,
   parseAutoTopicPayload,
   parseReelScriptJson,
   wrapTikTokCaption,
 } from '../shared/reelsStudioAi';
 import {
   decodeCloudflareImagePayload,
+  isSafeStockHit,
   renderOfflineAiReelSmoke,
   startAiReelCreateJob,
 } from '../server/services/reelsStudioAiCreate';
@@ -95,6 +97,15 @@ describe('ReelsStudio AI script parsing and fallbacks', () => {
     expect(parseAutoTopicPayload({ topic: 'La regla de 2 minutos para enfocarte', angle: 'hook' }, 'es').topic).toContain(
       'regla'
     );
+  });
+
+  it('builds stock-footage search queries from scene prompts', () => {
+    expect(stockFootageSearchQuery('cinematic vertical photo of coffee notebook, no text', 'hábitos')).toContain(
+      'coffee'
+    );
+    expect(stockFootageSearchQuery('', '')).toBe('city lifestyle');
+    expect(isSafeStockHit('File:Close up ejaculation.webm', 'https://example.test/ejaculation.webm')).toBe(false);
+    expect(isSafeStockHit('File:Coffee cup.webm', 'https://example.test/coffee.webm')).toBe(true);
   });
 
   it('builds a deterministic fallback script when no free LLM is configured', () => {

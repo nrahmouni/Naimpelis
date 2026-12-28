@@ -242,32 +242,32 @@ function fallbackCopy(language: ReelAiLanguage, topic: string, style: ReelAiStyl
       scenes: [
         {
           narration: `Stop. If this sounds familiar, stay with me for twenty seconds.`,
-          visualPrompt: `cinematic close-up portrait, intense eye contact, moody lighting, vertical, no text`,
+          visualPrompt: `coffee cup morning window`,
           onScreenText: 'STOP SCROLLING',
         },
         {
           narration: `Most people fail at ${topic} because they start too big and quit too early.`,
-          visualPrompt: `overhead shot of a messy desk turning into a clean focused workspace, cinematic, no text`,
+          visualPrompt: `messy desk laptop work`,
           onScreenText: 'THE REAL MISTAKE',
         },
         {
           narration: `The fix is tiny: one clear action, repeated before your brain can negotiate.`,
-          visualPrompt: `hands placing a single sticky note on a laptop, warm light, vertical photo, no text`,
+          visualPrompt: `hands writing notebook`,
           onScreenText: 'ONE SMALL ACTION',
         },
         {
           narration: `Do it today, not when you feel ready. Ready is a story your fear tells you.`,
-          visualPrompt: `person walking forward through a city street at golden hour, cinematic, no text`,
+          visualPrompt: `person walking city street`,
           onScreenText: 'DO IT TODAY',
         },
         {
           narration: `Save this, try it once, and watch how fast the momentum shows up.`,
-          visualPrompt: `sunrise over a quiet skyline, hopeful cinematic color grade, vertical, no text`,
+          visualPrompt: `sunrise city skyline`,
           onScreenText: 'SAVE AND TRY',
         },
         {
           narration: `That is the whole game: start smaller than your excuses.`,
-          visualPrompt: `minimal cinematic still life with a notebook and coffee, shallow depth, no text`,
+          visualPrompt: `coffee notebook morning`,
           onScreenText: 'START SMALLER',
         },
       ],
@@ -282,32 +282,32 @@ function fallbackCopy(language: ReelAiLanguage, topic: string, style: ReelAiStyl
       scenes: [
         {
           narration: `Para. Si això et sona, queda’t vint segons amb mi.`,
-          visualPrompt: `primer pla cinematogràfic, mirada intensa, llum dramàtica, vertical, sense text`,
+          visualPrompt: `coffee cup morning window`,
           onScreenText: 'PARA EL DIT',
         },
         {
           narration: `La majoria falla amb ${topic} perquè comença massa gran i ho deixa massa aviat.`,
-          visualPrompt: `escriptori desordenat que es transforma en un espai net, foto cinematogràfica, sense text`,
+          visualPrompt: `messy desk laptop work`,
           onScreenText: 'L ERROR REAL',
         },
         {
           narration: `La solució és petita: una acció clara, repetida abans que el cervell negociï.`,
-          visualPrompt: `mans posant una nota adhesiva al portàtil, llum càlida, vertical, sense text`,
+          visualPrompt: `hands writing notebook`,
           onScreenText: 'UNA ACCIO PETITA',
         },
         {
           narration: `Fes-ho avui, no quan et sentis a punt. Estar a punt és una història de la por.`,
-          visualPrompt: `persona caminant endavant per un carrer a l hora daurada, cinema, sense text`,
+          visualPrompt: `person walking city street`,
           onScreenText: 'FES-HO AVUI',
         },
         {
           narration: `Guarda això, prova-ho una vegada i mira com arriba l impuls.`,
-          visualPrompt: `albada sobre una ciutat tranquil·la, color cinematogràfic, vertical, sense text`,
+          visualPrompt: `sunrise city skyline`,
           onScreenText: 'GUARDA I PROVA',
         },
         {
           narration: `Aquest és tot el joc: comença més petit que les teves excuses.`,
-          visualPrompt: `natura morta mínima amb llibreta i cafè, poca profunditat, sense text`,
+          visualPrompt: `coffee notebook morning`,
           onScreenText: 'COMENCA PETIT',
         },
       ],
@@ -321,32 +321,32 @@ function fallbackCopy(language: ReelAiLanguage, topic: string, style: ReelAiStyl
     scenes: [
       {
         narration: `Para. Si esto te suena, quédate veinte segundos conmigo.`,
-        visualPrompt: `primer plano cinematográfico, mirada intensa, luz dramática, vertical, sin texto`,
+        visualPrompt: `coffee cup morning window`,
         onScreenText: 'PARA EL SCROLL',
       },
       {
         narration: `La mayoría falla con ${topic} porque empieza demasiado grande y lo deja demasiado pronto.`,
-        visualPrompt: `escritorio desordenado que se convierte en un espacio limpio, foto cinematográfica, sin texto`,
+        visualPrompt: `messy desk laptop work`,
         onScreenText: 'EL ERROR REAL',
       },
       {
         narration: `El arreglo es mínimo: una acción clara, repetida antes de que tu cerebro negocie.`,
-        visualPrompt: `manos colocando una nota adhesiva en un portátil, luz cálida, vertical, sin texto`,
+        visualPrompt: `hands writing notebook`,
         onScreenText: 'UNA ACCION MINIMA',
       },
       {
         narration: `Hazlo hoy, no cuando te sientas listo. Estar listo es un cuento que cuenta el miedo.`,
-        visualPrompt: `persona avanzando por una calle en hora dorada, cine, sin texto`,
+        visualPrompt: `person walking city street`,
         onScreenText: 'HAZLO HOY',
       },
       {
         narration: `Guarda esto, pruébalo una vez y mira cómo aparece el impulso.`,
-        visualPrompt: `amanecer sobre una ciudad tranquila, color cinematográfico, vertical, sin texto`,
+        visualPrompt: `sunrise city skyline`,
         onScreenText: 'GUARDA Y PRUEBA',
       },
       {
         narration: `Ese es todo el juego: empieza más pequeño que tus excusas.`,
-        visualPrompt: `bodegón mínimo con libreta y café, poca profundidad de campo, sin texto`,
+        visualPrompt: `coffee notebook morning`,
         onScreenText: 'EMPIEZA PEQUENO',
       },
     ],
@@ -492,6 +492,47 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   return `${header}${lines.join('\n')}\n`;
 }
 
+export function stockFootageSearchQuery(visualPrompt: string, topic: string): string {
+  const stop = new Set([
+    'cinematic',
+    'cinematografico',
+    'cinematografica',
+    'vertical',
+    'photo',
+    'foto',
+    'video',
+    'dramatic',
+    'lighting',
+    'luz',
+    'text',
+    'texto',
+    'watermark',
+    'sin',
+    'sense',
+    'the',
+    'and',
+    'con',
+    'una',
+    'uno',
+    'del',
+    'para',
+    'about',
+    'close',
+    'shot',
+    'scene',
+  ]);
+  const raw = `${visualPrompt || topic}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ');
+  const words = raw
+    .split(/\s+/)
+    .filter((word) => word.length > 2 && !stop.has(word))
+    .slice(0, 6);
+  return words.join(' ') || 'city lifestyle';
+}
+
 export function buildReelScriptSystemPrompt(language: ReelAiLanguage): string {
   const langName = language === 'en' ? 'English' : language === 'ca' ? 'Catalan' : 'Spanish';
   return [
@@ -499,7 +540,7 @@ export function buildReelScriptSystemPrompt(language: ReelAiLanguage): string {
     'Return ONLY valid JSON, no markdown.',
     'Schema:',
     '{"topic":"","title":"","hook":"","language":"es|en|ca","style":"viral|educational|story|facts","durationSec":28,"narration":"full spoken voiceover","scenes":[{"durationSec":3.5,"narration":"","visualPrompt":"cinematic vertical photo, no text, no watermark","onScreenText":"2-4 words"}],"hashtags":["reels"]}',
-    'Rules: 4 to 8 scenes, strong hook in scene 1, spoken narration 55-95 words, no emojis, no hashtags inside narration, visualPrompt must describe a photograph without letters or logos.',
+    'Rules: 4 to 8 scenes, strong hook in scene 1, spoken narration 55-95 words, no emojis, no hashtags inside narration, visualPrompt must be 3-6 English stock-footage search words with no letters or logos.',
   ].join(' ');
 }
 
