@@ -260,6 +260,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
     <div ref={containerRef} className="relative flex items-center min-w-0 max-w-full">
       <button
         type="button"
+        data-tv-focusable="true"
         title={activeEntry.displayTitle}
         onClick={() => {
           triggerHaptic('light');
@@ -267,7 +268,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         }}
         aria-expanded={drawerOpen}
         aria-haspopup="dialog"
-        className={`h-10 px-3 rounded-xl text-xs font-semibold whitespace-nowrap inline-flex items-center gap-2 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
+        className={`min-h-11 h-11 px-3.5 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap inline-flex items-center gap-2 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
           drawerOpen
             ? 'bg-[#9146FF] text-white'
             : 'bg-[#14141A] hover:bg-[#1C1C24] text-white'
