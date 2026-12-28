@@ -8,6 +8,7 @@ import { useBackInterceptor } from '../lib/backInterceptor';
 import { useAppStore } from '../store/useAppStore';
 import { mergeAndRankCatalogResults, compactSearchText, normalizeSearchText } from '../utils/catalogSearchRank';
 import { useUniversalSearch } from '../hooks/useUniversalSearch';
+import { useRiffanDiscovery, useRiffanRecommendations } from '../hooks/useRiffanDiscovery';
 import { BottomSheet, StandardInput } from './ui/DesignSystem';
 import { PosterImage } from './ui/PosterImage';
 import { ChannelLogoBadge } from './ui/ChannelLogoBadge';
@@ -108,6 +109,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const remoteMovies = universalSearch.movies;
   const remoteSeries = universalSearch.series;
   const loadingRemote = universalSearch.loading;
+  const discovery = useRiffanDiscovery(query, isOpen);
+  const recommendations = useRiffanRecommendations(isOpen && query.trim().length < 2);
 
   const normText = normalizeSearchText;
   const normCompact = compactSearchText;
@@ -117,21 +120,27 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
   const matchedMovies = useMemo(() => {
     if (!normQuery) return movies.slice(0, 6);
-    return mergeAndRankCatalogResults(remoteMovies, movies, query, {
+    const ranked = mergeAndRankCatalogResults(remoteMovies, movies, query, {
       limit: 12,
       minLocalScore: 40,
       expectedMediaType: 'movie',
     });
-  }, [movies, remoteMovies, normQuery, query]);
+    if (!discovery.active || discovery.movies.length === 0) return ranked;
+    const seen = new Set(ranked.map((item) => item.id));
+    return [...discovery.movies.filter((item) => !seen.has(item.id)), ...ranked].slice(0, 16);
+  }, [movies, remoteMovies, normQuery, query, discovery.active, discovery.movies]);
 
   const matchedSeries = useMemo(() => {
     if (!normQuery) return series.slice(0, 6);
-    return mergeAndRankCatalogResults(remoteSeries, series, query, {
+    const ranked = mergeAndRankCatalogResults(remoteSeries, series, query, {
       limit: 12,
       minLocalScore: 40,
       expectedMediaType: 'tv',
     });
-  }, [series, remoteSeries, normQuery, query]);
+    if (!discovery.active || discovery.series.length === 0) return ranked;
+    const seen = new Set(ranked.map((item) => item.id));
+    return [...discovery.series.filter((item) => !seen.has(item.id)), ...ranked].slice(0, 16);
+  }, [series, remoteSeries, normQuery, query, discovery.active, discovery.series]);
 
   const matchedChannels = useMemo(() => {
     if (!normQuery) return tdtChannels.slice(0, 4);
@@ -227,6 +236,30 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
   const searchResultsBody = (
     <>
+      {!normQuery && recommendations.length > 0 && (
+        <div className="space-y-2">
+          <span className="text-xs font-medium text-[var(--text-secondary)]">
+            {pickLang(lang, { es: 'Para ti', ca: 'Per a tu', en: 'For you' })}
+          </span>
+          <div className="flex gap-2 overflow-x-auto">
+            {recommendations.slice(0, 8).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onSelectCatalogItem(item);
+                  onClose();
+                }}
+                className="w-16 shrink-0 text-left cursor-pointer"
+              >
+                <PosterImage src={item.poster} alt="" className="w-16 h-24 object-cover rounded-lg" />
+                <span className="mt-1 block text-[10px] text-zinc-300 line-clamp-2">{item.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {!normQuery && (
           <div className="rtv-query-history flex flex-wrap items-center gap-1.5">
             {recentQueries.length > 0 ? (

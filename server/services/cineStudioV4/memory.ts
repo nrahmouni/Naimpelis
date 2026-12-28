@@ -31,7 +31,7 @@ async function subtitles(source: SourceManifest, input: Input, dir: string, sign
   if (parsed.length) {
     const manual = Boolean(input.srtOffsetMs || (input.srtDriftRatio && input.srtDriftRatio !== 1));
     const auto =
-      !manual && parsed.length >= 10 && source.durationMs >= 180000
+      !manual && !source.selective && parsed.length >= 10 && source.durationMs >= 180000
         ? await calibrateSrtAgainstVideoAudio({
             videoUrl: source.path,
             cues: parsed,

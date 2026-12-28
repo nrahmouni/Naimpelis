@@ -1,0 +1,278 @@
+import { logger } from '../utils/logger.ts';
+import {
+  mergeDiscoveryIntent,
+  parseDiscoveryQuery,
+  type DiscoveryAudioVariant,
+  type DiscoveryIntent,
+} from '../../shared/riffanDiscovery.ts';
+import { DISCOVERY_INTENT_TTL_MS, discoveryCacheGet, discoveryCacheSet } from './riffanDiscoveryCache.ts';
+
+export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud';
+
+export interface DiscoveryAiAttempt {
+  provider: DiscoveryAiProviderId;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  anonymous?: boolean;
+}
+
+const NVIDIA_BASE = 'https://integrate.api.nvidia.com/v1';
+const SAMBANOVA_BASE = 'https://api.sambanova.ai/v1';
+const GROQ_BASE = 'https://api.groq.com/openai/v1';
+const KILO_BASE = 'https://ai-gateway.kilo.ai/api/v1';
+const OVH_BASE = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
+
+const providerHits = new Map<DiscoveryAiProviderId, number[]>();
+
+let fetchImpl: typeof fetch = fetch;
+
+export function setDiscoveryFetchForTests(next: typeof fetch | null): void {
+  fetchImpl = next ?? fetch;
+}
+
+export function resetDiscoveryRateLimitForTests(): void {
+  providerHits.clear();
+}
+
+export function isDiscoveryAiEnabled(): boolean {
+  return /^(1|true|yes)$/i.test(String(process.env.RIFFAN_DISCOVERY_AI_ENABLED || '').trim());
+}
+
+export function discoveryAiRpm(): number {
+  const raw = Number(process.env.RIFFAN_DISCOVERY_AI_RPM || 4);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(30, Math.round(raw))) : 4;
+}
+
+export function discoveryAiMaxAttempts(): number {
+  const raw = Number(process.env.RIFFAN_DISCOVERY_AI_MAX_ATTEMPTS || 2);
+  return Number.isFinite(raw) ? Math.max(1, Math.min(4, Math.round(raw))) : 2;
+}
+
+function env(name: string): string {
+  return process.env[name]?.trim() || '';
+}
+
+export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
+  const attempts: DiscoveryAiAttempt[] = [];
+  const nvidia = env('NVIDIA_NIM_API_KEY');
+  if (nvidia) {
+    attempts.push({
+      provider: 'nvidia',
+      baseUrl: NVIDIA_BASE,
+      apiKey: nvidia,
+      model: env('NVIDIA_NIM_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    });
+  }
+  const samba = env('SAMBANOVA_API_KEY');
+  if (samba) {
+    attempts.push({
+      provider: 'sambanova',
+      baseUrl: SAMBANOVA_BASE,
+      apiKey: samba,
+      model: env('SAMBANOVA_AI_MODEL') || 'gemma-4-31B-it',
+    });
+  }
+  const groq = env('GROQ_API_KEY');
+  if (groq) {
+    attempts.push({
+      provider: 'groq',
+      baseUrl: GROQ_BASE,
+      apiKey: groq,
+      model: env('GROQ_AI_MODEL') || 'openai/gpt-oss-120b',
+    });
+  }
+  const cfAccount = env('CLOUDFLARE_ACCOUNT_ID');
+  const cfToken = env('CLOUDFLARE_API_TOKEN');
+  if (cfAccount && cfToken) {
+    attempts.push({
+      provider: 'cloudflare',
+      baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccount)}/ai/v1`,
+      apiKey: cfToken,
+      model: env('CLOUDFLARE_AI_MODEL') || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    });
+  }
+  const kiloKey = env('KILO_API_KEY');
+  if (kiloKey || /^(1|true|yes)$/i.test(env('KILO_FREE_ENABLED'))) {
+    attempts.push({
+      provider: 'kilo',
+      baseUrl: KILO_BASE,
+      apiKey: kiloKey,
+      model: env('KILO_AI_MODEL') || 'kilo-auto/free',
+      anonymous: !kiloKey,
+    });
+  }
+  if (/^(1|true|yes)$/i.test(env('OVHCLOUD_ANON_ENABLED'))) {
+    attempts.push({
+      provider: 'ovhcloud',
+      baseUrl: OVH_BASE,
+      apiKey: '',
+      model: env('OVHCLOUD_AI_MODEL') || 'Qwen3.8-27B',
+      anonymous: true,
+    });
+  }
+  return attempts;
+}
+
+export function allowDiscoveryProviderRequest(provider: DiscoveryAiProviderId, now = Date.now()): boolean {
+  const windowMs = 60_000;
+  const hits = (providerHits.get(provider) || []).filter((ts) => ts > now - windowMs);
+  if (hits.length >= discoveryAiRpm()) {
+    providerHits.set(provider, hits);
+    return false;
+  }
+  hits.push(now);
+  providerHits.set(provider, hits);
+  return true;
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    const match = trimmed.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+}
+
+async function chat(attempt: DiscoveryAiAttempt, prompt: string, signal?: AbortSignal): Promise<string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (!attempt.anonymous && attempt.apiKey) headers.Authorization = 'Bearer ' + attempt.apiKey;
+  const response = await fetchImpl(attempt.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: attempt.model,
+      temperature: 0.1,
+      max_tokens: 400,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Parse a movie/series discovery query into compact JSON. Keys: genres (English TMDB names), moods, yearFrom, yearTo, maxRuntimeMin, minRuntimeMin, audio (castellano|latino|spanish|vose|english|null), mediaType (movie|tv|all), keywords. No markdown.',
+        },
+        { role: 'user', content: prompt },
+      ],
+    }),
+    signal: signal ?? AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) {
+    throw new Error('discovery_ai_' + response.status);
+  }
+  const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const text = data.choices?.[0]?.message?.content?.trim();
+  if (!text) throw new Error('discovery_ai_empty');
+  return text;
+}
+
+function asAudio(value: unknown): DiscoveryAudioVariant | null {
+  const raw = String(value || '').toLowerCase();
+  if (raw === 'castellano' || raw === 'latino' || raw === 'spanish' || raw === 'vose' || raw === 'english') return raw;
+  return null;
+}
+
+export async function enrichDiscoveryIntentWithAi(
+  query: string,
+  base: DiscoveryIntent,
+  signal?: AbortSignal,
+): Promise<{ intent: DiscoveryIntent; provider: DiscoveryAiProviderId | null; cached: boolean }> {
+  if (!isDiscoveryAiEnabled()) return { intent: base, provider: null, cached: false };
+  const cacheKey = 'riffan:discovery:intent:' + base.normalized;
+  const cached = await discoveryCacheGet<{ intent: Partial<DiscoveryIntent>; provider: DiscoveryAiProviderId }>(cacheKey);
+  if (cached?.intent) {
+    return { intent: mergeDiscoveryIntent(base, cached.intent), provider: cached.provider ?? null, cached: true };
+  }
+
+  const attempts = listDiscoveryAiAttempts();
+  let used = 0;
+  const maxAttempts = discoveryAiMaxAttempts();
+  for (const attempt of attempts) {
+    if (used >= maxAttempts) break;
+    if (!allowDiscoveryProviderRequest(attempt.provider)) continue;
+    used += 1;
+    try {
+      const text = await chat(attempt, query, signal);
+      const parsed = parseJsonObject(text);
+      if (!parsed) throw new Error('discovery_ai_json');
+      const extra: Partial<DiscoveryIntent> = {
+        genres: Array.isArray(parsed.genres) ? parsed.genres.map(String) : undefined,
+        moods: Array.isArray(parsed.moods) ? parsed.moods.map(String) : undefined,
+        yearFrom: typeof parsed.yearFrom === 'number' ? parsed.yearFrom : undefined,
+        yearTo: typeof parsed.yearTo === 'number' ? parsed.yearTo : undefined,
+        maxRuntimeMin: typeof parsed.maxRuntimeMin === 'number' ? parsed.maxRuntimeMin : undefined,
+        minRuntimeMin: typeof parsed.minRuntimeMin === 'number' ? parsed.minRuntimeMin : undefined,
+        audio: asAudio(parsed.audio),
+        mediaType: parsed.mediaType === 'tv' || parsed.mediaType === 'movie' ? parsed.mediaType : undefined,
+        keywords: Array.isArray(parsed.keywords) ? parsed.keywords.map(String) : undefined,
+      };
+      const intent = mergeDiscoveryIntent(base, extra);
+      await discoveryCacheSet(cacheKey, { intent: extra, provider: attempt.provider }, DISCOVERY_INTENT_TTL_MS);
+      return { intent, provider: attempt.provider, cached: false };
+    } catch (error) {
+      logger.info(
+        { provider: attempt.provider, reason: error instanceof Error ? error.message : 'ai_failed' },
+        'riffan_discovery_ai_failover',
+      );
+    }
+  }
+  return { intent: base, provider: null, cached: false };
+}
+
+export async function rerankWithNvidiaEmbeddings(
+  query: string,
+  documents: Array<{ id: string; text: string }>,
+  signal?: AbortSignal,
+): Promise<Map<string, number> | null> {
+  if (!isDiscoveryAiEnabled()) return null;
+  const key = env('NVIDIA_NIM_API_KEY');
+  if (!key || documents.length === 0) return null;
+  if (!allowDiscoveryProviderRequest('nvidia')) return null;
+  try {
+    const response = await fetchImpl(NVIDIA_BASE + '/embeddings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify({
+        model: env('NVIDIA_NIM_EMBED_MODEL') || 'nvidia/nemotron-3.5-embed-8b',
+        input: [query, ...documents.map((doc) => doc.text.slice(0, 500))],
+      }),
+      signal: signal ?? AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { data?: Array<{ embedding?: number[] }> };
+    const vectors = data.data?.map((row) => row.embedding).filter((row): row is number[] => Array.isArray(row));
+    if (!vectors || vectors.length !== documents.length + 1) return null;
+    const queryVec = vectors[0];
+    const scores = new Map<string, number>();
+    documents.forEach((doc, index) => {
+      scores.set(doc.id, cosine(queryVec, vectors[index + 1]));
+    });
+    return scores;
+  } catch {
+    return null;
+  }
+}
+
+function cosine(a: number[], b: number[]): number {
+  const n = Math.min(a.length, b.length);
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < n; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  if (!na || !nb) return 0;
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+export function parseDiscoveryQueryForTests(query: string): DiscoveryIntent {
+  return parseDiscoveryQuery(query);
+}

@@ -12,6 +12,13 @@ import { validateSafeOutboundUrl } from '../../utils/ssrfGuard.ts';
 import type { ResolvedRecapStreamCandidate as Candidate } from '../movieRecapService.ts';
 import { ffmpeg, inspect } from './renderProcess.ts';
 import type { Input, SourceManifest } from './types.ts';
+import {
+  downloadSelectiveWindows,
+  mergeNearbyWindows,
+  probeSeekCapability,
+  shouldUseSelectiveFetch,
+  windowsFromSrt,
+} from './selectiveFetch.ts';
 
 const run = promisify(execFile);
 import { priority, providers } from './sourcePriority.ts';
@@ -177,11 +184,117 @@ export async function prepareSource(
     signal.throwIfAborted();
     yield* unique(eligibleCandidates([...quick, ...refreshed.candidates], input));
   }
+  type ProbedCandidate = {
+    candidate: Candidate;
+    provider: string;
+    args: string[];
+    videoIndex: number;
+    audioIndex: number;
+    seconds: number;
+    allowance: number;
+    seekable: boolean;
+  };
+  const sequentialFallback: ProbedCandidate[] = [];
+
+  async function materialize(probed: ProbedCandidate): Promise<SourceManifest | null> {
+    const { candidate: c, provider, args, videoIndex, audioIndex, seconds, allowance, seekable } = probed;
+    let step = 'descarga';
+    try {
+      const durationMsFull = Math.round(seconds * 1000);
+      const srt = input.timedSubtitlesText?.trim() || '';
+      const windows = srt
+        ? mergeNearbyWindows(windowsFromSrt(srt, durationMsFull))
+        : [];
+      const selective = Boolean(seekable && srt && shouldUseSelectiveFetch(windows, durationMsFull));
+      if (selective) {
+        step = 'descarga selectiva';
+        report(provider + ' · SRT sincronizado · ' + windows.length + ' ventanas', 4);
+        const extracted = await downloadSelectiveWindows({
+          inputArgs: args,
+          windows,
+          videoIndex,
+          audioIndex,
+          workDir: join(dir, 'selective'),
+          outputPath: temp,
+          signal,
+          report,
+          provider,
+        });
+        step = 'verificación';
+        report(provider + ' · Verificando la copia selectiva', 9);
+        const { durationMs, video: v, audio: a } = await inspect(temp, signal);
+        if (!v || !a || !Number.isFinite(durationMs) || durationMs < 8_000) {
+          failures.push(provider + ' copia selectiva incompleta');
+          return null;
+        }
+        const fingerprint = await sampleFingerprint(temp, input, durationMs, signal);
+        await rename(temp, path);
+        return {
+          path,
+          fingerprint,
+          durationMs,
+          provider: providers[priority(c)],
+          language: input.preferLang,
+          audioIndex: 1,
+          selective: true,
+          originalDurationMs: durationMsFull,
+          timeMap: extracted.timeMap,
+        };
+      }
+      step = 'descarga';
+      report(provider + ' · Preparando vídeo ' + language, 4);
+      await transfer(
+        [
+          ...args,
+          '-map',
+          '0:' + videoIndex,
+          '-map',
+          '0:' + audioIndex,
+          '-c',
+          'copy',
+          '-fs',
+          String(allowance),
+          temp,
+        ],
+        seconds,
+        provider,
+        signal,
+        report,
+      );
+      step = 'verificación';
+      report(provider + ' · Verificando la copia local', 9);
+      const { durationMs, video: v, audio: a } = await inspect(temp, signal);
+      if (!v || !a || !Number.isFinite(durationMs) || Math.abs(durationMs - seconds * 1000) > 2500) {
+        failures.push(provider + ' copia incompleta');
+        return null;
+      }
+      const fingerprint = await sampleFingerprint(temp, input, durationMs, signal);
+      await rename(temp, path);
+      return {
+        path,
+        fingerprint,
+        durationMs,
+        provider: providers[priority(c)],
+        language: input.preferLang,
+        audioIndex: 1,
+      };
+    } catch (e) {
+      signal.throwIfAborted();
+      failures.push(
+        provider +
+          ' ' +
+          (e instanceof Error && e.message === 'transfer_timeout' ? 'descarga detenida' : step + ' fallida'),
+      );
+      return null;
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+
   for await (const c of sourceCandidates()) {
     signal.throwIfAborted();
     const provider = providers[priority(c)];
     report(provider + ' · Comprobando vídeo y audio ' + language + ' · intento ' + attempted.size, 3);
-    let step = 'conexión';
     try {
       const url = new URL(c.streamUrl);
       const local = url.origin === new URL(getLocalOrigin()).origin && url.pathname.startsWith('/api/');
@@ -236,58 +349,45 @@ export async function prepareSource(
       )
         continue;
       const { bavail, bsize } = await statfs(dir);
-      // Keep at least 256 MiB or 20% free, whichever is greater.
       const allowance = Math.floor(bavail * bsize - Math.max(bavail * bsize * 0.2, 256 * 1024 ** 2));
       if (allowance < (seconds * (Number(format.bit_rate) || 2_000_000)) / 8) {
         lowDisk = true;
         continue;
       }
-      step = 'descarga';
-      report(provider + ' · Preparando vídeo ' + language, 4);
-      await transfer(
-        [
-          ...args,
-          '-map',
-          '0:' + video.index,
-          '-map',
-          '0:' + audio.index,
-          '-c',
-          'copy',
-          '-fs',
-          String(allowance),
-          temp,
-        ],
-        seconds,
-        provider,
+      report(provider + ' · Comprobando seek/range', 3);
+      const seek = await probeSeekCapability({
+        url: url.href,
+        inputArgs: args,
+        durationSec: seconds,
         signal,
-        report,
-      );
-      step = 'verificación';
-      report(provider + ' · Verificando la copia local', 9);
-      const { durationMs, video: v, audio: a } = await inspect(temp, signal);
-      if (!v || !a || !Number.isFinite(durationMs) || Math.abs(durationMs - seconds * 1000) > 2500) {
-        failures.push(provider + ' copia incompleta');
+      });
+      const probed: ProbedCandidate = {
+        candidate: c,
+        provider,
+        args,
+        videoIndex: video.index,
+        audioIndex: audio.index,
+        seconds,
+        allowance,
+        seekable: seek.seekable,
+      };
+      if (!seek.seekable) {
+        report(provider + ' · sin seek/range, se pospone frente a espejos seekable', 3);
+        sequentialFallback.push(probed);
         continue;
       }
-      const fingerprint = await sampleFingerprint(temp, input, durationMs, signal);
-      await rename(temp, path);
-      return {
-        path,
-        fingerprint,
-        durationMs,
-        provider: providers[priority(c)],
-        language: input.preferLang,
-        audioIndex: 1,
-      };
+      const ready = await materialize(probed);
+      if (ready) return ready;
     } catch (e) {
       signal.throwIfAborted();
-      failures.push(
-        provider +
-          ' ' +
-          (e instanceof Error && e.message === 'transfer_timeout' ? 'descarga detenida' : step + ' fallida'),
-      );
-    } finally {
-      await rm(temp, { force: true });
+      failures.push(provider + ' conexión fallida');
+    }
+  }
+  if (sequentialFallback.length) {
+    report('Ningún espejo seekable; usando lectura secuencial como último recurso', 4);
+    for (const probed of sequentialFallback) {
+      const ready = await materialize({ ...probed, seekable: false });
+      if (ready) return ready;
     }
   }
   throw new Error(

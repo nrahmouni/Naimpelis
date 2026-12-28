@@ -6,6 +6,7 @@ import { smartZoom } from './renderFraming.ts';
 import { ffmpeg, inspect } from './renderProcess.ts';
 import { groupWords, captions } from './renderCaptions.ts';
 import { validate, measurements, loudness } from './qa.ts';
+import { selectCoverFrame } from './coverSelect.ts';
 
 const frame = (ms: number) => Math.round(ms * 0.03);
 const encode = ['-c:v', 'libx264', '-threads', '2', '-pix_fmt', 'yuv420p'];
@@ -268,8 +269,7 @@ export async function render(input: RenderInput): Promise<QualityReport> {
       result.ok = false;
       result.errors.push('timeline_drift');
     }
-    if (result.ok)
-      await ffmpeg(['-ss', '0.6', '-i', output, '-frames:v', '1', '-threads', '1', output + '.png'], signal);
+    if (result.ok) await selectCoverFrame(output, output + '.png', signal);
     return result;
   } finally {
     await rm(dir, { recursive: true, force: true });
