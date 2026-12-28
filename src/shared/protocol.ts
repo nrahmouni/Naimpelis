@@ -105,6 +105,7 @@ export type RoomGameInviteType =
   | 'gyrobowling'
   | 'gyrotennis'
   | 'gyrolab'
+  | 'sms3d'
   | 'pingpong'
   | 'soccerpong'
   | 'bomberman'

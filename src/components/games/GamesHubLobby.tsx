@@ -166,6 +166,19 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
       backdropClass: 'from-[#2C1810] via-[#131D36] to-[#0B0D14]',
     },
     {
+      id: 'sms3d',
+      category: 'arcade',
+      title: pickLang(lang, { es: 'SmashSphere 3D', ca: 'SmashSphere 3D', en: 'SmashSphere 3D' }),
+      meta: pickLang(lang, {
+        es: 'Bola de demolición · Física 3D · Destruye bloques',
+        ca: 'Bola de demolició · Física 3D · Destrueix blocs',
+        en: 'Demolition ball · 3D physics · Smash blocks',
+      }),
+      playersHint: '3D · 1P',
+      accentBorder: 'hover:border-[#f43f5e]/80',
+      backdropClass: 'from-[#1e1b4b] via-[#120a2e] to-[#0b0d14]',
+    },
+    {
       id: 'pingpong',
       category: 'arcade',
       title: pickLang(lang, { es: 'Ping Pong Pro 2P', ca: 'Ping Pong Pro 2P', en: 'Ping Pong Pro 2P' }),

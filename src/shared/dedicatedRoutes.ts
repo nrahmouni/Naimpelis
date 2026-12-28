@@ -653,6 +653,8 @@ export const GAME_SLUG_TO_ID: Record<string, RoomGameInviteType> = {
   'quiz-tv': 'tvtrivia',
   quiz: 'tvtrivia',
   trivia: 'tvtrivia',
+  'smash-sphere': 'sms3d',
+  smashsphere: 'sms3d',
 };
 
 export const GAME_ID_TO_SLUG: Record<RoomGameInviteType, string> = {
@@ -670,6 +672,7 @@ export const GAME_ID_TO_SLUG: Record<RoomGameInviteType, string> = {
   gyrobowling: 'bolos-gyro',
   gyrotennis: 'tenis-gyro',
   gyrolab: 'laberinto-gyro',
+  sms3d: 'smash-sphere-3d',
   pingpong: 'ping-pong',
   soccerpong: 'futbol-pong',
   bomberman: 'bomberman',
@@ -704,6 +707,7 @@ export const GAME_TITLES: Record<RoomGameInviteType, { es: string; ca: string; e
   gyrobowling: { es: 'Bolos Pro 3D Gyro', ca: 'Bitlles Pro 3D Gyro', en: 'Pro 3D Gyro Bowling' },
   gyrotennis: { es: 'Tenis Slam Pro 2P', ca: 'Tennis Slam Pro 2P', en: 'Tennis Slam Pro 2P' },
   gyrolab: { es: 'Laberinto Esfera 3D', ca: 'Laberint Esfera 3D', en: 'Sphere Labyrinth 3D' },
+  sms3d: { es: 'SmashSphere 3D · Demolición', ca: 'SmashSphere 3D · Demolició', en: 'SmashSphere 3D · Demolition' },
   pingpong: { es: 'Ping Pong Pro 2P · Raqueta Móvil', ca: 'Ping Pong Pro 2P · Raqueta Mòbil', en: 'Ping Pong Pro 2P · Mobile Racket' },
   soccerpong: { es: 'Fútbol Pong 3D · 1P / 2P', ca: 'Futbol Pong 3D · 1P / 2P', en: 'Soccer Pong 3D · 1P / 2P' },
   bomberman: { es: 'Bomberman Party Arena', ca: 'Bomberman Party Arena', en: 'Bomberman Party Arena' },

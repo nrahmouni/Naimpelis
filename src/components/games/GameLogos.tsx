@@ -17,6 +17,7 @@ export type UnifiedGameId =
   | 'gyrobowling'
   | 'gyrotennis'
   | 'gyrolab'
+  | 'sms3d'
   | 'bomberman'
   | 'pacman'
   | 'tetris'
@@ -902,6 +903,43 @@ export const GameLogoArtwork: React.FC<GameLogoArtworkProps> = ({
           <path d="M52 44 H140 V86 H84 M164 40 V100 H188" fill="none" stroke="#FEF3C7" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
           <circle cx="182" cy="100" r="10" fill="#10B981" stroke="#A7F3D0" strokeWidth="2" />
           <circle cx="72" cy="66" r="13" fill="#38BDF8" stroke="#FFFFFF" strokeWidth="2" />
+        </svg>
+      );
+
+    case 'sms3d':
+      return (
+        <svg viewBox="0 0 240 140" className={className} aria-hidden="true">
+          <defs>
+            <radialGradient id="sms-bg" cx="50%" cy="50%" r="70%">
+              <stop offset="0%" stopColor="#1E1B4B" />
+              <stop offset="100%" stopColor="#090912" />
+            </radialGradient>
+            <linearGradient id="sms-ball" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#F43F5E" />
+              <stop offset="100%" stopColor="#9146FF" />
+            </linearGradient>
+          </defs>
+          <rect width="240" height="140" fill="url(#sms-bg)" />
+          {/* Destruction trail */}
+          <path d="M60 110 Q100 70 140 100 T220 130" fill="none" stroke="#F43F5E" strokeWidth="4" strokeDasharray="8 6" opacity="0.7" />
+          <path d="M64 114 Q100 68 140 98 T220 126" fill="none" stroke="#9146FF" strokeWidth="3" strokeDasharray="6 4" opacity="0.6" />
+          {/* Demolition ball hero */}
+          <circle cx="140" cy="92" r="24" fill="url(#sms-ball)" stroke="#FFFFFF" strokeWidth="2.5" />
+          <circle cx="132" cy="84" r="7" fill="#FFFFFF" opacity="0.9" />
+          <circle cx="148" cy="86" r="4" fill="#FFFFFF" opacity="0.8" />
+          {/* Shattered blocks */}
+          <rect x="170" y="46" width="26" height="34" rx="4" fill="#334155" stroke="#475569" strokeWidth="1.5" />
+          <rect x="170" y="88" width="26" height="34" rx="4" fill="#334155" stroke="#475569" strokeWidth="1.5" />
+          <rect x="202" y="62" width="26" height="34" rx="4" fill="#334155" stroke="#475569" strokeWidth="1.5" />
+          <rect x="176" y="12" width="20" height="24" rx="4" fill="#334155" stroke="#475569" strokeWidth="1.5" />
+          <rect x="208" y="12" width="20" height="24" rx="4" fill="#334155" stroke="#475569" strokeWidth="1.5" />
+          {/* Impact sparks */}
+          <path d="M170 50 L178 40 L174 46 L172 50 Z" fill="#FACC15" />
+          <path d="M204 68 L212 58 L208 64 L206 68 Z" fill="#FACC15" />
+          <path d="M174 92 L182 82 L178 88 L176 92 Z" fill="#FACC15" />
+          {/* Score */}
+          <text x="140" y="126" textAnchor="middle" fontSize="13" fontWeight="900" fill="#FFFFFF">SMASH</text>
+          <text x="140" y="138" textAnchor="middle" fontSize="10" fill="#9146FF">3D DEMOLITION</text>
         </svg>
       );
   }

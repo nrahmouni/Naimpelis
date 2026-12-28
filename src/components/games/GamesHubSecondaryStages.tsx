@@ -73,6 +73,9 @@ const TvTriviaStage = lazyWithRetry(() =>
 const Racing3DStage = lazyWithRetry(() =>
   import('./racing/Racing3DStage').then((m) => ({ default: m.Racing3DStage }))
 );
+const SmashSphereStage = lazyWithRetry(() =>
+  import('./three/SmashSphereStage').then((m) => ({ default: m.SmashSphereStage }))
+);
 const MotionTvArenaStage = lazyWithRetry(() =>
   import('./motion/MotionTvArenaStage').then((m) => ({ default: m.MotionTvArenaStage }))
 );
@@ -320,6 +323,25 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
           roomId={roomId}
           userName={currentUser.name}
           onClose={handleBackToGames}
+        />
+      </React.Suspense>
+    );
+  }
+
+  if (selectedGame === 'sms3d') {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="w-full h-[520px] rounded-xl bg-[#05050a] border border-white/10 flex items-center justify-center text-xs font-bold text-zinc-300">
+            Cargando SmashSphere 3D WebGL...
+          </div>
+        }
+      >
+        <SmashSphereStage
+          lang={lang}
+          onGameOver={(finalScore) => {
+            // No-op hook: puede conectarse a un sistema de puntuaciones global más adelante
+          }}
         />
       </React.Suspense>
     );

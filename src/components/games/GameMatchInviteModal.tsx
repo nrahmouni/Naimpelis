@@ -285,6 +285,12 @@ const GAME_INVITE_META: Record<RoomGameInviteType, GameInviteMeta> = {
     title: { es: 'Riffan TV Quiz Show', ca: 'Riffan TV Quiz Show', en: 'Riffan TV Quiz Show' },
     subtitle: { es: 'Concurso en español de 1 a 4 jugadores en el sofá', ca: 'Concurs d’1 a 4 jugadors al sofà', en: 'Spanish TV quiz show for 1–4 couch players' },
   },
+  sms3d: {
+    emoji: '💥',
+    accent: '#F43F5E',
+    title: { es: 'SmashSphere 3D', ca: 'SmashSphere 3D', en: 'SmashSphere 3D' },
+    subtitle: { es: 'Bola de demolición 3D · Destruye bloques y suma puntos', ca: 'Bola de demolició 3D · Destrueix blocs i suma punts', en: '3D demolition ball · Smash blocks & score points' },
+  },
 };
 
 interface GameMatchInviteModalProps {
