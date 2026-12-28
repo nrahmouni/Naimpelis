@@ -1,7 +1,7 @@
 /* Shared editorial surfaces. Interaction and content stay owned by each world. */
 .rtv-context-heading .rtv-world-heading-row { justify-content: space-between; }
 .rtv-world-title { font-family: var(--font-display); font-size: clamp(1.85rem, 3.2vw, 2.85rem); font-weight: 800; line-height: 1.06; letter-spacing: -.035em; text-wrap: balance; }
-.rtv-world-shell, .rtv-home-editorial { background-color: #000; }
+.rtv-world-shell, .rtv-home-editorial { background-color: var(--bg-obsidian, #07080b); }
 .rtv-world-ambient { opacity: .28; }
 .rtv-world-heading { margin-bottom: clamp(8px, 1.4vw, 18px); }
 .rtv-world-actions { gap: 6px; }

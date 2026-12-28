@@ -1,7 +1,7 @@
 /* Editorial surfaces stay in normal scroll flow. The light is a single
    painted pixel under a soft mask, never a blurred full-size poster. */
 .rtv-home-editorial, .rtv-world-shell, .rtv-cine-world, .rtv-more-hub {
-  background-color: #000000;
+  background-color: var(--bg-obsidian, #07080b);
 }
 .rtv-home-editorial .rtv-home-content { padding-top: clamp(12px, 2vw, 26px); }
 .rtv-art-frame { position: relative; isolation: isolate; min-width: 0; }

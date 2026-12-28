@@ -106,7 +106,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
         en: 'Mobile primary navigation',
       })}
       data-testid="mobile-bottom-nav"
-      className="rtv-mobile-navigation fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#000000]/96 backdrop-blur-xl border-t border-white/[0.08] pb-safe shadow-[0_-12px_32px_rgba(0,0,0,0.8)]"
+      className="rtv-mobile-navigation fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#0E1016]/90 backdrop-blur-xl border-t border-white/[0.08] pb-safe shadow-[0_-12px_32px_rgba(0,0,0,0.8)]"
     >
       <div className="rtv-motion-nav-track grid grid-cols-5 items-center h-[54px] max-w-xl mx-auto px-1">
         <span aria-hidden="true" className="rtv-motion-nav-indicator" style={{transform:`translateX(${Math.max(0,items.findIndex(item=>item.id===currentPillar))*100}%)`}}/>

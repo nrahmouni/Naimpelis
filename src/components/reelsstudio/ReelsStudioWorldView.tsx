@@ -467,7 +467,7 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
   const depsRatio = deps ? `${deps.installedCount}/${deps.totalCount}` : '…';
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 px-3 pb-24 pt-3 sm:px-5">
+    <div className="rs-studio mx-auto w-full max-w-6xl space-y-5 px-3 pb-24 pt-3 sm:px-5">
       {/* Header */}
       <header className="mg-glass rounded-3xl p-4 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -522,7 +522,7 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
         </div>
 
         {/* Studio Tabs */}
-        <div className="rtv-segmented mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+        <div className="rtv-segmented rs-stepper mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
           {steps.map((step) => {
             const Icon = step.icon;
             const active = activeStep === step.id;
@@ -745,8 +745,10 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
             <h3 className="text-sm font-bold text-white">{t('Vista previa TikTok 9:16', 'TikTok 9:16 preview')}</h3>
             {previewUrl ? (
               <div className="space-y-2.5">
-                <div className="mx-auto aspect-[9/16] max-h-[420px] overflow-hidden rounded-2xl border border-white/15 bg-black">
-                  <video src={previewUrl} controls playsInline className="h-full w-full object-contain" />
+                <div className="rs-preview-frame mx-auto max-w-[240px]">
+                  <div className="aspect-[9/16] max-h-[420px] overflow-hidden rounded-2xl border border-white/15 bg-black">
+                    <video src={previewUrl} controls playsInline className="h-full w-full object-contain" />
+                  </div>
                 </div>
                 <a
                   href={`${previewUrl}?download=1`}
@@ -757,14 +759,16 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
                 </a>
               </div>
             ) : (
-              <div className="flex aspect-[9/16] max-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/35 p-6 text-center">
-                <Clapperboard className="h-8 w-8 text-white/35" />
-                <p className="mt-2 text-xs text-white/55">
-                  {t(
-                    'Cuando termine el render verás aquí el MP4 vertical listo para TikTok.',
-                    'When the render finishes, the vertical TikTok-ready MP4 will appear here.'
-                  )}
-                </p>
+              <div className="rs-preview-frame mx-auto max-w-[220px]">
+                <div className="flex aspect-[9/16] max-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/35 p-6 text-center">
+                  <Clapperboard className="h-8 w-8 text-white/35" />
+                  <p className="mt-2 text-xs text-white/55">
+                    {t(
+                      'Cuando termine el render verás aquí el MP4 vertical listo para TikTok.',
+                      'When the render finishes, the vertical TikTok-ready MP4 will appear here.'
+                    )}
+                  </p>
+                </div>
               </div>
             )}
           </div>
@@ -1291,13 +1295,15 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
 
             {previewUrl ? (
               <div className="space-y-2.5">
-                <div className="mx-auto aspect-[9/16] max-h-[420px] overflow-hidden rounded-2xl border border-white/15 bg-black">
-                  <video
-                    src={previewUrl}
-                    controls
-                    playsInline
-                    className="h-full w-full object-contain"
-                  />
+                <div className="rs-preview-frame mx-auto max-w-[240px]">
+                  <div className="aspect-[9/16] max-h-[420px] overflow-hidden rounded-2xl border border-white/15 bg-black">
+                    <video
+                      src={previewUrl}
+                      controls
+                      playsInline
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
                 </div>
                 <a
                   href={`${previewUrl}?download=1`}
@@ -1308,14 +1314,16 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
                 </a>
               </div>
             ) : (
-              <div className="flex aspect-[9/16] max-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/35 p-6 text-center">
-                <Clapperboard className="h-8 w-8 text-white/35" />
-                <p className="mt-2 text-xs text-white/55">
-                  {t(
-                    'Aquí aparecerá la vista previa vertical 9:16 al finalizar el renderizado.',
-                    'Your vertical 9:16 preview will appear here once rendering finishes.'
-                  )}
-                </p>
+              <div className="rs-preview-frame mx-auto max-w-[220px]">
+                <div className="flex aspect-[9/16] max-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-black/35 p-6 text-center">
+                  <Clapperboard className="h-8 w-8 text-white/35" />
+                  <p className="mt-2 text-xs text-white/55">
+                    {t(
+                      'Aquí aparecerá la vista previa vertical 9:16 al finalizar el renderizado.',
+                      'Your vertical 9:16 preview will appear here once rendering finishes.'
+                    )}
+                  </p>
+                </div>
               </div>
             )}
 

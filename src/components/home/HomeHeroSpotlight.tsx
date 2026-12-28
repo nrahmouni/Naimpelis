@@ -567,6 +567,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           }}
         />
         <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/84 via-black/28 to-transparent" />
+        <div className="absolute inset-0 sm:hidden bg-gradient-to-b from-black/45 via-black/62 to-[#07080B]/96 pointer-events-none" />
       </div>
 
       {activeSlide.kind !== 'match' && <CinematicTrailerPreview key={activeSlide.id} item={activeSlide.item} kind={activeSlide.kind==='series'?'tv':'movie'} lang={lang} onActiveChange={setPreviewActive}/>}

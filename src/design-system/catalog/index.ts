@@ -4,10 +4,10 @@
  */
 
 export const RIFFAN_OFFICIAL_COLORS = [
-  { token: '--bg-obsidian', hex: '#08080C', role: 'Canvas principal Obsidian (60%)' },
-  { token: '--bg-oled', hex: '#000000', role: 'Variante OLED Black y stage player' },
-  { token: '--bg-surface', hex: '#111118', role: 'Superficies / cards base (30%)' },
-  { token: '--bg-elevated', hex: '#1A1A24', role: 'Superficies elevadas / hover / inputs' },
+  { token: '--bg-obsidian', hex: '#07080B', role: 'Canvas principal Obsidian (60%)' },
+  { token: '--bg-oled', hex: '#07080B', role: 'Canvas cinema y stage player' },
+  { token: '--bg-surface', hex: '#0E1016', role: 'Superficies / cards base (30%)' },
+  { token: '--bg-elevated', hex: '#151822', role: 'Superficies elevadas / hover / inputs' },
   { token: '--brand-primary', hex: '#9146FF', role: 'Electric Violet (10% CTA primario)' },
   { token: '--brand-glow', hex: '#A78BFA', role: 'Ring focus WCAG & highlights' },
   { token: '--accent-cyan', hex: '#38BDF8', role: 'Telemetría 4K / señales / accent' },

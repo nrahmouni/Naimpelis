@@ -180,7 +180,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
             isSeries ? <Tv className="w-6 h-6 text-zinc-500" /> : <Film className="w-6 h-6 text-zinc-500" />
           }
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#06060A] via-[#06060A]/45 to-black/25 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#07080B] via-[#07080B]/50 to-black/20 pointer-events-none" />
       </>
     ) : (
       <div className="w-full h-full flex items-center justify-center bg-[#000000]">
