@@ -57,25 +57,24 @@ function parseSseBlock(raw: string): AiChatSseEvent | null {
   return { event, data: dataLines.join('\n') };
 }
 
+import { extractOpenAiDeltaText } from './openAiChatText.ts';
+
 export function extractDeltaContent(data: string): string {
   const trimmed = data.trim();
   if (!trimmed || trimmed === '[DONE]') return '';
   try {
     const json = JSON.parse(trimmed) as {
       choices?: Array<{
-        delta?: { content?: unknown };
-        message?: { content?: unknown };
+        delta?: Record<string, unknown>;
+        message?: Record<string, unknown>;
         text?: unknown;
       }>;
     };
     const choice = json.choices?.[0];
-    const delta = choice?.delta?.content;
-    if (typeof delta === 'string') return delta;
-    if (Array.isArray(delta)) {
-      return delta
-        .map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as { text?: unknown }).text || '') : ''))
-        .join('');
-    }
+    const fromDelta = extractOpenAiDeltaText(choice?.delta);
+    if (fromDelta) return fromDelta;
+    const message = choice?.message;
+    if (message && typeof message.content === 'string') return message.content;
     return '';
   } catch {
     return '';

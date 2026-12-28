@@ -24,6 +24,15 @@
   background: #71717a;
 }
 .aichat-dot.online { background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+.aichat-model-pill[data-tier="primary"] .aichat-dot.online,
+.aichat-provider-list li[data-provider="freeai"] .aichat-dot.online {
+  background: #34d399;
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.9);
+}
+.aichat-model-pill[data-tier="primary"] {
+  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(52, 211, 153, 0.08);
+}
 .aichat-dot.unknown,
 .aichat-dot.degraded { background: #fbbf24; }
 .aichat-dot.idle,

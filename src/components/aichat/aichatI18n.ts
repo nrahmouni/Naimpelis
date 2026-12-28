@@ -24,6 +24,11 @@ export function statusLabel(lang: AppLanguage, live: AiChatLiveStatus | undefine
 
 const labels: Record<string, Copy> = {
   'Kaggle TPU Bridge': c('TPU de Kaggle', 'TPU de Kaggle', 'Kaggle TPU'),
+  'FreeAI.com': c('FreeAI.com', 'FreeAI.com', 'FreeAI.com'),
+  'AMD Token Factory': c('AMD Token Factory', 'AMD Token Factory', 'AMD Token Factory'),
+  Unlimited: c('Ilimitado', 'Il·limitat', 'Unlimited'),
+  'Top tier': c('Primera línea', 'Primera línia', 'Top tier'),
+  SSE: c('SSE en vivo', 'SSE en viu', 'Live SSE'),
   'OpenRouter Free': c('OpenRouter gratuito', 'OpenRouter gratuït', 'OpenRouter Free'),
   'Kilo Free': c('Kilo gratuito', 'Kilo gratuït', 'Kilo Free'),
   'OVHcloud Anonymous': c('OVHcloud anónimo', 'OVHcloud anònim', 'OVHcloud Anonymous'),

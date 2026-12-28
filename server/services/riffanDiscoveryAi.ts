@@ -7,8 +7,10 @@ import {
 } from '../../shared/riffanDiscovery.ts';
 import { DISCOVERY_INTENT_TTL_MS, discoveryCacheGet, discoveryCacheSet } from './riffanDiscoveryCache.ts';
 import { isKaggleTpuReady, kaggleTpuApiKey, kaggleTpuBaseUrl, kaggleTpuConfigured, kaggleTpuModel } from './kaggleTpuProvider.ts';
+import { extractOpenAiChoiceText } from '../../shared/openAiChatText.ts';
+import { freeAiApiKey, freeAiBaseUrl, freeAiCascadeModels, freeAiConfigured } from './freeAiProvider.ts';
 
-export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud' | 'kaggle-tpu';
+export type DiscoveryAiProviderId = 'nvidia' | 'sambanova' | 'groq' | 'cloudflare' | 'kilo' | 'ovhcloud' | 'kaggle-tpu' | 'freeai';
 
 export interface DiscoveryAiAttempt {
   provider: DiscoveryAiProviderId;
@@ -85,6 +87,18 @@ export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
       model: kaggleTpuModel(),
       anonymous: !apiKey,
     });
+  }
+  if (freeAiConfigured()) {
+    const apiKey = freeAiApiKey();
+    const baseUrl = freeAiBaseUrl();
+    for (const model of freeAiCascadeModels()) {
+      attempts.push({
+        provider: 'freeai',
+        baseUrl,
+        apiKey,
+        model,
+      });
+    }
   }
   const nvidia = env('NVIDIA_NIM_API_KEY');
   if (nvidia) {
@@ -169,13 +183,8 @@ export function extractDiscoveryChatText(data: unknown): string {
   if (!data || typeof data !== 'object') return '';
   const choice = (data as { choices?: Array<Record<string, unknown>> }).choices?.[0];
   if (!choice) return '';
-  const message = (choice.message && typeof choice.message === 'object' ? choice.message : {}) as Record<string, unknown>;
   const candidates = [
-    asText(message.content),
-    asText(message.reasoning_content),
-    asText(message.reasoning),
-    asText(choice.reasoning_content),
-    asText(choice.reasoning),
+    extractOpenAiChoiceText(choice),
     asText((data as { reasoning_content?: unknown }).reasoning_content),
   ];
   for (const text of candidates) {
@@ -185,7 +194,9 @@ export function extractDiscoveryChatText(data: unknown): string {
 }
 
 function discoveryMaxTokens(provider: DiscoveryAiProviderId): number {
-  return provider === 'nvidia' ? NVIDIA_DISCOVERY_MAX_TOKENS : DISCOVERY_CHAT_MAX_TOKENS;
+  if (provider === 'nvidia') return NVIDIA_DISCOVERY_MAX_TOKENS;
+  if (provider === 'freeai') return Math.max(DISCOVERY_CHAT_MAX_TOKENS, 2048);
+  return DISCOVERY_CHAT_MAX_TOKENS;
 }
 
 function discoveryChatBody(attempt: DiscoveryAiAttempt, prompt: string, suppressThinking: boolean): Record<string, unknown> {

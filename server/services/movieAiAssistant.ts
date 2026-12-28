@@ -39,9 +39,11 @@ export interface MovieAssistantAnswer {
 const PROVIDER_LABELS: Record<string, string> = {
   'kaggle-tpu': 'Kaggle TPU',
   nvidia: 'NVIDIA NIM',
+  freeai: 'FreeAI.com',
   groq: 'Groq',
   cloudflare: 'Cloudflare',
   amd: 'AMD Token Lab',
+  'amd-factory': 'AMD Token Factory',
   requesty: 'Requesty',
   openrouter: 'OpenRouter',
   sambanova: 'SambaNova',
