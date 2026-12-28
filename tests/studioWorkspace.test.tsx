@@ -50,7 +50,7 @@ describe('Creator Studio workspace', () => {
         />
       )
     );
-    expect(button('Película y SRT').getAttribute('aria-current')).toBe('step');
+    expect(button('Plan y Película').getAttribute('aria-current')).toBe('step');
     expect(button('Paquete IA').disabled).toBe(false);
     expect(button('Importar guion').disabled).toBe(false);
     expect(button('Revisar y exportar').disabled).toBe(true);
@@ -103,13 +103,13 @@ describe('Creator Studio workspace', () => {
     expect(host.textContent).toContain('Generar paquete para IA externa');
   });
 
-  it('renders CineStudioProWorldView Step 1 with targetFps and maxPartSizeMb controls', () => {
+  it('renders CineStudioProWorldView Step 1 with movie search and the 5-part recap preset', () => {
     act(() => {
       root.render(<CineStudioProWorldView lang="es" onPlayVideo={() => {}} />);
     });
-    expect(host.querySelector('#cinestudio-target-fps')).toBeTruthy();
-    expect(host.querySelector('#cinestudio-max-part-mb')).toBeTruthy();
-    expect(host.textContent).toContain('.MD o .ZIP ligero');
+    expect(host.textContent).toContain('Elige una película o serie');
+    expect(host.textContent).toContain('Películas');
+    expect(host.textContent).toContain('Series');
   });
 });
 
