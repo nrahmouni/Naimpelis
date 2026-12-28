@@ -1,0 +1,115 @@
+import React, { useMemo, useState } from 'react';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderInline(text: string): string {
+  let html = escapeHtml(text);
+  html = html.replace(/`([^`]+)`/g, '<code class="aichat-inline-code">$1</code>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+  html = html.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noreferrer noopener">$1</a>',
+  );
+  return html;
+}
+
+function renderTable(block: string): string {
+  const rows = block
+    .trim()
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (rows.length < 2) return `<p>${renderInline(block)}</p>`;
+  const split = (line: string) =>
+    line
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((cell) => cell.trim());
+  const header = split(rows[0]);
+  const body = rows.slice(2).map(split);
+  return `<div class="aichat-table-wrap"><table><thead><tr>${header
+    .map((cell) => `<th>${renderInline(cell)}</th>`)
+    .join('')}</tr></thead><tbody>${body
+    .map((row) => `<tr>${row.map((cell) => `<td>${renderInline(cell)}</td>`).join('')}</tr>`)
+    .join('')}</tbody></table></div>`;
+}
+
+function markdownToHtml(source: string): string {
+  const fences: string[] = [];
+  let text = source.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_all, lang: string, code: string) => {
+    const idx = fences.length;
+    fences.push(
+      `<div class="aichat-code" data-code-index="${idx}"><div class="aichat-code-bar"><span>${escapeHtml(
+        lang || 'code',
+      )}</span><button type="button" data-copy-code="${idx}">Copiar</button></div><pre><code>${escapeHtml(
+        code.replace(/\n$/, ''),
+      )}</code></pre></div>`,
+    );
+    return `\u0000FENCE${idx}\u0000`;
+  });
+
+  const blocks = text.split(/\n{2,}/);
+  const html = blocks
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return '';
+      if (/^\u0000FENCE\d+\u0000$/.test(trimmed)) return trimmed;
+      if (/^\|.+\|$/m.test(trimmed) && /\n\|?\s*-+/.test(trimmed)) return renderTable(trimmed);
+      if (/^### /.test(trimmed)) return `<h3>${renderInline(trimmed.slice(4))}</h3>`;
+      if (/^## /.test(trimmed)) return `<h2>${renderInline(trimmed.slice(3))}</h2>`;
+      if (/^# /.test(trimmed)) return `<h1>${renderInline(trimmed.slice(2))}</h1>`;
+      if (/^[-*] /.test(trimmed)) {
+        const items = trimmed
+          .split('\n')
+          .map((line) => line.replace(/^[-*] /, ''))
+          .map((line) => `<li>${renderInline(line)}</li>`)
+          .join('');
+        return `<ul>${items}</ul>`;
+      }
+      if (/^\d+\. /.test(trimmed)) {
+        const items = trimmed
+          .split('\n')
+          .map((line) => line.replace(/^\d+\. /, ''))
+          .map((line) => `<li>${renderInline(line)}</li>`)
+          .join('');
+        return `<ol>${items}</ol>`;
+      }
+      return `<p>${renderInline(trimmed).replace(/\n/g, '<br/>')}</p>`;
+    })
+    .join('');
+
+  return html.replace(/\u0000FENCE(\d+)\u0000/g, (_all, idx: string) => fences[Number(idx)] || '');
+}
+
+export const AiChatMarkdown: React.FC<{ content: string }> = ({ content }) => {
+  const html = useMemo(() => markdownToHtml(content || ''), [content]);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  return (
+    <div
+      className="aichat-md"
+      onClick={(event) => {
+        const target = event.target as HTMLElement | null;
+        const button = target?.closest<HTMLButtonElement>('[data-copy-code]');
+        if (!button) return;
+        const wrap = button.closest('.aichat-code');
+        const code = wrap?.querySelector('code')?.textContent || '';
+        void navigator.clipboard.writeText(code).then(() => {
+          setCopied(button.dataset.copyCode || '1');
+          window.setTimeout(() => setCopied(null), 1400);
+        });
+      }}
+    >
+      <div dangerouslySetInnerHTML={{ __html: html }} />
+      {copied ? <span className="sr-only">Código copiado</span> : null}
+    </div>
+  );
+};

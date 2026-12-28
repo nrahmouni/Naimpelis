@@ -110,7 +110,7 @@ import { registerMasterCatalogPublicRoutes } from './server/routes/masterCatalog
 import { registerExternalCatalogExportRoutes } from './server/routes/externalCatalogExportRoutes.ts';
 import { registerUniversalSearchRoutes } from './server/routes/universalSearchRoutes.ts';
 import { registerRiffanDiscoveryRoutes } from './server/routes/riffanDiscoveryRoutes.ts';
-import { registerAuthRoutes } from './server/routes/authRoutes.ts';
+import { registerAiChatRoutes } from './server/routes/aichatRoutes.ts'; import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
@@ -226,7 +226,7 @@ app.use(
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
         p.startsWith('/api/cinestudio/') ||
-        p.startsWith('/api/reelsstudio/') ||
+        p.startsWith('/api/reelsstudio/') || p.startsWith('/api/aichat/') ||
         p.startsWith('/api/sports/match-events/stream') ||
         p.startsWith('/api/v1/search/universal/stream') ||
         p.startsWith('/api/clean-vod')
@@ -247,7 +247,7 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/drive') ||
     req.path.startsWith('/push') ||
     req.path.startsWith('/cinestudio') ||
-    req.path.startsWith('/reelsstudio') ||
+    req.path.startsWith('/reelsstudio') || req.path.startsWith('/aichat') ||
     (Boolean(ENV.externalCatalogApiKey) &&
       (req.path.startsWith('/channel') || req.path.startsWith('/catalog/get_list')));
 
@@ -313,7 +313,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/ai', express.json({ limit: '10mb' }));
-app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
+app.use('/api/aichat', express.json({ limit: '12mb' })); app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api')) return next();
@@ -489,7 +489,7 @@ registerPushRoutes(app);
 registerClipsRoutes(app);
 registerGoalVaultRoutes(app);
 registerCineStudioRoutes(app);
-registerReelsStudioRoutes(app);
+registerReelsStudioRoutes(app); registerAiChatRoutes(app);
 registerMarketingRoutes(app);
 registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {

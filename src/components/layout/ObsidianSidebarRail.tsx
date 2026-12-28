@@ -13,6 +13,7 @@ import {
   PanelLeftOpen,
   Search,
   Server,
+  Sparkles,
   Trophy,
   Tv,
   Users,
@@ -71,6 +72,7 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       activeWorld === 'music' ||
       activeWorld === 'juegos' ||
       activeWorld === 'cinestudio' ||
+      activeWorld === 'aichat' ||
       activeWorld === 'mas'
   );
 
@@ -154,6 +156,11 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       id: 'reelsstudio',
       label: 'ReelsStudio',
       icon: Clapperboard,
+    },
+    {
+      id: 'aichat',
+      label: 'AICHAT',
+      icon: Sparkles,
     },
     {
       id: 'china',

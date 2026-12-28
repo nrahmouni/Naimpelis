@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ChevronRight,
+  Bot,
   Clapperboard,
   Download,
   Gamepad2,
@@ -338,6 +339,29 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
 
   return (
     <div className="rtv-more-hub space-y-6 pb-8">
+      <button
+        type="button"
+        data-tv-focusable="true"
+        onPointerEnter={() => onPreloadWorld?.('aichat')}
+        onClick={(e) => handleWorldClick('aichat', e)}
+        className="w-full min-h-[88px] p-4 rounded-2xl bg-gradient-to-r from-[#9146FF]/22 via-[#151822] to-[#0e1016] border border-[#9146FF]/40 hover:border-[#9146FF]/70 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-all tv-focus-ring"
+      >
+        <span className="w-12 h-12 rounded-2xl bg-[#9146FF]/20 border border-[#9146FF]/40 flex items-center justify-center text-[#C4B5FD] shrink-0">
+          <Bot className="w-6 h-6" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-display font-bold text-lg text-white">AICHAT</p>
+          <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">
+            {pickLang(lang, {
+              es: 'Chat y laboratorio de todas tus IAs 100% gratuitas',
+              ca: 'Xat i laboratori de totes les teves IAs 100% gratuïtes',
+              en: 'Chat playground for every 100% free AI model',
+            })}
+          </p>
+        </div>
+        <ChevronRight className="w-5 h-5 text-[#C4B5FD] shrink-0" />
+      </button>
+
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">

@@ -81,6 +81,11 @@ const ReelsStudioWorldView = lazyWithRetry(() =>
     default: m.ReelsStudioWorldView,
   }))
 );
+const AiChatWorldView = lazyWithRetry(() =>
+  import('./aichat/AiChatWorldView').then((m) => ({
+    default: m.AiChatWorldView,
+  }))
+);
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
   import('./sports/SpecialMatchRoomWorldView').then((m) => ({
     default: m.SpecialMatchRoomWorldView,
@@ -335,6 +340,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'reelsstudio') {
       target = { kind: 'world', world: 'reelsstudio' };
       title = 'RiffanTV · ReelsStudio';
+    } else if (activeWorld === 'aichat') {
+      target = { kind: 'world', world: 'aichat' };
+      title = 'RiffanTV · AICHAT';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -345,6 +353,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     activeWorld === 'juegos' ||
     activeWorld === 'cinestudio' ||
     activeWorld === 'reelsstudio' ||
+    activeWorld === 'aichat' ||
     activeWorld === 'drive' ||
     activeWorld === 'server' ||
     activeWorld === 'mas';
@@ -1148,6 +1157,29 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <ReelsStudioWorldView lang={lang} />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'aichat') {
+    return (
+      <WorldShell
+        world="aichat"
+        title="AICHAT"
+        hideHeader
+        fullHeight
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <AiChatWorldView lang={lang} />
       </WorldShell>
     );
   }

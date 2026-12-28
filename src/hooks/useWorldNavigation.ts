@@ -178,6 +178,10 @@ export function useWorldNavigation({
       void import('../components/drive/DriveLibraryWorldView').catch(noop);
     } else if (world === 'cinestudio') {
       void import('../components/cinestudio/CineStudioProWorldView').catch(noop);
+    } else if (world === 'reelsstudio') {
+      void import('../components/reelsstudio/ReelsStudioWorldView').catch(noop);
+    } else if (world === 'aichat') {
+      void import('../components/aichat/AiChatWorldView').catch(noop);
     } else if (world === 'especial') {
       void import('../components/sports/SpecialMatchRoomWorldView').catch(noop);
     }

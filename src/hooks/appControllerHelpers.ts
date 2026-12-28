@@ -237,7 +237,7 @@ export function deriveAppControllerLayoutFlags(params: {
       Boolean(videoState.tracks?.some((tr) => tr.resolverType === 'tdt_hls' || tr.resolverType === 'sports_channel')));
 
   const lockMainWorkspaceScroll =
-    activeWorld === 'sala' || (activeWorld === 'juegos' && isInActiveGame);
+    activeWorld === 'sala' || activeWorld === 'aichat' || (activeWorld === 'juegos' && isInActiveGame);
 
   return {
     isOnMobileSocialTab,
