@@ -27,6 +27,7 @@ FROM node:22-bookworm-slim AS runner
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
        ffmpeg curl ca-certificates tini fontconfig python3-opencv opencv-data \
+       chromium fonts-liberation \
        fonts-roboto fonts-lato fonts-open-sans fonts-dejavu-core \
   && (apt-get install -y --no-install-recommends fonts-montserrat fonts-bebas-neue fonts-inter || true) \
   && fc-cache -f \
@@ -47,6 +48,7 @@ ENV CINE_MAX_CONCURRENT_JOBS=1
 ENV CINESTUDIO_V4_PYTHON=/usr/bin/python3
 ENV CINESTUDIO_V4_ANALYZER=/app/sourceAnalyzer.py
 ENV CINE_FFMPEG_THREADS=2
+ENV CINETIC_CHROME_PATH=/usr/bin/chromium
 ENV UV_THREADPOOL_SIZE=8
 ENV NODE_OPTIONS="--max-old-space-size=2048"
 

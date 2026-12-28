@@ -86,6 +86,11 @@ const MoneyPrinterWorldView = lazyWithRetry(() =>
     default: m.MoneyPrinterWorldView,
   }))
 );
+const CineticWorldView = lazyWithRetry(() =>
+  import('./cinetic/CineticWorldView').then((m) => ({
+    default: m.CineticWorldView,
+  }))
+);
 const AiChatWorldView = lazyWithRetry(() =>
   import('./aichat/AiChatWorldView').then((m) => ({
     default: m.AiChatWorldView,
@@ -348,6 +353,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'moneyprinter') {
       target = { kind: 'world', world: 'moneyprinter' };
       title = 'RiffanTV · MoneyPrinter Turbo';
+    } else if (activeWorld === 'cinetic') {
+      target = { kind: 'world', world: 'cinetic' };
+      title = 'RiffanTV · Cinetic Studio';
     } else if (activeWorld === 'aichat') {
       target = { kind: 'world', world: 'aichat' };
       title = 'RiffanTV · AICHAT';
@@ -362,6 +370,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     activeWorld === 'cinestudio' ||
     activeWorld === 'reelsstudio' ||
     activeWorld === 'moneyprinter' ||
+    activeWorld === 'cinetic' ||
     activeWorld === 'aichat' ||
     activeWorld === 'drive' ||
     activeWorld === 'server' ||
@@ -1188,6 +1197,28 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <MoneyPrinterWorldView lang={lang} />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'cinetic') {
+    return (
+      <WorldShell
+        world="cinetic"
+        title="Cinetic Studio"
+        hideHeader
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <CineticWorldView lang={lang} />
       </WorldShell>
     );
   }

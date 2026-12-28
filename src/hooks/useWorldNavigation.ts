@@ -182,6 +182,8 @@ export function useWorldNavigation({
       void import('../components/reelsstudio/ReelsStudioWorldView').catch(noop);
     } else if (world === 'moneyprinter') {
       void import('../components/moneyprinter/MoneyPrinterWorldView').catch(noop);
+    } else if (world === 'cinetic') {
+      void import('../components/cinetic/CineticWorldView').catch(noop);
     } else if (world === 'aichat') {
       void import('../components/aichat/AiChatWorldView').catch(noop);
     } else if (world === 'especial') {
