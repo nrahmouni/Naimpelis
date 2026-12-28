@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type {
   BlackjackGameState,
   BoardGameState,
@@ -276,6 +276,19 @@ export function useRoomAuthoritativeState(params: {
     pendingSoloUpgradeVideoStateRef,
     peerHeadLooksRef,
   };
+
+  // Cleanup on unmount: cancel orphaned timers so they don't mutate
+  // state on an already-unmounted hook.
+  useEffect(() => {
+    return () => {
+      for (const ref of [lockToastTimerRef, queueToastTimerRef, tvClaimTimerRef]) {
+        if (ref.current) {
+          clearTimeout(ref.current);
+          ref.current = null;
+        }
+      }
+    };
+  }, []);
 }
 
 export { loadCachedSavedRooms, loadSessionRoomPins, normalizeDeepLinkGameType };

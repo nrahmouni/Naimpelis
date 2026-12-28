@@ -3,13 +3,23 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type {
   AppLanguage,
   CloudBrowserState,
+  HeadSoccerInput,
+  HeadSoccerOnlineState,
+  HeadSoccerSimulation,
   IncomingRoomInvite,
   Participant,
+  PinturilloGameState,
+  PokerGameState,
+  Pool8BallState,
   PollProposalItem,
   RoomQueueItem,
   SecondaryStreamState,
   VideoState,
+  BlackjackGameState,
+  FutbolChapasState,
 } from '../types';
+import type { StadiumHeadLookPayload, StadiumReactionRecord, StadiumRoomState } from '../shared/stadiumMode';
+import type { RoomMatchResponsesState } from '../shared/protocol';
 import { saveStoredProfile, type StoredProfile } from '../utils/storage';
 import { updateCloudUserProfile } from '../services/userCloudSync';
 import type { CatalogSection } from '../components/MediaCatalogHub';
@@ -98,6 +108,20 @@ interface UseRoomLifecycleActionsParams {
   showHostLockNotice: (hostDisplayName?: string, reason?: string) => void;
   scrollDesktopToPlayer: () => void;
   handleSyncPlayerAction: (type: any, patch: any) => void;
+  /* ── Estadio y juegos ── */
+  setStadiumState: Dispatch<SetStateAction<StadiumRoomState | null>>;
+  setLastStadiumReaction: Dispatch<SetStateAction<StadiumReactionRecord | null>>;
+  setStadiumNotice: Dispatch<SetStateAction<string | null>>;
+  setPinturilloState: Dispatch<SetStateAction<PinturilloGameState | null>>;
+  setPoolGameState: Dispatch<SetStateAction<Pool8BallState | null>>;
+  setChapasGameState: Dispatch<SetStateAction<FutbolChapasState | null>>;
+  setHeadSoccerGameState: Dispatch<SetStateAction<HeadSoccerOnlineState | null>>;
+  setHeadSoccerPeerInput: Dispatch<SetStateAction<{ side: 0 | 1; input: HeadSoccerInput; seq: number } | null>>;
+  setHeadSoccerSyncSnapshot: Dispatch<SetStateAction<{ seq: number; sim: HeadSoccerSimulation } | null>>;
+  setPokerGameState: Dispatch<SetStateAction<PokerGameState | null>>;
+  setBlackjackGameState: Dispatch<SetStateAction<BlackjackGameState | null>>;
+  setMatchResponses: Dispatch<SetStateAction<RoomMatchResponsesState | null>>;
+  peerHeadLooksRef: MutableRefObject<Record<string, StadiumHeadLookPayload>>;
 }
 
 export function useRoomLifecycleActions(p: UseRoomLifecycleActionsParams) {
@@ -298,6 +322,20 @@ export function useRoomLifecycleActions(p: UseRoomLifecycleActionsParams) {
     cur.setVideoState(INITIAL_VIDEO_STATE);
     cur.setCloudFrame(null);
     cur.setCloudState(null);
+    /* ── Estadio y juegos: limpiar al cambiar/salir de sala ── */
+    cur.setStadiumState(null);
+    cur.setLastStadiumReaction(null);
+    cur.setStadiumNotice(null);
+    cur.setPinturilloState(null);
+    cur.setPoolGameState(null);
+    cur.setChapasGameState(null);
+    cur.setHeadSoccerGameState(null);
+    cur.setHeadSoccerPeerInput(null);
+    cur.setHeadSoccerSyncSnapshot(null);
+    cur.setPokerGameState(null);
+    cur.setBlackjackGameState(null);
+    cur.setMatchResponses(null);
+    cur.peerHeadLooksRef.current = {};
   }, []);
 
   const handleSwitchActiveRoom = (targetRoomId: string, customName?: string) => {

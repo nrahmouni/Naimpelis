@@ -470,8 +470,17 @@ export function useAppController() {
     profile, isTvMode,
   });
 
-  const canChangeMedia = sessionMode === 'solo' || true;
-  const canControlRoom = true;
+  const isCoHostOrMod = roomState.participants.some(
+    (p) => p.id === currentUser.id && (p.role === 'host' || p.role === 'mod')
+  );
+  const canControlRoom =
+    sessionMode === 'solo' ||
+    !roomState.hostOnlyControl ||
+    isHostUser ||
+    roomState.creatorId === currentUser.id ||
+    roomState.hostId === currentUser.id ||
+    isCoHostOrMod;
+  const canChangeMedia = canControlRoom;
   const voiceChat = useGameVoiceChat({
     roomId,
     currentUserId: currentUser.id,
@@ -939,6 +948,20 @@ export function useAppController() {
     showHostLockNotice,
     scrollDesktopToPlayer,
     handleSyncPlayerAction: playback.handleSyncPlayerAction,
+    /* ── Estadio y juegos ── */
+    setStadiumState: roomState.setStadiumState,
+    setLastStadiumReaction: roomState.setLastStadiumReaction,
+    setStadiumNotice: roomState.setStadiumNotice,
+    setPinturilloState: roomState.setPinturilloState,
+    setPoolGameState: roomState.setPoolGameState,
+    setChapasGameState: roomState.setChapasGameState,
+    setHeadSoccerGameState: roomState.setHeadSoccerGameState,
+    setHeadSoccerPeerInput: roomState.setHeadSoccerPeerInput,
+    setHeadSoccerSyncSnapshot: roomState.setHeadSoccerSyncSnapshot,
+    setPokerGameState: roomState.setPokerGameState,
+    setBlackjackGameState: roomState.setBlackjackGameState,
+    setMatchResponses: roomState.setMatchResponses,
+    peerHeadLooksRef: roomState.peerHeadLooksRef,
   });
 
   upgradeSoloToPartyRef.current = lifecycle.upgradeSoloToPartyRoom;

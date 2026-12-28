@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { socketService } from '../services/socket';
 import { triggerHaptic } from '../utils/haptics';
 import { INITIAL_VIDEO_STATE } from '../utils/appSessionHelpers';
@@ -472,4 +472,24 @@ export function usePlaybackOrchestrator(opts: UsePlaybackOrchestratorOptions) {
     handleCloseAllSecondaryStreams: stableCloseAllSecondaryStreams,
     handlePlayClipboxMedia: stablePlayClipboxMedia,
   };
+
+  // Cleanup on unmount: cancel timers and abort in-flight extractions
+  useEffect(() => {
+    return () => {
+      if (langNoticeTimerRef.current) {
+        clearTimeout(langNoticeTimerRef.current);
+        langNoticeTimerRef.current = null;
+      }
+      for (const ref of [extractionAbortRef, multiPresetAbortRef, secondaryExtractAbortRef]) {
+        if (ref.current) {
+          try {
+            ref.current.abort();
+          } catch {
+            // ignore
+          }
+          ref.current = null;
+        }
+      }
+    };
+  }, []);
 }
