@@ -16,6 +16,7 @@ import type {
   SpanishTdtChannel,
   TvEpisodeItem,
   TvSeriesDetails,
+  TvRemoteCommandType,
   VideoState,
 } from '../types';
 import type {
@@ -25,6 +26,7 @@ import type {
 import type { ActiveSportsMatchMeta } from '../hooks/useLiveSportsMatchDetails';
 import type { GameVoiceChatState } from '../hooks/useGameVoiceChat';
 import type { ActiveMovieContext } from './MoviePlaybackDock';
+import type { FootballMatchDetails } from '../typesMediaAndSports';
 import type { CatalogSection } from './MediaCatalogHub';
 import type { WorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
@@ -101,7 +103,7 @@ interface PlayerStageContainerProps {
   isPlayerMinimized: boolean;
   activeSportsMatch: ActiveSportsMatchMeta | null;
   showLiveMatchDock: boolean;
-  activeMatchDetails: any;
+  activeMatchDetails: FootballMatchDetails | null;
   loadingActiveMatchDetails: boolean;
   loadingItemId: string | null;
   activeMovieContext: ActiveMovieContext | null;
@@ -113,7 +115,7 @@ interface PlayerStageContainerProps {
   onClosePlayer: () => void;
   onCancelExtraction: () => void;
   onOpenSmartTvModal: () => void;
-  onSendTvRemoteCommand: (cmd: any) => void;
+  onSendTvRemoteCommand: (cmd: TvRemoteCommandType) => void;
   onOpenFriendsModal: () => void;
   onSendDirectRoomInvite: (f: { friendId: string; name: string; friendCode?: string }) => void;
   onSendMessage: (txt: string) => void;
@@ -121,7 +123,7 @@ interface PlayerStageContainerProps {
   onOpenInCloudBrowser: (targetUrl: string) => void;
   onToggleFloatingChat: () => void;
   onOpenCatalogSection: (sec: CatalogSection) => void;
-  onSyncAction: (type: any, patch: any) => void;
+  onSyncAction: (action: 'play' | 'pause' | 'seek' | 'change_url', patch: Partial<VideoState>) => void;
   onSelectTrack: (idx: number, seekSec?: number) => void;
   onAutoSwitchBackupTrack?: (reason?: string, atSec?: number) => void | boolean | Promise<boolean>;
   onPromoteCloudStreamToNative: (rawUrl: string) => void;
@@ -132,12 +134,12 @@ interface PlayerStageContainerProps {
   onRefreshMatchDetails: () => void;
   onCloseMatchDock: () => void;
   onShowMatchDock: () => void;
-  onSelectEpisode: (series: TvSeriesDetails, episode: TvEpisodeItem, pLang?: any) => void;
+  onSelectEpisode: (series: TvSeriesDetails, episode: TvEpisodeItem, pLang?: string) => void;
   onSelectProviderEpisode?: (
     episode: ProviderSeriesEpisodeItem,
     info: ProviderSeriesInfoResult
   ) => void;
-  onSelectMovie: (movieItem: CatalogMovie, pLang?: any) => void;
+  onSelectMovie: (movieItem: CatalogMovie, pLang?: string) => void;
   onSelectChannel: (ch: SpanishTdtChannel, progHint?: string) => void;
   onReopenPlayer: () => void;
   onStopRoomPlayback: () => void;

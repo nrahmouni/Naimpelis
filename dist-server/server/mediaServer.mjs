@@ -26813,7 +26813,7 @@ function recordFailure(error) {
     perfMonitor.recordRangeMismatch();
   }
   if (count === 1 || count % 25 === 0) {
-    console.warn("[TurboStream]", reason, "count", count);
+    if (process.env.NODE_ENV !== "production") console.warn("[TurboStream]", reason, "count", count);
   }
 }
 var active = 0;

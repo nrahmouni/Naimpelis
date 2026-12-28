@@ -263,6 +263,8 @@ const FOOTER_HIDDEN_WORLDS = new Set<WorldId>([
   'world2code',
   'cinestudio',
   'reelsstudio',
+  'moneyprinter',
+  'cinetic',
 ]);
 
 /** Marketing footer: hidden on studios, players, and full-screen tool worlds. */

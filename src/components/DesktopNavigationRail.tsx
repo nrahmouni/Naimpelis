@@ -98,6 +98,7 @@ export function DesktopNavigationRail({
           { id: 'cinestudio' as const, icon: Sparkles, text: 'CineStudio' },
           { id: 'reelsstudio' as const, icon: Video, text: 'ReelsStudio' },
           { id: 'moneyprinter' as const, icon: Video, text: 'MoneyPrinter' },
+          { id: 'cinetic' as const, icon: Sparkles, text: 'Cinetic' },
           { id: 'aichat' as const, icon: Bot, text: 'AICHAT' },
         ]
       : []),
@@ -165,7 +166,7 @@ export function DesktopNavigationRail({
         </div>
 
         <nav className="rtv-rail-group" aria-label={pickLang(lang, { es: 'Explorar', ca: 'Explorar', en: 'Explore' })}>
-          {destinations.filter(({ id }) => id !== 'cinestudio' && id !== 'reelsstudio' && id !== 'moneyprinter' && id !== 'aichat').map(renderDestination)}
+          {destinations.filter(({ id }) => id !== 'cinestudio' && id !== 'reelsstudio' && id !== 'moneyprinter' && id !== 'cinetic' && id !== 'aichat').map(renderDestination)}
         </nav>
 
         {isOwner && (
@@ -173,7 +174,7 @@ export function DesktopNavigationRail({
             <p className="rtv-rail-heading">
               {pickLang(lang, { es: 'Crear', ca: 'Crear', en: 'Create' })}
             </p>
-            {destinations.filter(({ id }) => id === 'cinestudio' || id === 'reelsstudio' || id === 'moneyprinter' || id === 'aichat').map(renderDestination)}
+            {destinations.filter(({ id }) => id === 'cinestudio' || id === 'reelsstudio' || id === 'moneyprinter' || id === 'cinetic' || id === 'aichat').map(renderDestination)}
           </nav>
         )}
 

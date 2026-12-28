@@ -220,7 +220,7 @@ async function pythonAnalysis(source: SourceManifest, input: Input, signal: Abor
       .parse(JSON.parse(stdout));
   } catch {
     signal.throwIfAborted();
-    console.warn('[CineStudio V4] Optional analyzer unavailable, using FFmpeg.');
+    if (process.env.NODE_ENV !== 'production') console.warn('[CineStudio V4] Optional analyzer unavailable, using FFmpeg.');
     return;
   }
 }

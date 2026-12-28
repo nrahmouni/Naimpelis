@@ -1179,6 +1179,7 @@ export async function resolveDeepLinkTarget(
           : 'World2Code — Mundos 3D jugables y estudio de mundos con IA',
         reelsstudio: 'ReelsStudio — Estudio 9:16 gratuito',
         moneyprinter: 'MoneyPrinter Turbo — Generador cortos 100% gratis',
+        cinetic: 'Cinetic Studio — Animación IA, música y código editable',
         especial: 'Especial Champions League — Directo y Señales Verificadas',
         mi_lista: 'Mi lista — Películas, Series y Canales Guardados',
       };

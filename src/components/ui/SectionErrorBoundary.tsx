@@ -45,7 +45,9 @@ export class SectionErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     const diagCode = computeErrorCode(error?.message || String(error || ''));
-    console.error(`[SectionErrorBoundary:${this.props.sectionName || 'section'}] ${diagCode}`, error);
+    if (import.meta.env.DEV) {
+      console.error(`[SectionErrorBoundary:${this.props.sectionName || 'section'}] ${diagCode}`, error);
+    }
     this.props.onError?.(error, info, diagCode);
   }
 

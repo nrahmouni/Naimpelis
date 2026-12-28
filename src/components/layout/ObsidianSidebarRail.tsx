@@ -72,6 +72,7 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       activeWorld === 'music' ||
       activeWorld === 'juegos' ||
       activeWorld === 'cinestudio' ||
+      activeWorld === 'cinetic' ||
       activeWorld === 'aichat' ||
       activeWorld === 'world2code' ||
       activeWorld === 'mas'
@@ -161,6 +162,11 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
     {
       id: 'moneyprinter',
       label: 'MoneyPrinter',
+      icon: Sparkles,
+    },
+    {
+      id: 'cinetic',
+      label: 'Cinetic',
       icon: Sparkles,
     },
     {

@@ -614,6 +614,8 @@ export function useDeepLinkRouter({
       nextRoute = '/reelsstudio';
     } else if (activeWorld === 'moneyprinter') {
       nextRoute = '/moneyprinter';
+    } else if (activeWorld === 'cinetic') {
+      nextRoute = '/cinetic';
     } else if (activeWorld === 'aichat') {
       nextRoute = '/aichat';
     } else if (activeWorld === 'world2code') {
@@ -750,6 +752,7 @@ export function useDeepLinkRouter({
       cinestudio: isEnDoc ? 'RiffanTV · CineStudio Pro' : 'RiffanTV · Estudio',
       reelsstudio: 'RiffanTV · ReelsStudio',
       moneyprinter: 'RiffanTV · MoneyPrinter Turbo',
+      cinetic: 'RiffanTV · Cinetic Studio',
       aichat: 'RiffanTV · AICHAT',
       world2code: 'RiffanTV · World2Code',
       especial: 'RiffanTV · Especial Champions League',

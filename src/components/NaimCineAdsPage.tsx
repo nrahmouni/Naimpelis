@@ -66,7 +66,7 @@ export const NaimCineAdsPage: React.FC<NaimCineAdsPageProps> = ({ onBack }) => {
       setExportedDone(true);
       setTimeout(() => setExportedDone(false), 3200);
     } catch (err) {
-      console.error('PNG export failed:', err);
+      if (import.meta.env.DEV) console.error('PNG export failed:', err);
     } finally {
       setExporting(false);
     }

@@ -285,7 +285,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
               <button type="button" onClick={()=>selectHandTool('sword')}><Sword size={24}/><span>{t('Espada','Espasa','Sword')}</span><small>{t('Combatir','Combatre','Fight')}</small></button>
             </div>
             <RiffiLifeStatus life={life} lang={lang}/>
-            {suggestion?.movie&&<button type="button" className="riffi-companion-cta" onClick={()=>chooseMovie(suggestion.movie!)}>{suggestion.movie.poster&&<img src={suggestion.movie.poster} alt=""/>}<span>{suggestion.movie.title}<small>{t('Película recomendada','Pel·lícula recomanada','Recommended movie')}</small></span><Play size={15}/></button>}
+            {suggestion?.movie&&<button type="button" className="riffi-companion-cta" onClick={()=>chooseMovie(suggestion.movie!)}>{suggestion.movie.poster&&<img src={suggestion.movie.poster} alt={suggestion.movie.title}/>}<span>{suggestion.movie.title}<small>{t('Película recomendada','Pel·lícula recomanada','Recommended movie')}</small></span><Play size={15}/></button>}
             {suggestion?.sports&&<button type="button" className="riffi-companion-cta" onClick={()=>{setSuggestion(null);setMenu(false);onSports();}}><Trophy size={17}/>{t('Ir a Deportes','Anar a Esports','Go to Sports')}</button>}
             <button type="button" onClick={()=>{setMenu(false);if(!stealButton())speak({text:t('No veo ningún botón apetitoso aquí.','No veig cap botó apetitós.','No tasty buttons here.')});}}> {t('Cómete un botón','Menja un botó','Eat a button')}</button>
             <button type="button" onClick={()=>{clearRoutine();record('feed');doRoutine('eat');}}>🧀 {t('Dar comida','Donar menjar','Feed')}</button>

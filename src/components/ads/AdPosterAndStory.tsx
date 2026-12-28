@@ -19,7 +19,7 @@ export const VerticalPosterAd: React.FC<AdFlyerProps> = ({ captureRef, publicUrl
       className="w-[540px] max-w-full rounded-[28px] bg-[var(--bg-obsidian)] border border-white/[0.15] p-7 sm:p-8 flex flex-col justify-between gap-6 relative overflow-hidden shadow-[0_40px_130px_rgba(0,0,0,0.96)]"
     >
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[360px] overflow-hidden">
-        <img src={cinemaHeroBackdrop} alt="" className="w-full h-full object-cover opacity-30 scale-105" />
+        <img src={cinemaHeroBackdrop} alt="" aria-hidden="true" className="w-full h-full object-cover opacity-30 scale-105" />
         <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg-obsidian)]/40 via-[var(--bg-obsidian)]/85 to-[var(--bg-obsidian)]" />
       </div>
 
@@ -174,7 +174,7 @@ export const StoryAdFlyer: React.FC<AdFlyerProps> = ({ captureRef, publicUrl, di
       ref={captureRef}
       className="w-[450px] max-w-full aspect-[9/16] rounded-[32px] bg-[var(--bg-obsidian)] border border-white/[0.15] p-6 sm:p-7 flex flex-col justify-between relative overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.95)]"
     >
-      <img src={stadiumBackdrop} alt="" className="absolute inset-0 w-full h-full object-cover opacity-25" />
+      <img src={stadiumBackdrop} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover opacity-25" />
       <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg-obsidian)]/80 via-[var(--bg-obsidian)]/90 to-[var(--bg-obsidian)]" />
       <div
         className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[380px] h-[300px] rounded-full opacity-45 blur-[90px]"

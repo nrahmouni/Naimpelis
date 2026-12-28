@@ -288,7 +288,7 @@ export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function Trail
       />
       {!showVideo && (
         <div className="rtv-trailer-video-cover">
-          {poster && <img src={poster} alt="" />}
+          {poster && <img src={poster} alt="Póster del tráiler" />}
           <div className="rtv-trailer-recovery">
             {phase === 'loading' ? (
               <>

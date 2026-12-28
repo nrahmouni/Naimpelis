@@ -821,7 +821,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {PREMIUM_GAMES.map(game => <button key={game.id} type="button" onClick={(event)=>{returnFocus.current=event.currentTarget;setPlaying(game);}} className="rtv-motion-game-card group min-w-0 overflow-hidden rounded-2xl bg-[#111116] text-left border border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
         <div className="rtv-motion-game-art relative aspect-video overflow-hidden bg-[#08080d]">
-          <img src={base+'shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'||game.id==='dragon'?'.jpg':'.svg')} alt="" loading="lazy" decoding="async" className="rtv-motion-game-image w-full h-full object-cover"/>
+          <img src={base+'shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'||game.id==='dragon'?'.jpg':'.svg')} alt={game.name} loading="lazy" decoding="async" className="rtv-motion-game-image w-full h-full object-cover"/>
           <span aria-hidden="true" className="rtv-motion-glow"/>
           <span aria-hidden="true" className="rtv-motion-game-play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
         </div>

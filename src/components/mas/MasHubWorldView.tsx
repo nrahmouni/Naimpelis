@@ -203,6 +203,21 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       accentBorder: 'hover:border-lime-400/60',
     },
     {
+      id: 'cinetic',
+      title: 'Cinetic Studio',
+      subtitle: pickLang(lang, {
+        es: 'Idea → película animada con música y código editable',
+        ca: 'Idea → pel·lícula animada amb música i codi editable',
+        en: 'Idea → animated film with music and editable code',
+      }),
+      icon: (
+        <span className="w-11 h-11 rounded-xl bg-violet-500/15 border border-violet-400/35 flex items-center justify-center text-violet-300 shrink-0">
+          <Sparkles className="w-5 h-5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-violet-400/60',
+    },
+    {
       id: 'reelsstudio',
       title: 'ReelsStudio',
       subtitle: pickLang(lang, {
@@ -415,6 +430,29 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
           </p>
         </div>
         <ChevronRight className="w-5 h-5 text-lime-300 shrink-0" />
+      </button>
+
+      <button
+        type="button"
+        data-tv-focusable="true"
+        onPointerEnter={() => onPreloadWorld?.('cinetic')}
+        onClick={(e) => handleWorldClick('cinetic', e)}
+        className="w-full min-h-[88px] p-4 rounded-2xl bg-gradient-to-r from-violet-500/18 via-[#151822] to-[#0e1016] border border-violet-400/35 hover:border-violet-400/65 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-all tv-focus-ring"
+      >
+        <span className="w-12 h-12 rounded-2xl bg-violet-500/18 border border-violet-400/40 flex items-center justify-center text-violet-300 shrink-0">
+          <Sparkles className="w-6 h-6" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-display font-bold text-lg text-white">Cinetic Studio</p>
+          <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">
+            {pickLang(lang, {
+              es: 'Idea → animación IA → música + código editable → MP4',
+              ca: 'Idea → animació IA → música + codi editable → MP4',
+              en: 'Idea → AI animation → music + editable code → MP4',
+            })}
+          </p>
+        </div>
+        <ChevronRight className="w-5 h-5 text-violet-300 shrink-0" />
       </button>
 
       <section className="space-y-3">

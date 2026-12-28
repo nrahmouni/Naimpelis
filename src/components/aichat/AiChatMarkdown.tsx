@@ -11,6 +11,24 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * Sanitizado básico de HTML para mitigar XSS en contenido generado por IA.
+ * Elimina <script>, <iframe>, <object>, <embed>, <applet>, <style>,
+ * atributos de evento on* y URLs javascript:.
+ * Nota: para producción se recomienda DOMPurify en lugar de este sanitizador casero.
+ */
+function sanitizeHtml(html: string): string {
+  return html
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
+    .replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gi, '')
+    .replace(/<embed\b[^<]*(?:(?!<\/embed>)<[^<]*)*\/>/gi, '')
+    .replace(/<applet\b[^<]*(?:(?!<\/applet>)<[^<]*)*<\/applet>/gi, '')
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+    .replace(/\bon\w+\s*=\s*("[^"]*"|'[^']*'|[^>\s]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+}
+
 function renderInline(text: string): string {
   let html = escapeHtml(text);
   html = html.replace(/`([^`]+)`/g, '<code class="aichat-inline-code">$1</code>');
@@ -132,7 +150,7 @@ export const AiChatMarkdown: React.FC<{ content: string; lang?: AppLanguage }> =
         });
       }}
     >
-      <div dangerouslySetInnerHTML={{ __html: html }} />
+      <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }} />
       {copied ? <span className="sr-only">{pickLang(lang, { es: 'Código copiado', ca: 'Codi copiat', en: 'Code copied' })}</span> : null}
     </div>
   );

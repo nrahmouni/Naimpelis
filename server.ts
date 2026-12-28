@@ -71,6 +71,7 @@ import { registerGoalVaultRoutes } from './server/routes/goalVaultRoutes.ts';
 import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
 import { registerReelsStudioRoutes } from './server/routes/reelsStudioRoutes.ts';
 import { registerMoneyPrinterRoutes } from './server/routes/moneyPrinterRoutes.ts';
+import { registerCineticRoutes } from './server/routes/cineticRoutes.ts';
 import { cleanupOrphanCineStudioTempDirs } from './server/services/cineStudioProjectService.ts';
 import { registerMarketingRoutes } from './server/routes/marketingRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
@@ -228,6 +229,7 @@ app.use(
         p.startsWith('/api/clips/') ||
         p.startsWith('/api/cinestudio/') ||
         p.startsWith('/api/reelsstudio/') || p.startsWith('/api/aichat/') ||
+        p.startsWith('/api/cinetic/') || p.startsWith('/api/moneyprinter/') ||
         p.startsWith('/api/sports/match-events/stream') ||
         p.startsWith('/api/v1/search/universal/stream') ||
         p.startsWith('/api/clean-vod')
@@ -249,6 +251,7 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/push') ||
     req.path.startsWith('/cinestudio') ||
     req.path.startsWith('/reelsstudio') || req.path.startsWith('/aichat') ||
+    req.path.startsWith('/cinetic') || req.path.startsWith('/moneyprinter') ||
     (Boolean(ENV.externalCatalogApiKey) &&
       (req.path.startsWith('/channel') || req.path.startsWith('/catalog/get_list')));
 
@@ -492,6 +495,7 @@ registerGoalVaultRoutes(app);
 registerCineStudioRoutes(app);
 registerReelsStudioRoutes(app);
 registerMoneyPrinterRoutes(app);
+registerCineticRoutes(app);
 registerAiChatRoutes(app); registerWorld2CodeRoutes(app);
 registerMarketingRoutes(app);
 registerDriveStreamRoutes(app);

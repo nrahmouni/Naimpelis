@@ -86,7 +86,7 @@ function isTimeoutError(error: unknown): boolean {
 }
 
 function warnNvidiaVisionFailure(reason: string, extra: Record<string, unknown> = {}): void {
-  console.warn('[cinestudio] nvidia vision fallback', { reason, ...extra });
+  if (process.env.NODE_ENV !== 'production') console.warn('[cinestudio] nvidia vision fallback', { reason, ...extra });
 }
 
 async function readErrorSnippet(response: Response): Promise<string> {

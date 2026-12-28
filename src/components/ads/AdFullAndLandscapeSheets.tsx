@@ -187,7 +187,7 @@ export const LandscapeBillboardAd: React.FC<AdFlyerProps> = ({ captureRef, publi
       ref={captureRef}
       className="w-[1120px] min-w-[1120px] aspect-[16/9] rounded-[32px] bg-[var(--bg-obsidian)] border border-white/[0.12] p-11 flex flex-col justify-between relative overflow-hidden shadow-[0_40px_120px_rgba(0,0,0,0.92)]"
     >
-      <img src={stadiumBackdrop} alt="" className="absolute inset-0 w-full h-full object-cover opacity-20" />
+      <img src={stadiumBackdrop} alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover opacity-20" />
       <div className="absolute inset-0 bg-gradient-to-r from-[var(--bg-obsidian)] via-[var(--bg-obsidian)]/90 to-[var(--bg-obsidian)]/70" />
 
       <div className="relative z-10 flex items-center justify-between">

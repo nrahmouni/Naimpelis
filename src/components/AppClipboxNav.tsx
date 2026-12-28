@@ -47,6 +47,7 @@ export type ClipboxTabKey =
   | 'cinestudio'
   | 'reelsstudio'
   | 'moneyprinter'
+  | 'cinetic'
   | 'aichat'
   | 'world2code'
   | 'servidores'
@@ -70,6 +71,7 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'cinestudio') return 'cinestudio';
   if (activeWorld === 'reelsstudio') return 'reelsstudio';
   if (activeWorld === 'moneyprinter') return 'moneyprinter';
+  if (activeWorld === 'cinetic') return 'cinetic';
   if (activeWorld === 'aichat') return 'aichat';
   if (activeWorld === 'world2code') return 'world2code';
   if (activeWorld === 'server') return 'servidores';
@@ -519,6 +521,12 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             Icon: Clapperboard,
           },
           {
+            world: 'cinetic' as const,
+            label: 'Cinetic Studio',
+            subtitle: pickLang(lang, { es: 'Anima la idea, monta música y edita el código', ca: 'Anima la idea, munta música i edita el codi', en: 'Animate the idea, score it, edit the code' }),
+            Icon: Clapperboard,
+          },
+          {
             world: 'aichat' as const,
             label: 'AICHAT',
             subtitle: pickLang(lang, { es: 'Chat con todas tus IAs gratuitas', ca: 'Xat amb totes les teves IAs gratuïtes', en: 'Chat with every free AI model' }),
@@ -798,6 +806,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     moreOpen ||
     activeTab === 'reelsstudio' ||
     activeTab === 'moneyprinter' ||
+    activeTab === 'cinetic' ||
     activeTab === 'aichat' ||
     activeTab === 'world2code' ||
     (isOwner && activeTab === 'music') ||
@@ -840,6 +849,16 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               es: 'Guion IA + stock + voz → MP4',
               ca: 'Guió IA + stock + veu → MP4',
               en: 'AI script + stock + voice → MP4',
+            }),
+            Icon: Clapperboard,
+          },
+          {
+            id: 'cinetic' as const,
+            label: 'Cinetic Studio',
+            subtitle: pickLang(lang, {
+              es: 'Idea → animación, música y código',
+              ca: 'Idea → animació, música i codi',
+              en: 'Idea → animation, music and code',
             }),
             Icon: Clapperboard,
           },
