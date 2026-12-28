@@ -323,6 +323,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
     <div ref={containerRef} className="relative flex items-center min-w-0 max-w-full">
       <button
         type="button"
+        data-tv-focusable="true"
         title={`${activeEntry.displayTitle} · ${activeLangInfo.title} · ${activeEntry.resLabel} · ${activeEntry.format.label}`}
         onClick={() => {
           triggerHaptic('light');
@@ -330,16 +331,15 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
         }}
         aria-expanded={drawerOpen}
         aria-haspopup="dialog"
-        className={`h-9 sm:h-10 px-2 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-bold whitespace-nowrap inline-flex items-center gap-1 sm:gap-1.5 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
+        className={`min-h-11 h-11 px-3 sm:px-3.5 rounded-full border text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center gap-1.5 min-w-0 max-w-full cursor-pointer active:scale-95 transition-all ${
           drawerOpen
             ? 'bg-[#9146FF] border-[#A78BFA]/70 text-white shadow-[0_4px_14px_rgba(145,70,255,0.4)]'
             : 'bg-[#0D0D12] hover:bg-[#14141C] border-white/[0.12] text-white'
         }`}
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
-        <span className="truncate max-w-[190px] sm:max-w-[220px]">
-          <span className="sm:hidden">{activeLangInfo.short} · {activeEntry.shortName}</span>
-          <span className="hidden sm:inline">{activeLangInfo.short} · {activeEntry.displayTitle}</span>
+        <span className="truncate min-w-0">
+          {activeLangInfo.short} · {activeEntry.displayTitle}
         </span>
         <span
           className={`font-mono text-xs tabular-nums shrink-0 ${

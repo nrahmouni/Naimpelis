@@ -1,19 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Cast,
   ChevronUp,
   Globe,
   Moon,
   PictureInPicture2,
+  Play,
   Radio,
   Scissors,
   Share2,
-  SlidersHorizontal,
   Sparkles,
-  Subtitles,
   Sun,
   Trophy,
+  Tv,
   Upload,
+  Users,
   Volume2,
   X,
 } from 'lucide-react';
@@ -29,14 +31,7 @@ import type {
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useFocusTrap } from '../../utils/useFocusTrap';
-import {
-  getEnhancerCategoryLabel,
-  getEnhancerIntensityLabel,
-  getEnhancerProfileLabel,
-  resolveEnhancerCategory,
-  type EnhancerIntensity,
-  type EnhancerProfileId,
-} from '../../utils/videoImageEnhancer';
+import { resolveEnhancerCategory } from '../../utils/videoImageEnhancer';
 import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
 import {
   PLAYER_AUDIO_PRESETS,
@@ -45,6 +40,9 @@ import {
   type PlayerAudioPresetId,
 } from '../../utils/playerAudioPresets';
 import { PlaybackDiagnostics } from './PlaybackDiagnostics';
+import { ImageEnhancerPanel } from './ImageEnhancerPanel';
+
+type SettingsTabId = 'source' | 'subs' | 'picture' | 'more';
 
 export interface PlayerProSettingsModalProps {
   isOpen: boolean;
@@ -95,7 +93,33 @@ export interface PlayerProSettingsModalProps {
   onShareCurrentMedia?: () => void;
   hasMatchContext?: boolean;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
+  isCastingToTv?: boolean;
+  hasConnectedSmartTv?: boolean;
+  batterySaverTvMode?: boolean;
+  onToggleBatterySaverTvMode?: () => void;
+  onDirectCastToTv?: () => void;
+  onOpenControlledExternalWindow?: () => void;
+  onOpenInCloudBrowser?: (url: string) => void;
+  isMobileExternal?: boolean;
+  sessionMode?: 'solo' | 'party';
+  onUpgradeSoloToParty?: () => void;
+  voiceSlot?: React.ReactNode;
 }
+
+const tabBtnClass = (active: boolean) =>
+  `min-h-11 px-3 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors tv-focus-ring ${
+    active ? 'bg-white text-black' : 'text-zinc-300 hover:text-white hover:bg-white/[0.08]'
+  }`;
+
+const choiceBtnClass = (active: boolean) =>
+  `min-h-11 px-3 rounded-xl text-xs font-semibold cursor-pointer active:scale-95 transition-all border inline-flex items-center justify-center gap-1.5 tv-focus-ring ${
+    active
+      ? 'bg-[#9146FF] border-[#A78BFA] text-white'
+      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200'
+  }`;
+
+const actionRowClass =
+  'w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-white flex items-center gap-2.5 cursor-pointer transition-colors tv-focus-ring';
 
 export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   isOpen,
@@ -146,9 +170,21 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   onShareCurrentMedia,
   hasMatchContext = false,
   videoRef,
+  isCastingToTv = false,
+  hasConnectedSmartTv = false,
+  batterySaverTvMode = false,
+  onToggleBatterySaverTvMode,
+  onDirectCastToTv,
+  onOpenControlledExternalWindow,
+  onOpenInCloudBrowser,
+  isMobileExternal = false,
+  sessionMode = 'party',
+  onUpgradeSoloToParty,
+  voiceSlot,
 }) => {
   useFocusTrap(isOpen && inStageFullscreen, onClose, proMenuRef);
   const [activeAudioPreset, setActiveAudioPreset] = useState<PlayerAudioPresetId>('flat');
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('source');
   const [inlineMounted, setInlineMounted] = useState<boolean>(isOpen && !inStageFullscreen);
   const [inlineExpanded, setInlineExpanded] = useState<boolean>(isOpen && !inStageFullscreen);
   const [inlineMaxHeight, setInlineMaxHeight] = useState<number | null>(null);
@@ -173,11 +209,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
     title: videoState.title,
     subtitle: videoState.subtitle,
   });
-  const enhancerConfig = useAppStore((s) => s.imageEnhancerByCategory[enhancerCategory]);
-  const setCategoryImageEnhancer = useAppStore((s) => s.setCategoryImageEnhancer);
-  const enhancerSplitView = useAppStore((s) => s.enhancerSplitView);
-  const setEnhancerSplitView = useAppStore((s) => s.setEnhancerSplitView);
-  const enhancerActiveEngine = useAppStore((s) => s.enhancerActiveEngine);
 
   const audioDelaySec = useAppStore((s) => s.audioDelaySec);
   const setAudioDelaySec = useAppStore((s) => s.setAudioDelaySec);
@@ -187,7 +218,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   const setLiveDvrEnabled = useAppStore((s) => s.setLiveDvrEnabled);
   const ultraLowLatencyEnabled = useAppStore((s) => s.ultraLowLatencyEnabled);
   const setUltraLowLatencyEnabled = useAppStore((s) => s.setUltraLowLatencyEnabled);
-  const setVideoFilterPreset = useAppStore((s) => s.setVideoFilterPreset);
 
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagResult, setDiagResult] = useState<{
@@ -319,6 +349,29 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
     }
   };
 
+  const openCineStudio = () => {
+    const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
+    const directPlay =
+      videoState.mode === 'hls' || videoState.mode === 'direct'
+        ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
+        : activeTrack?.sourceUrl;
+    onClose();
+    useCineStudioStore.getState().setSeedMovie({
+      id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
+      tmdbId: videoState.tmdbId,
+      mediaType: 'movie',
+      title: videoState.title || 'Película',
+      year: 'HD',
+      rating: '',
+      overview: videoState.subtitle || '',
+      poster: videoState.poster || '',
+      backdrop: videoState.backdrop || '',
+      languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
+      directPlaybackUrl: directPlay,
+    });
+    useAppStore.getState().setActiveWorld('cinestudio');
+  };
+
   useEffect(() => {
     if (inStageFullscreen) {
       setInlineMounted(false);
@@ -381,7 +434,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
       window.removeEventListener('orientationchange', measure);
       vv?.removeEventListener('resize', measure);
     };
-  }, [inStageFullscreen, inlineMounted, inlineExpanded]);
+  }, [inStageFullscreen, inlineMounted, inlineExpanded, activeTab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -417,6 +470,25 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   if (inStageFullscreen ? !isOpen : !inlineMounted) return null;
   const t = UI_COPY[lang];
 
+  const canClipMp4 =
+    (videoState.mode === 'hls' || videoState.mode === 'direct') &&
+    Boolean(onOpenInstantClip);
+  const canSummarizeMovie =
+    !videoState.isLive &&
+    !videoState.seriesMeta &&
+    !hasMatchContext &&
+    videoState.mode !== 'youtube' &&
+    Boolean(videoState.title);
+  const activeEmbedUrl =
+    videoState.tracks[videoState.activeTrackIndex]?.sourceUrl || videoState.url;
+
+  const tabs: { id: SettingsTabId; label: string }[] = [
+    { id: 'source', label: pickLang(lang, { es: 'Fuente', ca: 'Font', en: 'Source' }) },
+    { id: 'subs', label: pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' }) },
+    { id: 'picture', label: pickLang(lang, { es: 'Imagen', ca: 'Imatge', en: 'Picture' }) },
+    { id: 'more', label: pickLang(lang, { es: 'Más', ca: 'Més', en: 'More' }) },
+  ];
+
   const panelBody = (
       <div
         ref={proMenuRef}
@@ -432,21 +504,34 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             : 'rtv-settings-inline w-full rounded-2xl sm:rounded-3xl bg-[#0D101B]/95 ring-1 ring-white/[0.14] shadow-[0_18px_46px_rgba(0,0,0,0.68)]'
         }`}
       >
-        <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-xl bg-[#9146FF]/22 border border-[#A78BFA]/30 flex items-center justify-center text-[#C4B5FD] shrink-0">
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-            </div>
-            <div className="min-w-0">
-              <h3 id="naim-player-pro-settings-title" className="text-sm sm:text-base font-display font-bold text-white tracking-tight leading-snug truncate">
-                {pickLang(lang, {
-                  es: 'Ajustes rápidos',
-                  ca: 'Ajustos ràpids',
-                  en: 'Quick Settings',
-                  rif: 'Imeslalen ixfifen',
-                })}
-              </h3>
-            </div>
+        <h3 id="naim-player-pro-settings-title" className="sr-only">
+          {pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
+        </h3>
+
+        <div className="px-3 pt-3 pb-2 flex items-center gap-2 shrink-0">
+          <div
+            role="tablist"
+            aria-label={pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
+            className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto custom-scrollbar"
+          >
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`naim-settings-tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                aria-controls={`naim-settings-panel-${tab.id}`}
+                data-tv-focusable="true"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setActiveTab(tab.id);
+                }}
+                className={tabBtnClass(activeTab === tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
           <button
             type="button"
@@ -456,19 +541,57 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
               triggerHaptic('light');
               onClose();
             }}
-            className="min-h-9 px-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] flex items-center justify-center gap-1 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer shrink-0 transition-colors tv-focus-ring"
+            className="min-h-11 min-w-11 rounded-full bg-white/[0.08] hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer shrink-0 transition-colors tv-focus-ring"
             aria-label={inStageFullscreen ? t.closeModal : pickLang(lang, { es: 'Replegar ajustes', ca: 'Replegar ajustos', en: 'Collapse settings' })}
           >
-            {inStageFullscreen ? (
-              <X className="w-4 h-4" />
-            ) : (
-              <>
-                <span className="hidden sm:inline">{pickLang(lang, { es: 'Replegar', ca: 'Replegar', en: 'Hide' })}</span>
-                <ChevronUp className="w-4 h-4" />
-              </>
-            )}
+            {inStageFullscreen ? <X className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
           </button>
         </div>
+
+        {(onToggleCinemaMode || canUseNativePiPOrCast) && (
+          <div className="px-3 pb-2 flex items-center gap-2 shrink-0">
+            {onToggleCinemaMode && (
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onToggleCinemaMode();
+                }}
+                className={`min-h-11 px-3.5 rounded-full flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer tv-focus-ring ${
+                  isCinemaMode
+                    ? 'bg-amber-400/20 ring-1 ring-amber-400/45 text-amber-200'
+                    : 'bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200'
+                }`}
+              >
+                {isCinemaMode ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                )}
+                <span>{pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })}</span>
+              </button>
+            )}
+            {canUseNativePiPOrCast && (
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onClick={(e) => {
+                  onTogglePiP(e);
+                  onClose();
+                }}
+                className={`min-h-11 px-3.5 rounded-full flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer tv-focus-ring ${
+                  isInPiP
+                    ? 'bg-[#1E1633] ring-1 ring-[#9146FF]/60 text-white'
+                    : 'bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200'
+                }`}
+              >
+                <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>PiP</span>
+              </button>
+            )}
+          </div>
+        )}
 
         <div
           ref={inlineScrollRef}
@@ -477,221 +600,75 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
               ? { maxHeight: `${inlineMaxHeight}px` }
               : undefined
           }
-          className={`p-3.5 sm:p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-3.5 text-sm ${
+          className={`px-3.5 sm:px-4 pb-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar text-sm ${
             inStageFullscreen
               ? 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'
               : 'max-h-[calc(100dvh-56.25vw-184px)] sm:max-h-[min(52dvh,460px)] pb-[max(1.5rem,env(safe-area-inset-bottom))]'
           }`}
         >
-          {(() => {
-            const canClipMp4 =
-              (videoState.mode === 'hls' || videoState.mode === 'direct') &&
-              Boolean(onOpenInstantClip);
-            const canSummarizeMovie =
-              !videoState.isLive &&
-              !videoState.seriesMeta &&
-              !hasMatchContext &&
-              videoState.mode !== 'youtube' &&
-              Boolean(videoState.title);
-            const canMatchDrive = Boolean(hasMatchContext);
-            const actionCount =
-              (onToggleCinemaMode ? 1 : 0) +
-              (canUseNativePiPOrCast ? 1 : 0) +
-              (canClipMp4 ? 1 : 0) +
-              (canSummarizeMovie || canMatchDrive ? 1 : 0);
-            if (actionCount === 0) return null;
-            const spanLastOnMobile = actionCount === 3 ? 'col-span-2 sm:col-span-1' : '';
-            return (
-              <div
-                className={`grid gap-2 ${
-                  actionCount >= 4
-                    ? 'grid-cols-2'
-                    : actionCount === 3
-                      ? 'grid-cols-2 sm:grid-cols-3'
-                      : 'grid-cols-2'
-                }`}
-              >
-                {onToggleCinemaMode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      onToggleCinemaMode();
-                    }}
-                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
-                      isCinemaMode
-                        ? 'bg-amber-400/20 ring-1 ring-amber-400/45 text-amber-200'
-                        : 'bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200'
-                    }`}
-                  >
-                    {isCinemaMode ? (
-                      <Sun className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    ) : (
-                      <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    )}
-                    <span className="truncate">{pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })}</span>
-                  </button>
-                )}
-
-                {canUseNativePiPOrCast && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      onTogglePiP(e);
-                      onClose();
-                    }}
-                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
-                      isInPiP
-                        ? 'bg-[#1E1633] ring-1 ring-[#9146FF]/60 text-white'
-                        : 'bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200'
-                    }`}
-                  >
-                    <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                    <span className="truncate">PiP</span>
-                  </button>
-                )}
-
-                {canClipMp4 && onOpenInstantClip && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onClose();
-                      onOpenInstantClip();
-                    }}
-                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl bg-[#1C152E] hover:bg-[#271D40] text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
-                      !canSummarizeMovie && !canMatchDrive ? spanLastOnMobile : ''
-                    }`}
-                    title="Crear Clip MP4 (Gol o momento favorito)"
-                  >
-                    <Scissors className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span className="truncate">{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
-                  </button>
-                )}
-
-                {canSummarizeMovie && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
-                      const directPlay =
-                        videoState.mode === 'hls' || videoState.mode === 'direct'
-                          ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
-                          : activeTrack?.sourceUrl;
-                      onClose();
-                      useCineStudioStore.getState().setSeedMovie({
-                        id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
-                        tmdbId: videoState.tmdbId,
-                        mediaType: 'movie',
-                        title: videoState.title || 'Película',
-                        year: 'HD',
-                        rating: '',
-                        overview: videoState.subtitle || '',
-                        poster: videoState.poster || '',
-                        backdrop: videoState.backdrop || '',
-                        languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
-                        directPlaybackUrl: directPlay,
-                      });
-                      useAppStore.getState().setActiveWorld('cinestudio');
-                    }}
-                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${spanLastOnMobile}`}
-                    title={pickLang(lang, {
-                      es: 'Abrir esta película en CineStudio Pro',
-                      ca: 'Obrir aquesta pel·lícula a CineStudio Pro',
-                      en: 'Open this movie in CineStudio Pro',
-                    })}
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span className="truncate">CineStudio Pro</span>
-                  </button>
-                )}
-
-                {canMatchDrive && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onClose();
-                      useAppStore.getState().setActiveWorld('drive');
-                    }}
-                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${spanLastOnMobile}`}
-                    title="Abrir Mi Google Drive · Goles y Resúmenes de Partidos"
-                  >
-                    <Trophy className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                    <span className="truncate">{pickLang(lang, { es: 'Mi Drive', ca: 'El meu Drive', en: 'My Drive' })}</span>
-                  </button>
-                )}
-              </div>
-            );
-          })()}
-
-          {(videoState.tracks.length > 0 || hlsAudioTracks.length > 0 || !videoState.isLive) && (
-            <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-1.5">
-              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[#A78BFA]" />
-                <span>
-                  {pickLang(lang, {
-                    es: 'Audio y Servidor',
-                    ca: 'Àudio i Servidor',
-                    en: 'Audio & Server',
-                  })}
-                </span>
-              </div>
-
+          {activeTab === 'source' && (
+            <div
+              role="tabpanel"
+              id="naim-settings-panel-source"
+              aria-labelledby="naim-settings-tab-source"
+              className="space-y-4 pt-1"
+            >
               {!videoState.isLive &&
                 (videoState.tracks || []).some((tr) =>
                   ['ES', 'LAT', 'VOSE', 'EN'].includes(String(tr.lang || '').toUpperCase())
                 ) && (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { code: 'ES', flagCode: 'es', label: 'Castellano' },
-                        { code: 'LAT', flagCode: 'mx', label: 'Latino' },
-                        { code: 'VOSE', flagCode: 'vose', label: 'VOSE' },
-                        { code: 'EN', flagCode: 'uk', label: 'English' },
-                      ] as readonly { code: 'ES' | 'LAT' | 'VOSE' | 'EN'; flagCode: FlagCode; label: string }[]
-                    )
-                      .filter((lBtn) =>
-                        (videoState.tracks || []).some(
-                          (tr) => String(tr.lang || '').toUpperCase() === lBtn.code
-                        )
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-zinc-400">
+                      {pickLang(lang, { es: 'Idioma', ca: 'Idioma', en: 'Language' })}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { code: 'ES', flagCode: 'es', label: 'Castellano' },
+                          { code: 'LAT', flagCode: 'mx', label: 'Latino' },
+                          { code: 'VOSE', flagCode: 'vose', label: 'VOSE' },
+                          { code: 'EN', flagCode: 'uk', label: 'English' },
+                        ] as readonly { code: 'ES' | 'LAT' | 'VOSE' | 'EN'; flagCode: FlagCode; label: string }[]
                       )
-                      .map((lBtn) => {
-                        const isCurrent = activeTrackLangCode === lBtn.code;
-                        return (
-                          <button
-                            key={lBtn.code}
-                            type="button"
-                            onClick={() => {
-                              onQuickLanguageSwitch(lBtn.code);
-                              if (inStageFullscreen) onClose();
-                            }}
-                            className={`min-h-11 px-2 rounded-lg text-xs font-semibold cursor-pointer active:scale-95 transition-all border inline-flex items-center justify-center gap-1.5 ${
-                              isCurrent
-                                ? 'bg-[#9146FF] border-[#A78BFA] text-white'
-                                : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-200'
-                            }`}
-                          >
-                            <FlagBadgeSvg code={lBtn.flagCode} className="w-4 h-2.5 shrink-0" />
-                            <span>{lBtn.label}</span>
-                          </button>
-                        );
-                      })}
+                        .filter((lBtn) =>
+                          (videoState.tracks || []).some(
+                            (tr) => String(tr.lang || '').toUpperCase() === lBtn.code
+                          )
+                        )
+                        .map((lBtn) => {
+                          const isCurrent = activeTrackLangCode === lBtn.code;
+                          return (
+                            <button
+                              key={lBtn.code}
+                              type="button"
+                              data-tv-focusable="true"
+                              onClick={() => {
+                                onQuickLanguageSwitch(lBtn.code);
+                                if (inStageFullscreen) onClose();
+                              }}
+                              className={choiceBtnClass(isCurrent)}
+                            >
+                              <FlagBadgeSvg code={lBtn.flagCode} className="w-4 h-2.5 shrink-0" />
+                              <span>{lBtn.label}</span>
+                            </button>
+                          );
+                        })}
+                    </div>
                   </div>
                 )}
 
               {hlsAudioTracks.length > 0 && (
-                <div className="space-y-1.5">
-                  <label htmlFor="naim-hls-audio-select" className="block text-[11px] font-semibold text-zinc-400">
+                <div className="space-y-2">
+                  <label htmlFor="naim-hls-audio-select" className="block text-xs font-semibold text-zinc-400">
                     {t.audioTrackEmbedded}
                   </label>
                   <select
                     id="naim-hls-audio-select"
+                    data-tv-focusable="true"
                     aria-label={t.audioTrackEmbedded}
                     value={selectedHlsAudioTrack}
                     onChange={(e) => onSelectHlsAudioTrack(Number(e.target.value))}
-                    className="w-full min-h-[36px] px-3 rounded-lg bg-[#26262C] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
+                    className="w-full min-h-11 px-3 rounded-xl bg-white/[0.06] border border-white/12 text-sm font-semibold text-white outline-none cursor-pointer tv-focus-ring"
                   >
                     {hlsAudioTracks.map((tr) => (
                       <option key={tr.id} value={tr.id} className="bg-[#18181B]">
@@ -703,507 +680,359 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
               )}
 
               {videoState.tracks.length > 1 && (
-                <select
-                  aria-label={pickLang(lang, {
-                    es: 'Seleccionar servidor o canal',
-                    ca: 'Seleccionar servidor o canal',
-                    en: 'Select server or channel',
-                  })}
-                  value={videoState.activeTrackIndex}
-                  onChange={(e) => {
-                    const nextIdx = Number(e.target.value);
-                    const chosen = videoState.tracks[nextIdx];
-                    if (chosen) {
-                      onTriggerLanguagePopup({
-                        type: 'success',
-                        title: pickLang(lang, {
-                          es: `Cambiando a: ${chosen.label}`,
-                          ca: `Canviant a: ${chosen.label}`,
-                          en: `Switching to: ${chosen.label}`,
-                        }),
-                        subtitle: pickLang(lang, {
-                          es: 'Sincronizando señal de audio HD...',
-                          ca: 'Sincronitzant senyal d’àudio HD...',
-                          en: 'Syncing HD audio stream...',
-                        }),
-                      });
-                    }
-                    onSelectTrack(nextIdx, currentTime);
-                    if (inStageFullscreen) onClose();
-                  }}
-                  className="w-full min-h-[36px] px-3 rounded-lg bg-[#26262C] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
-                >
-                  {videoState.tracks.map((track, idx) => (
-                    <option key={`${track.id || 'srv'}-${idx}`} value={idx} className="bg-[#18181B]">
-                      {track.label}
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-zinc-400">
+                    {pickLang(lang, { es: 'Servidor', ca: 'Servidor', en: 'Server' })}
+                  </label>
+                  <select
+                    data-tv-focusable="true"
+                    aria-label={pickLang(lang, {
+                      es: 'Seleccionar servidor o canal',
+                      ca: 'Seleccionar servidor o canal',
+                      en: 'Select server or channel',
+                    })}
+                    value={videoState.activeTrackIndex}
+                    onChange={(e) => {
+                      const nextIdx = Number(e.target.value);
+                      const chosen = videoState.tracks[nextIdx];
+                      if (chosen) {
+                        onTriggerLanguagePopup({
+                          type: 'success',
+                          title: pickLang(lang, {
+                            es: `Cambiando a: ${chosen.label}`,
+                            ca: `Canviant a: ${chosen.label}`,
+                            en: `Switching to: ${chosen.label}`,
+                          }),
+                          subtitle: pickLang(lang, {
+                            es: 'Sincronizando señal de audio HD...',
+                            ca: 'Sincronitzant senyal d’àudio HD...',
+                            en: 'Syncing HD audio stream...',
+                          }),
+                        });
+                      }
+                      onSelectTrack(nextIdx, currentTime);
+                      if (inStageFullscreen) onClose();
+                    }}
+                    className="w-full min-h-11 px-3 rounded-xl bg-white/[0.06] border border-white/12 text-sm font-semibold text-white outline-none cursor-pointer tv-focus-ring"
+                  >
+                    {videoState.tracks.map((track, idx) => (
+                      <option key={`${track.id || 'srv'}-${idx}`} value={idx} className="bg-[#18181B]">
+                        {track.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {qualityLevels.length > 0 && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-zinc-400">{t.qualityLabel}</label>
+                  <select
+                    data-tv-focusable="true"
+                    aria-label={t.qualityLabel}
+                    value={selectedQuality}
+                    onChange={(e) => onChangeQuality(Number(e.target.value))}
+                    className="w-full min-h-11 px-3 rounded-xl bg-white/[0.06] border border-white/12 text-sm font-semibold text-white outline-none cursor-pointer tv-focus-ring"
+                  >
+                    <option value={-1}>
+                      {autoActiveHeight ? `${t.qualityAuto} (${autoActiveHeight}p)` : `${t.qualityAuto} (HD)`}
                     </option>
-                  ))}
-                </select>
+                    {qualityLevels.map((q) => (
+                      <option key={q.index} value={q.index}>
+                        {q.height}p
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-2 pt-3 border-t border-white/[0.08]">
+                <div className="flex items-center justify-between text-xs font-semibold text-white">
+                  <span className="flex items-center gap-1.5">
+                    <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{pickLang(lang, { es: 'Diálogos', ca: 'Diàlegs', en: 'Dialogue' })}</span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'off', label: pickLang(lang, { es: 'Natural', ca: 'Natural', en: 'Flat' }) },
+                      { id: 'vocal', label: pickLang(lang, { es: 'Voces +', ca: 'Veus +', en: 'Vocal +' }) },
+                      { id: 'night', label: pickLang(lang, { es: 'Noche', ca: 'Nit', en: 'Night' }) },
+                      { id: 'stadium', label: pickLang(lang, { es: 'Estadio', ca: 'Estadi', en: 'Stadium' }) },
+                    ] as const
+                  ).map((preset) => {
+                    const isActive = vocalPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => {
+                          setVocalPreset(preset.id);
+                          if (preset.id === 'vocal' && !vocalBoostEnabled) {
+                            onToggleVocalBoost();
+                          } else if (preset.id === 'off' && vocalBoostEnabled) {
+                            onToggleVocalBoost();
+                          }
+                          triggerHaptic('light');
+                        }}
+                        className={choiceBtnClass(isActive)}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-zinc-400">
+                  {pickLang(lang, {
+                    es: 'Ecualizador',
+                    ca: 'Equalitzador',
+                    en: 'Equalizer',
+                  })}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {PLAYER_AUDIO_PRESETS.map((preset) => {
+                    const selected = activeAudioPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => handleSelectAudioPreset(preset.id)}
+                        className={choiceBtnClass(selected)}
+                      >
+                        {getAudioPresetLabel(preset.id, lang)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'subs' && (
+            <div
+              role="tabpanel"
+              id="naim-settings-panel-subs"
+              aria-labelledby="naim-settings-tab-subs"
+              className="space-y-4 pt-1"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-zinc-400">
+                  {pickLang(lang, { es: 'Pista', ca: 'Pista', en: 'Track' })}
+                </p>
+                <div className="flex items-center gap-2">
+                  {activeSubId !== 'off' && (
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      disabled={isTranslatingSub}
+                      onClick={handleTranslateSubtitles}
+                      className="min-h-11 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-xs font-semibold text-emerald-300 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 tv-focus-ring"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{isTranslatingSub ? pickLang(lang, { es: 'Traduciendo...', ca: 'Traduint...', en: 'Translating...' }) : pickLang(lang, { es: 'Traducir', ca: 'Traduir', en: 'Translate' })}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => subtitleFileInputRef.current?.click()}
+                    className="min-h-11 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-semibold text-sky-300 flex items-center gap-1.5 cursor-pointer tv-focus-ring"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>.SRT / .VTT</span>
+                  </button>
+                </div>
+              </div>
+
+              <select
+                data-tv-focusable="true"
+                aria-label={pickLang(lang, { es: 'Pista de subtítulos', ca: 'Pista de subtítols', en: 'Subtitle track' })}
+                value={activeSubId}
+                onChange={(e) => onSelectSubtitleTrack(e.target.value)}
+                className="w-full min-h-11 px-3 rounded-xl bg-white/[0.06] border border-white/12 text-sm font-semibold text-white outline-none cursor-pointer tv-focus-ring"
+              >
+                <option value="off">
+                  {pickLang(lang, {
+                    es: 'Subtítulos desactivados',
+                    ca: 'Subtítols desactivats',
+                    en: 'Subtitles off',
+                  })}
+                </option>
+                {subtitleTracks.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.label}
+                  </option>
+                ))}
+              </select>
+
+              {activeSubId !== 'off' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => setSubtitleOffsetSec((s) => Number((s - 0.5).toFixed(1)))}
+                        className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-xs text-white cursor-pointer tv-focus-ring"
+                      >
+                        -0.5s
+                      </button>
+                      <span className="font-mono text-xs text-sky-300 min-w-[48px] text-center">
+                        {subtitleOffsetSec >= 0 ? `+${subtitleOffsetSec}s` : `${subtitleOffsetSec}s`}
+                      </span>
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => setSubtitleOffsetSec((s) => Number((s + 0.5).toFixed(1)))}
+                        className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-xs text-white cursor-pointer tv-focus-ring"
+                      >
+                        +0.5s
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {(['sm', 'md', 'lg'] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          data-tv-focusable="true"
+                          onClick={() => setSubtitleSize(sz)}
+                          className={`min-h-11 min-w-11 rounded-xl text-xs font-bold uppercase cursor-pointer tv-focus-ring ${
+                            subtitleSize === sz
+                              ? 'bg-[#9146FF] text-white'
+                              : 'bg-white/[0.06] text-zinc-300'
+                          }`}
+                        >
+                          {sz === 'sm' ? 'S' : sz === 'md' ? 'M' : 'L'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {setSubtitleTimingRate && !videoState.isLive && (
+                    <div className="space-y-2 pt-2 border-t border-white/[0.08]">
+                      <label className="text-xs text-zinc-300 flex items-center justify-between gap-2">
+                        {pickLang(lang,{es:'Desfase progresivo',ca:'Desfasament progressiu',en:'Progressive subtitle drift'})}
+                        <span className="tabular-nums">{(subtitleTimingRate*100).toFixed(2)}%</span>
+                      </label>
+                      <input
+                        data-tv-focusable="true"
+                        aria-label={pickLang(lang,{es:'Corrección de velocidad de subtítulos',ca:'Correcció de velocitat dels subtítols',en:'Subtitle timing rate'})}
+                        type="range"
+                        min={0.9}
+                        max={1.1}
+                        step={0.0005}
+                        value={subtitleTimingRate}
+                        onChange={e=>setSubtitleTimingRate(Number(e.target.value))}
+                        className="w-full h-8 accent-violet-400 tv-focus-ring"
+                      />
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        className="min-h-11 w-full rounded-xl bg-white/10 text-xs font-semibold tv-focus-ring"
+                        onClick={()=>{setSubtitleTimingRate(1);setSubtitleOffsetSec(0);}}
+                      >
+                        {pickLang(lang,{es:'Restablecer sincronización',ca:'Restablir sincronització',en:'Reset sync'})}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-300">
+                    <span>{pickLang(lang, { es: 'Color / Fondo', ca: 'Color / Fons', en: 'Color / Box' })}</span>
+                    <div className="flex items-center gap-2">
+                      {(['#FFFFFF', '#FDE047', '#38BDF8'] as const).map((clr) => (
+                        <button
+                          key={clr}
+                          type="button"
+                          data-tv-focusable="true"
+                          onClick={() => setSubtitleStyle({ fontColor: clr })}
+                          className={`w-8 h-8 rounded-full border-2 cursor-pointer tv-focus-ring ${
+                            subtitleStyle.fontColor === clr ? 'border-white scale-110' : 'border-white/30'
+                          }`}
+                          style={{ backgroundColor: clr }}
+                          aria-label={`${pickLang(lang, { es: 'Color subtítulos', ca: 'Color subtítols', en: 'Subtitle color' })} ${clr}`}
+                        />
+                      ))}
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() =>
+                          setSubtitleStyle({
+                            bgOpacity: subtitleStyle.bgOpacity > 0.15 ? 0 : 0.35,
+                          })
+                        }
+                        className="min-h-11 px-3 rounded-xl bg-white/10 text-xs font-semibold text-white cursor-pointer tv-focus-ring"
+                      >
+                        {pickLang(lang, { es: 'Caja', ca: 'Caixa', en: 'Box' })}: {subtitleStyle.bgOpacity > 0.15 ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() =>
+                      setSubtitleStyle({
+                        textOpacity: (subtitleStyle.textOpacity ?? 0.82) < 0.95 ? 1 : 0.82,
+                      })
+                    }
+                    className="min-h-11 px-3 rounded-xl bg-white/10 text-xs font-semibold text-white cursor-pointer tv-focus-ring"
+                  >
+                    {(subtitleStyle.textOpacity ?? 0.82) < 0.95 ? '82%' : '100%'}
+                  </button>
+                </div>
+              )}
+
+              {!videoState.isLive && (
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/[0.08] text-xs">
+                  <span className="text-zinc-300 font-medium">
+                    {pickLang(lang, { es: 'Sync sala', ca: 'Sync sala', en: 'Room sync' })}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      onClick={() => setSyncOffsetMs(syncOffsetMs - 50)}
+                      className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-white cursor-pointer tv-focus-ring"
+                    >
+                      -50ms
+                    </button>
+                    <span className="font-mono text-zinc-200 min-w-[56px] text-center">
+                      {syncOffsetMs >= 0 ? `+${syncOffsetMs}ms` : `${syncOffsetMs}ms`}
+                    </span>
+                    <button
+                      type="button"
+                      data-tv-focusable="true"
+                      onClick={() => setSyncOffsetMs(syncOffsetMs + 50)}
+                      className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-white cursor-pointer tv-focus-ring"
+                    >
+                      +50ms
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           )}
 
-          <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <Subtitles className="w-3.5 h-3.5 text-sky-400" />
-                <span>
-                  {pickLang(lang, {
-                    es: 'Subtítulos',
-                    ca: 'Subtítols',
-                    en: 'Subtitles',
-                  })}
-                </span>
-              </span>
-              <div className="flex items-center gap-1.5">
-                {activeSubId !== 'off' && (
-                  <button
-                    type="button"
-                    disabled={isTranslatingSub}
-                    onClick={handleTranslateSubtitles}
-                    className="min-h-[28px] px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-[10px] font-bold text-emerald-300 flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                    title="Traducir subtítulos activos a español con IA"
-                  >
-                    <Sparkles className="w-3 h-3 text-emerald-400" />
-                    <span>{isTranslatingSub ? 'Traduciendo...' : 'Traducir (IA)'}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => subtitleFileInputRef.current?.click()}
-                  className="min-h-[28px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-[10px] font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
-                >
-                  <Upload className="w-3 h-3" />
-                  <span>.SRT / .VTT</span>
-                </button>
-              </div>
-            </div>
-
-            <select
-              aria-label={pickLang(lang, { es: 'Pista de subtítulos', ca: 'Pista de subtítols', en: 'Subtitle track' })}
-              value={activeSubId}
-              onChange={(e) => onSelectSubtitleTrack(e.target.value)}
-              className="w-full min-h-11 px-2.5 rounded-lg bg-[#26262C] border border-white/15 text-[11px] font-semibold text-white outline-none cursor-pointer"
+          {activeTab === 'picture' && (
+            <div
+              role="tabpanel"
+              id="naim-settings-panel-picture"
+              aria-labelledby="naim-settings-tab-picture"
+              className="space-y-4 pt-1"
             >
-              <option value="off">
-                {pickLang(lang, {
-                  es: 'Subtítulos desactivados',
-                  ca: 'Subtítols desactivats',
-                  en: 'Subtitles off',
-                })}
-              </option>
-              {subtitleTracks.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.label}
-                </option>
-              ))}
-            </select>
-
-            {activeSubId !== 'off' && (
-              <div className="space-y-1.5 pt-0.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setSubtitleOffsetSec((s) => Number((s - 0.5).toFixed(1)))}
-                      className="min-h-[30px] px-2 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-[10px] text-white cursor-pointer"
-                    >
-                      -0.5s
-                    </button>
-                    <span className="font-mono text-[10px] text-sky-300 min-w-[40px] text-center">
-                      {subtitleOffsetSec >= 0 ? `+${subtitleOffsetSec}s` : `${subtitleOffsetSec}s`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSubtitleOffsetSec((s) => Number((s + 0.5).toFixed(1)))}
-                      className="min-h-[30px] px-2 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-[10px] text-white cursor-pointer"
-                    >
-                      +0.5s
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    {(['sm', 'md', 'lg'] as const).map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        onClick={() => setSubtitleSize(sz)}
-                        className={`min-h-[30px] min-w-[30px] rounded-lg text-[10px] font-bold uppercase cursor-pointer ${
-                          subtitleSize === sz
-                            ? 'bg-[#9146FF] text-white'
-                            : 'bg-white/[0.06] text-zinc-300'
-                        }`}
-                      >
-                        {sz === 'sm' ? 'S' : sz === 'md' ? 'M' : 'L'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {setSubtitleTimingRate && !videoState.isLive && <div className="rounded-lg border border-white/10 p-2 space-y-2">
-                  <label className="text-xs text-zinc-300 flex items-center justify-between gap-2">{pickLang(lang,{es:'Desfase progresivo',ca:'Desfasament progressiu',en:'Progressive subtitle drift'})}<span className="tabular-nums">{(subtitleTimingRate*100).toFixed(2)}%</span></label>
-                  <input aria-label={pickLang(lang,{es:'Corrección de velocidad de subtítulos',ca:'Correcció de velocitat dels subtítols',en:'Subtitle timing rate'})} type="range" min={0.9} max={1.1} step={0.0005} value={subtitleTimingRate} onChange={e=>setSubtitleTimingRate(Number(e.target.value))} className="w-full h-8 accent-violet-400"/>
-                  <button type="button" className="min-h-11 w-full rounded-lg bg-white/10 text-xs" onClick={()=>{setSubtitleTimingRate(1);setSubtitleOffsetSec(0);}}>{pickLang(lang,{es:'Restablecer sincronización',ca:'Restablir sincronització',en:'Reset sync'})}</button>
-                </div>}
-                <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-300">
-                  <span>{pickLang(lang, { es: 'Color / Fondo', ca: 'Color / Fons', en: 'Color / Box' })}</span>
-                  <div className="flex items-center gap-1">
-                    {(['#FFFFFF', '#FDE047', '#38BDF8'] as const).map((clr) => (
-                      <button
-                        key={clr}
-                        type="button"
-                        onClick={() => setSubtitleStyle({ fontColor: clr })}
-                        className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
-                          subtitleStyle.fontColor === clr ? 'border-white scale-110' : 'border-white/30'
-                        }`}
-                        style={{ backgroundColor: clr }}
-                        aria-label={`${pickLang(lang, { es: 'Color subtítulos', ca: 'Color subtítols', en: 'Subtitle color' })} ${clr}`}
-                      />
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSubtitleStyle({
-                          bgOpacity: subtitleStyle.bgOpacity > 0.15 ? 0 : 0.35,
-                        })
-                      }
-                      className="px-2 py-0.5 rounded-md bg-white/10 text-[10px] font-semibold text-white cursor-pointer"
-                    >
-                      {pickLang(lang, { es: 'Caja', ca: 'Caixa', en: 'Box' })}: {subtitleStyle.bgOpacity > 0.15 ? 'ON' : 'OFF'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSubtitleStyle({
-                          textOpacity: (subtitleStyle.textOpacity ?? 0.82) < 0.95 ? 1 : 0.82,
-                        })
-                      }
-                      className="px-2 py-0.5 rounded-md bg-white/10 text-[10px] font-semibold text-white cursor-pointer"
-                    >
-                      {(subtitleStyle.textOpacity ?? 0.82) < 0.95 ? '82%' : '100%'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {!videoState.isLive && (
-              <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-white/[0.06] text-[10px]">
-                <span className="text-zinc-300 font-medium">
-                  {pickLang(lang, {
-                    es: 'Sync sala',
-                    ca: 'Sync sala',
-                    en: 'Room sync',
-                  })}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setSyncOffsetMs(syncOffsetMs - 50)}
-                    className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 font-mono text-white cursor-pointer"
-                  >
-                    -50ms
-                  </button>
-                  <span className="font-mono text-zinc-200 min-w-[46px] text-center">
-                    {syncOffsetMs >= 0 ? `+${syncOffsetMs}ms` : `${syncOffsetMs}ms`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSyncOffsetMs(syncOffsetMs + 50)}
-                    className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 font-mono text-white cursor-pointer"
-                  >
-                    +50ms
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="p-2 rounded-xl bg-white/[0.035] border border-white/[0.08] space-y-2">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs font-semibold text-white">
-                <span className="flex items-center gap-1.5">
-                  <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{pickLang(lang, { es: 'Ecualización / Diálogos', ca: 'Equalització / Diàlegs', en: 'Dialogue / Audio EQ' })}</span>
-                </span>
-                <span className="font-mono text-[9px] text-zinc-400 uppercase">{vocalPreset}</span>
-              </div>
-              <div className="grid grid-cols-4 gap-1">
-                {(
-                  [
-                    { id: 'off', label: pickLang(lang, { es: 'Natural', ca: 'Natural', en: 'Flat' }) },
-                    { id: 'vocal', label: pickLang(lang, { es: 'Voces +', ca: 'Veus +', en: 'Vocal +' }) },
-                    { id: 'night', label: pickLang(lang, { es: 'Noche', ca: 'Nit', en: 'Night' }) },
-                    { id: 'stadium', label: pickLang(lang, { es: 'Estadio', ca: 'Estadi', en: 'Stadium' }) },
-                  ] as const
-                ).map((preset) => {
-                  const isActive = vocalPreset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => {
-                        setVocalPreset(preset.id);
-                        if (preset.id === 'vocal' && !vocalBoostEnabled) {
-                          onToggleVocalBoost();
-                        } else if (preset.id === 'off' && vocalBoostEnabled) {
-                          onToggleVocalBoost();
-                        }
-                        triggerHaptic('light');
-                      }}
-                      className={`min-h-[28px] px-1 rounded-lg text-[10px] font-bold cursor-pointer transition-all border ${
-                        isActive
-                          ? 'bg-emerald-500/25 border-emerald-400/60 text-white'
-                          : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.06] text-zinc-300'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="text-zinc-300 font-semibold flex items-center gap-1">
-                  <Volume2 className="w-3 h-3 text-[#38BDF8]" />
-                  <span>
-                    {pickLang(lang, {
-                      es: 'Ecualizador Web Audio / Espacial',
-                      ca: 'Equalitzador Web Audio / Espacial',
-                      en: 'Web Audio EQ / Spatial',
-                    })}
-                  </span>
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {PLAYER_AUDIO_PRESETS.map((preset) => {
-                  const selected = activeAudioPreset === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSelectAudioPreset(preset.id)}
-                      className={`min-h-11 px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-white text-black border-white'
-                          : 'bg-[#09090b] hover:bg-white/10 text-zinc-200 border-white/10'
-                      }`}
-                    >
-                      {getAudioPresetLabel(preset.id, lang)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-1 pt-1 border-t border-white/[0.06]">
-              <div className="flex items-center justify-between text-[10px]">
-                <span className="text-zinc-300 font-medium flex items-center gap-1">
-                  <Radio className="w-3 h-3 text-amber-400" />
-                  <span>{pickLang(lang, { es: 'Retardo radio / TV sync', ca: 'Retard ràdio / TV sync', en: 'Radio delay sync' })}</span>
-                </span>
-                <span className="font-mono text-amber-300 font-bold">
-                  {audioDelaySec.toFixed(1)}s
-                </span>
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudioDelaySec(Math.max(0, Number((audioDelaySec - 0.5).toFixed(1))));
-                    triggerHaptic('light');
-                  }}
-                  className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 font-mono text-[10px] text-white cursor-pointer"
-                >
-                  -0.5s
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudioDelaySec(Math.max(0, Number((audioDelaySec - 2.0).toFixed(1))));
-                    triggerHaptic('light');
-                  }}
-                  className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 font-mono text-[10px] text-white cursor-pointer"
-                >
-                  -2s
-                </button>
-                <div className="flex-1 text-center font-mono text-[10px] text-zinc-300">
-                  {audioDelaySec > 0
-                    ? `+${audioDelaySec.toFixed(1)}s`
-                    : pickLang(lang, { es: 'Sin delay', ca: 'Sense retard', en: 'No delay' })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudioDelaySec(Math.min(45, Number((audioDelaySec + 0.5).toFixed(1))));
-                    triggerHaptic('light');
-                  }}
-                  className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 font-mono text-[10px] text-white cursor-pointer"
-                >
-                  +0.5s
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudioDelaySec(Math.min(45, Number((audioDelaySec + 2.0).toFixed(1))));
-                    triggerHaptic('light');
-                  }}
-                  className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 font-mono text-[10px] text-white cursor-pointer"
-                >
-                  +2s
-                </button>
-                {audioDelaySec > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAudioDelaySec(0);
-                      triggerHaptic('medium');
-                    }}
-                    className="px-1.5 py-1 rounded-md bg-amber-500/20 text-amber-300 font-mono text-[9px] cursor-pointer"
-                  >
-                    0
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {videoState.isLive && (
-              <div className="space-y-1.5 pt-1 border-t border-white/[0.06] text-[10px]">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-zinc-200 font-bold block">Live DVR (10 min)</span>
-                    <span className="text-zinc-400 text-[9px] block">
-                      {pickLang(lang, {
-                        es: 'Pausa, rebobina y usa -10s/+10s en directo',
-                        ca: 'Pausa, rebobina i usa -10s/+10s en directe',
-                        en: 'Pause, rewind, and skip -10s/+10s live',
-                      })}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !liveDvrEnabled;
-                      setLiveDvrEnabled(next);
-                      if (next && ultraLowLatencyEnabled) {
-                        setUltraLowLatencyEnabled(false);
-                      }
-                      triggerHaptic('medium');
-                    }}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold border cursor-pointer ${
-                      liveDvrEnabled
-                        ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
-                        : 'bg-white/10 border-white/10 text-zinc-300'
-                    }`}
-                  >
-                    {liveDvrEnabled ? 'DVR ON' : 'DVR OFF'}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-zinc-200 font-bold block">
-                      {pickLang(lang, {
-                        es: 'Baja Latencia (Live)',
-                        ca: 'Baixa Latència (Live)',
-                        en: 'Low Latency (Live)',
-                      })}
-                    </span>
-                    <span className="text-zinc-400 text-[9px] block">
-                      {pickLang(lang, {
-                        es: 'Reduce retraso frente a TV real',
-                        ca: 'Redueix el retard respecte a la TV real',
-                        en: 'Reduces delay compared to live broadcast',
-                      })}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {onJumpToLive && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onJumpToLive();
-                          onClose();
-                        }}
-                        className="min-h-[32px] px-2 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white cursor-pointer"
-                      >
-                        {pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live' })}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !ultraLowLatencyEnabled;
-                        setUltraLowLatencyEnabled(next);
-                        if (next && liveDvrEnabled) {
-                          setLiveDvrEnabled(false);
-                        }
-                        triggerHaptic('medium');
-                      }}
-                      className={`min-h-[32px] px-2.5 py-1 rounded-lg font-mono text-[10px] font-bold border cursor-pointer ${
-                        ultraLowLatencyEnabled
-                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-                          : 'bg-white/10 border-white/10 text-zinc-300'
-                      }`}
-                    >
-                      {ultraLowLatencyEnabled ? 'LL ON' : 'LL OFF'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/[0.06]">
+              <ImageEnhancerPanel
+                lang={lang}
+                category={enhancerCategory}
+                isNativeStream={videoState.mode === 'hls' || videoState.mode === 'direct'}
+              />
               <button
                 type="button"
-                onClick={handleShareTimestamp}
-                className="min-h-[30px] px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10px] font-bold text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Share2 className="w-3 h-3 text-[#A78BFA]" />
-                <span>{pickLang(lang, { es: 'Compartir min', ca: 'Compartir min', en: 'Share time' })}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={diagLoading}
-                onClick={handleRunDiagnostic}
-                className="min-h-[30px] px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-[10px] font-bold text-sky-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Activity className="w-3 h-3 text-sky-400" />
-                <span>
-                  {diagLoading
-                    ? pickLang(lang, { es: 'Chequeando...', ca: 'Comprovant...', en: 'Checking...' })
-                    : pickLang(lang, { es: 'Test señal', ca: 'Test senyal', en: 'Signal test' })}
-                </span>
-              </button>
-            </div>
-
-            {diagResult && (
-              <div className={`p-2 rounded-lg border text-[10px] leading-tight space-y-1 ${
-                diagResult.ok ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200' : 'bg-rose-950/40 border-rose-500/30 text-rose-200'
-              }`}>
-                <div className="flex items-center justify-between font-bold">
-                  <span>
-                    {diagResult.summary ||
-                      (diagResult.ok
-                        ? pickLang(lang, { es: 'Señal óptima', ca: 'Senyal òptim', en: 'Optimal signal' })
-                        : pickLang(lang, { es: 'Problema detectado', ca: 'Problema detectat', en: 'Issue detected' }))}
-                  </span>
-                  {typeof diagResult.latencyMs === 'number' && (
-                    <span className="font-mono text-[9px]">{diagResult.latencyMs}ms</span>
-                  )}
-                </div>
-                {diagResult.recommendation && (
-                  <p className="text-zinc-300 text-[9px]">{diagResult.recommendation}</p>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
-              <button
-                type="button"
+                data-tv-focusable="true"
                 onClick={() =>
                   setAmbilightEnabled((v) => {
                     const next = !v;
@@ -1215,195 +1044,370 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     return next;
                   })
                 }
-                className={`w-full min-h-[30px] px-2.5 rounded-lg border text-[10px] font-bold flex items-center justify-between cursor-pointer ${
+                className={`w-full min-h-11 px-3 rounded-xl border text-sm font-semibold flex items-center justify-between cursor-pointer tv-focus-ring ${
                   ambilightEnabled
                     ? 'bg-[#9146FF]/20 border-[#A78BFA]/50 text-white'
-                    : 'bg-white/[0.06] border-white/[0.08] text-zinc-300'
+                    : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
                 }`}
               >
                 <span>Ambilight</span>
-                <span className="font-mono text-[9px]">
-                  {ambilightEnabled ? 'ON' : 'OFF'}
+                <span className="font-mono text-xs">{ambilightEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'more' && (
+            <div
+              role="tabpanel"
+              id="naim-settings-panel-more"
+              aria-labelledby="naim-settings-tab-more"
+              className="space-y-1 pt-1"
+            >
+              {onDirectCastToTv && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    onClose();
+                    onDirectCastToTv();
+                  }}
+                  className={actionRowClass}
+                >
+                  <Cast size={18} aria-hidden="true" className={isCastingToTv || hasConnectedSmartTv ? "text-emerald-300" : ""}/>
+                  <span>
+                    {isCastingToTv
+                      ? pickLang(lang, { es: 'Transmitiendo a TV', ca: 'Transmetent a TV', en: 'Casting to TV' })
+                      : pickLang(lang,{es:'Enviar a TV',ca:'Enviar a TV',en:'Cast to TV'})}
+                  </span>
+                </button>
+              )}
+
+              {canSummarizeMovie && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    openCineStudio();
+                  }}
+                  className={actionRowClass}
+                >
+                  <Sparkles className="w-4 h-4 text-[#C4B5FD] shrink-0" />
+                  <span>CineStudio Pro</span>
+                </button>
+              )}
+
+              {hasConnectedSmartTv && onToggleBatterySaverTvMode && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onToggleBatterySaverTvMode();
+                  }}
+                  className={actionRowClass}
+                >
+                  <Tv className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>
+                    {batterySaverTvMode
+                      ? pickLang(lang, { es: 'Solo Mando ✓', ca: 'Només Comandament ✓', en: 'Remote Only ✓' })
+                      : pickLang(lang, { es: 'Solo Mando TV', ca: 'Només Comandament TV', en: 'TV Remote Only' })}
+                  </span>
+                </button>
+              )}
+
+              {videoState.mode === 'embed' && onOpenControlledExternalWindow && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onClose();
+                    onOpenControlledExternalWindow();
+                  }}
+                  className={actionRowClass}
+                >
+                  <Play size={18} aria-hidden="true"/>
+                  <span>
+                    {isMobileExternal
+                      ? pickLang(lang, { es: 'Abrir en pestaña', ca: 'Obrir en pestanya', en: 'Open in tab' })
+                      : pickLang(lang, { es: 'Abrir en ventana', ca: 'Obrir en finestra', en: 'Open in window' })}
+                  </span>
+                </button>
+              )}
+
+              {videoState.mode === 'embed' && onOpenInCloudBrowser && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onClose();
+                    onOpenInCloudBrowser(activeEmbedUrl);
+                  }}
+                  className={`${actionRowClass} text-emerald-300`}
+                >
+                  <Globe className="w-4 h-4 shrink-0" />
+                  <span>{pickLang(lang,{es:'Abrir navegador remoto',ca:'Obrir navegador remot',en:'Open remote browser'})}</span>
+                </button>
+              )}
+
+              {sessionMode === 'solo' && onUpgradeSoloToParty && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onClose();
+                    onUpgradeSoloToParty();
+                  }}
+                  className={actionRowClass}
+                >
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Ver con amigos',
+                      ca: 'Veure amb amics',
+                      en: 'Watch party',
+                    })}
+                  </span>
+                </button>
+              )}
+
+              {hasMatchContext && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onClose();
+                    useAppStore.getState().setActiveWorld('drive');
+                  }}
+                  className={`${actionRowClass} text-emerald-300`}
+                >
+                  <Trophy className="w-4 h-4 shrink-0" />
+                  <span>
+                    {pickLang(lang, {
+                      es: 'Mi Drive · Goles y Resúmenes',
+                      ca: 'El meu Drive · Gols i Resums',
+                      en: 'My Drive · Goals & Recaps',
+                    })}
+                  </span>
+                </button>
+              )}
+
+              {canClipMp4 && onOpenInstantClip && (
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onClose();
+                    onOpenInstantClip();
+                  }}
+                  className={actionRowClass}
+                >
+                  <Scissors className="w-4 h-4 text-[#C4B5FD] shrink-0" />
+                  <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onClick={() => {
+                  if (onShareCurrentMedia && !hasMatchContext && !videoState.isLive) {
+                    triggerHaptic('light');
+                    onClose();
+                    onShareCurrentMedia();
+                    return;
+                  }
+                  void handleShareTimestamp();
+                }}
+                className={actionRowClass}
+              >
+                <Share2 className="w-4 h-4 text-[#A78BFA] shrink-0" />
+                <span>
+                  {pickLang(lang, { es: 'Compartir enlace', ca: 'Compartir enllaç', en: 'Share link' })}
                 </span>
               </button>
 
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="font-bold text-zinc-200">
-                    {pickLang(lang, {
-                      es: 'Mejorador de imagen HDR+',
-                      ca: 'Millorador d’imatge HDR+',
-                      en: 'HDR+ Image Enhancer',
-                    })}
-                  </span>
-                  <span className="text-[9px] text-zinc-400">
-                    {getEnhancerCategoryLabel(enhancerCategory, lang)} ·{' '}
-                    {!enhancerConfig.enabled
-                      ? 'OFF'
-                      : enhancerActiveEngine === 'webgl2'
-                      ? 'GPU'
-                      : 'HD'}
-                  </span>
-                </div>
+              {voiceSlot && <div className="px-1 py-2 flex items-center">{voiceSlot}</div>}
 
-                <div className="grid grid-cols-4 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategoryImageEnhancer(enhancerCategory, { enabled: false });
-                      setVideoFilterPreset('none');
-                      if (enhancerSplitView) setEnhancerSplitView(false);
-                      triggerHaptic('light');
-                    }}
-                    className={`min-h-[30px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer truncate ${
-                      !enhancerConfig.enabled
-                        ? 'bg-[#9146FF] border-[#A78BFA] text-white'
-                        : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
-                    }`}
-                  >
-                    Original
-                  </button>
-                  {(
-                    [
-                      { id: 'auto', short: 'Auto' },
-                      { id: 'cinema_hdr', short: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }) },
-                      { id: 'sports_hdr', short: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Sports' }) },
-                      { id: 'sd_rescue', short: 'SD+' },
-                      { id: 'dehaze', short: getEnhancerProfileLabel('dehaze', lang) },
-                      { id: 'cartoon', short: getEnhancerProfileLabel('cartoon', lang) },
-                    ] as readonly { id: EnhancerProfileId; short: string }[]
-                  ).map((prof) => {
-                    const active = enhancerConfig.enabled && enhancerConfig.profile === prof.id;
-                    return (
-                      <button
-                        key={prof.id}
-                        type="button"
-                        title={getEnhancerProfileLabel(prof.id, lang)}
-                        onClick={() => {
-                          setVideoFilterPreset('none');
-                          setCategoryImageEnhancer(enhancerCategory, {
-                            enabled: true,
-                            profile: prof.id,
-                            ...(prof.id === 'dehaze' || prof.id === 'cartoon'
-                              ? { intensity: 'pro' as const, sharpnessOffset: 0, hdrOffset: 0 }
-                              : {}),
-                          });
-                          triggerHaptic('light');
-                        }}
-                        className={`min-h-[30px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer truncate ${
-                          active
-                            ? 'bg-[#9146FF] border-[#A78BFA] text-white'
-                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
-                        }`}
-                      >
-                        {prof.short}
-                      </button>
-                    );
-                  })}
+              <div className="space-y-2 pt-3 mt-2 border-t border-white/[0.08]">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-zinc-300 font-medium flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{pickLang(lang, { es: 'Retardo radio / TV sync', ca: 'Retard ràdio / TV sync', en: 'Radio delay sync' })}</span>
+                  </span>
+                  <span className="font-mono text-amber-300 font-bold">{audioDelaySec.toFixed(1)}s</span>
                 </div>
-
-                {enhancerConfig.enabled && (
-                  <div className="flex items-center gap-1 pt-0.5">
-                    {(['soft', 'pro', 'max'] as readonly EnhancerIntensity[]).map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => {
-                          setCategoryImageEnhancer(enhancerCategory, { intensity: lvl });
-                          triggerHaptic('light');
-                        }}
-                        className={`flex-1 min-h-[28px] px-1.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                          enhancerConfig.intensity === lvl
-                            ? 'bg-[#9146FF]/30 border-[#A78BFA]/70 text-white'
-                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-300'
-                        }`}
-                      >
-                        {getEnhancerIntensityLabel(lvl, lang)}
-                      </button>
-                    ))}
-                    {(videoState.mode === 'hls' || videoState.mode === 'direct') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEnhancerSplitView(!enhancerSplitView);
-                          triggerHaptic('light');
-                        }}
-                        className={`min-h-[28px] px-2 rounded-lg text-[10px] font-bold border cursor-pointer whitespace-nowrap ${
-                          enhancerSplitView
-                            ? 'bg-[#9146FF] border-[#A78BFA] text-white'
-                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-200'
-                        }`}
-                      >
-                        {pickLang(lang, { es: 'Comparar', ca: 'Comparar', en: 'Split' })}
-                      </button>
-                    )}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" data-tv-focusable="true" onClick={() => { setAudioDelaySec(Math.max(0, Number((audioDelaySec - 0.5).toFixed(1)))); triggerHaptic('light'); }} className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-xs text-white cursor-pointer tv-focus-ring">-0.5s</button>
+                  <button type="button" data-tv-focusable="true" onClick={() => { setAudioDelaySec(Math.max(0, Number((audioDelaySec - 2.0).toFixed(1)))); triggerHaptic('light'); }} className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-xs text-white cursor-pointer tv-focus-ring">-2s</button>
+                  <div className="flex-1 min-w-[72px] text-center font-mono text-xs text-zinc-300">
+                    {audioDelaySec > 0 ? `+${audioDelaySec.toFixed(1)}s` : pickLang(lang, { es: 'Sin delay', ca: 'Sense retard', en: 'No delay' })}
                   </div>
-                )}
+                  <button type="button" data-tv-focusable="true" onClick={() => { setAudioDelaySec(Math.min(45, Number((audioDelaySec + 0.5).toFixed(1)))); triggerHaptic('light'); }} className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-xs text-white cursor-pointer tv-focus-ring">+0.5s</button>
+                  <button type="button" data-tv-focusable="true" onClick={() => { setAudioDelaySec(Math.min(45, Number((audioDelaySec + 2.0).toFixed(1)))); triggerHaptic('light'); }} className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 font-mono text-xs text-white cursor-pointer tv-focus-ring">+2s</button>
+                  {audioDelaySec > 0 && (
+                    <button type="button" data-tv-focusable="true" onClick={() => { setAudioDelaySec(0); triggerHaptic('medium'); }} className="min-h-11 px-3 rounded-xl bg-amber-500/20 text-amber-300 font-mono text-xs cursor-pointer tv-focus-ring">0</button>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {!videoState.isLive && (
-              <div className="space-y-1 pt-0.5">
-                <span className="text-[10px] font-semibold text-zinc-400">
-                  {pickLang(lang, {
-                    es: 'Velocidad',
-                    ca: 'Velocitat',
-                    en: 'Speed',
-                  })}
-                </span>
-                <div className="grid grid-cols-5 gap-1">
-                  {[0.75, 1, 1.25, 1.5, 2].map((spd) => (
+              {videoState.isLive && (
+                <div className="space-y-3 pt-3 border-t border-white/[0.08] text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-zinc-200 font-semibold block">Live DVR (10 min)</span>
+                      <span className="text-zinc-400 text-xs block">
+                        {pickLang(lang, {
+                          es: 'Pausa, rebobina y usa -10s/+10s en directo',
+                          ca: 'Pausa, rebobina i usa -10s/+10s en directe',
+                          en: 'Pause, rewind, and skip -10s/+10s live',
+                        })}
+                      </span>
+                    </div>
                     <button
-                      key={spd}
                       type="button"
-                      onClick={() => onSelectSpeed(spd)}
-                      className={`min-h-[28px] rounded-lg font-mono text-[10px] font-bold cursor-pointer ${
-                        playbackSpeed === spd
-                          ? 'bg-[#9146FF] text-white'
-                          : 'bg-white/[0.06] hover:bg-white/15 text-zinc-300'
+                      data-tv-focusable="true"
+                      onClick={() => {
+                        const next = !liveDvrEnabled;
+                        setLiveDvrEnabled(next);
+                        if (next && ultraLowLatencyEnabled) setUltraLowLatencyEnabled(false);
+                        triggerHaptic('medium');
+                      }}
+                      className={`min-h-11 px-3 rounded-xl font-mono text-xs font-bold border cursor-pointer tv-focus-ring ${
+                        liveDvrEnabled
+                          ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                          : 'bg-white/10 border-white/10 text-zinc-300'
                       }`}
                     >
-                      {spd}x
+                      {liveDvrEnabled ? 'DVR ON' : 'DVR OFF'}
                     </button>
-                  ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-zinc-200 font-semibold block">
+                        {pickLang(lang, { es: 'Baja Latencia (Live)', ca: 'Baixa Latència (Live)', en: 'Low Latency (Live)' })}
+                      </span>
+                      <span className="text-zinc-400 text-xs block">
+                        {pickLang(lang, {
+                          es: 'Reduce retraso frente a TV real',
+                          ca: 'Redueix el retard respecte a la TV real',
+                          en: 'Reduces delay compared to live broadcast',
+                        })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {onJumpToLive && (
+                        <button
+                          type="button"
+                          data-tv-focusable="true"
+                          onClick={() => { onJumpToLive(); onClose(); }}
+                          className="min-h-11 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer tv-focus-ring"
+                        >
+                          {pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live' })}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => {
+                          const next = !ultraLowLatencyEnabled;
+                          setUltraLowLatencyEnabled(next);
+                          if (next && liveDvrEnabled) setLiveDvrEnabled(false);
+                          triggerHaptic('medium');
+                        }}
+                        className={`min-h-11 px-3 rounded-xl font-mono text-xs font-bold border cursor-pointer tv-focus-ring ${
+                          ultraLowLatencyEnabled
+                            ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                            : 'bg-white/10 border-white/10 text-zinc-300'
+                        }`}
+                      >
+                        {ultraLowLatencyEnabled ? 'LL ON' : 'LL OFF'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {qualityLevels.length > 0 && (
-              <div className="flex items-center justify-between pt-0.5">
-                <span className="text-[10px] font-semibold text-zinc-400">
-                  {t.qualityLabel}
-                </span>
-                <select
-                  aria-label={t.qualityLabel}
-                  value={selectedQuality}
-                  onChange={(e) => onChangeQuality(Number(e.target.value))}
-                  className="min-h-[30px] px-2.5 rounded-lg bg-black/60 border border-white/15 text-[11px] font-mono text-white outline-none cursor-pointer"
+              {!videoState.isLive && (
+                <div className="space-y-2 pt-3 border-t border-white/[0.08]">
+                  <span className="text-xs font-semibold text-zinc-400">
+                    {pickLang(lang, { es: 'Velocidad', ca: 'Velocitat', en: 'Speed' })}
+                  </span>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        data-tv-focusable="true"
+                        onClick={() => onSelectSpeed(spd)}
+                        className={`min-h-11 rounded-xl font-mono text-xs font-bold cursor-pointer tv-focus-ring ${
+                          playbackSpeed === spd
+                            ? 'bg-[#9146FF] text-white'
+                            : 'bg-white/[0.06] hover:bg-white/15 text-zinc-300'
+                        }`}
+                      >
+                        {spd}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-white/[0.08]">
+                <button
+                  type="button"
+                  data-tv-focusable="true"
+                  disabled={diagLoading}
+                  onClick={handleRunDiagnostic}
+                  className="w-full min-h-11 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-semibold text-sky-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 tv-focus-ring"
                 >
-                  <option value={-1}>
-                    {autoActiveHeight ? `${t.qualityAuto} (${autoActiveHeight}p)` : `${t.qualityAuto} (HD)`}
-                  </option>
-                  {qualityLevels.map((q) => (
-                    <option key={q.index} value={q.index}>
-                      {q.height}p
-                    </option>
-                  ))}
-                </select>
+                  <Activity className="w-3.5 h-3.5 text-sky-400" />
+                  <span>
+                    {diagLoading
+                      ? pickLang(lang, { es: 'Chequeando...', ca: 'Comprovant...', en: 'Checking...' })
+                      : pickLang(lang, { es: 'Test señal', ca: 'Test senyal', en: 'Signal test' })}
+                  </span>
+                </button>
               </div>
-            )}
 
-            {videoRef && (
-              <div className="pt-2 border-t border-white/10">
-                <PlaybackDiagnostics
-                  lang={lang}
-                  videoRef={videoRef}
-                  track={videoState.tracks[videoState.activeTrackIndex]}
-                  className="max-w-none"
-                />
-              </div>
-            )}
-          </div>
+              {diagResult && (
+                <div className={`mt-2 p-3 rounded-xl border text-xs leading-tight space-y-1 ${
+                  diagResult.ok ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200' : 'bg-rose-950/40 border-rose-500/30 text-rose-200'
+                }`}>
+                  <div className="flex items-center justify-between font-bold">
+                    <span>
+                      {diagResult.summary ||
+                        (diagResult.ok
+                          ? pickLang(lang, { es: 'Señal óptima', ca: 'Senyal òptim', en: 'Optimal signal' })
+                          : pickLang(lang, { es: 'Problema detectado', ca: 'Problema detectat', en: 'Issue detected' }))}
+                    </span>
+                    {typeof diagResult.latencyMs === 'number' && (
+                      <span className="font-mono text-xs">{diagResult.latencyMs}ms</span>
+                    )}
+                  </div>
+                  {diagResult.recommendation && (
+                    <p className="text-zinc-300 text-xs">{diagResult.recommendation}</p>
+                  )}
+                </div>
+              )}
+
+              {videoRef && (
+                <div className="pt-3 mt-2 border-t border-white/10">
+                  <PlaybackDiagnostics
+                    lang={lang}
+                    videoRef={videoRef}
+                    track={videoState.tracks[videoState.activeTrackIndex]}
+                    className="max-w-none"
+                  />
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
   );

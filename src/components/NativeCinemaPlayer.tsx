@@ -698,6 +698,17 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     onShareCurrentMedia,
     hasMatchContext: Boolean(matchContext),
     videoRef,
+    isCastingToTv,
+    hasConnectedSmartTv,
+    batterySaverTvMode,
+    onToggleBatterySaverTvMode: () => setBatterySaverTvMode((v) => !v),
+    onDirectCastToTv: handleDirectCastToTv,
+    onOpenControlledExternalWindow: openControlledExternalWindow,
+    onOpenInCloudBrowser,
+    isMobileExternal,
+    sessionMode,
+    onUpgradeSoloToParty,
+    voiceSlot: sessionMode === 'solo' ? null : stripVoiceSlot,
   });
 
   const effectiveMultiCount =

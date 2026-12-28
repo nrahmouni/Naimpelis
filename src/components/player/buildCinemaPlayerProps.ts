@@ -59,6 +59,17 @@ export function buildCinemaProSettingsProps(args: {
   onShareCurrentMedia?: () => void;
   hasMatchContext?: boolean;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
+  isCastingToTv?: boolean;
+  hasConnectedSmartTv?: boolean;
+  batterySaverTvMode?: boolean;
+  onToggleBatterySaverTvMode?: () => void;
+  onDirectCastToTv?: () => void;
+  onOpenControlledExternalWindow?: () => void;
+  onOpenInCloudBrowser?: (url: string) => void;
+  isMobileExternal?: boolean;
+  sessionMode?: 'solo' | 'party';
+  onUpgradeSoloToParty?: () => void;
+  voiceSlot?: React.ReactNode;
 }): PlayerProSettingsModalProps {
   return {
     isOpen: args.showProMenu,
@@ -108,6 +119,17 @@ export function buildCinemaProSettingsProps(args: {
     onShareCurrentMedia: args.onShareCurrentMedia,
     hasMatchContext: args.hasMatchContext,
     videoRef: args.videoRef,
+    isCastingToTv: args.isCastingToTv,
+    hasConnectedSmartTv: args.hasConnectedSmartTv,
+    batterySaverTvMode: args.batterySaverTvMode,
+    onToggleBatterySaverTvMode: args.onToggleBatterySaverTvMode,
+    onDirectCastToTv: args.onDirectCastToTv,
+    onOpenControlledExternalWindow: args.onOpenControlledExternalWindow,
+    onOpenInCloudBrowser: args.onOpenInCloudBrowser,
+    isMobileExternal: args.isMobileExternal,
+    sessionMode: args.sessionMode,
+    onUpgradeSoloToParty: args.onUpgradeSoloToParty,
+    voiceSlot: args.voiceSlot,
   };
 }
 
