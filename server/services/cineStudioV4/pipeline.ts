@@ -126,11 +126,9 @@ async function review(ask: Ask, output: string, report: QualityReport, item: Ite
     if (!result.ok) throw new Error('Revisión visual: ' + result.reason);
   } catch (error) {
     signal.throwIfAborted();
+    if (error instanceof Error && /Revisión visual:/.test(error.message)) throw error;
     const local = await localVisualQa(frames, signal);
     if (!local.ok) throw new Error('Revisión visual: ' + local.reason);
-    if (error instanceof Error && /Revisión visual:/.test(error.message) && !/IA no devolvió|Configura/i.test(error.message)) {
-      throw error;
-    }
   }
 }
 

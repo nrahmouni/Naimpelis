@@ -171,6 +171,11 @@ export function parseDiscoveryQuery(raw: string): DiscoveryIntent {
   };
 }
 
+export function inferGenresFromText(raw: string): string[] {
+  const normalized = normalizeDiscoveryText(raw);
+  return GENRE_ALIASES.filter((row) => row.patterns.some((pattern) => pattern.test(normalized))).map((row) => row.genre);
+}
+
 export function looksLikeDiscoveryQuery(raw: string): boolean {
   const intent = parseDiscoveryQuery(raw);
   if (intent.structured) return true;

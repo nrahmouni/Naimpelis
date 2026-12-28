@@ -354,13 +354,16 @@ export async function prepareSource(
         lowDisk = true;
         continue;
       }
-      report(provider + ' · Comprobando seek/range', 3);
-      const seek = await probeSeekCapability({
-        url: url.href,
-        inputArgs: args,
-        durationSec: seconds,
-        signal,
-      });
+      const wantsSelective = Boolean(input.timedSubtitlesText?.trim());
+      if (wantsSelective) report(provider + ' · Comprobando seek/range', 3);
+      const seek = wantsSelective
+        ? await probeSeekCapability({
+            url: url.href,
+            inputArgs: args,
+            durationSec: seconds,
+            signal,
+          })
+        : { seekable: true, httpRange: false, method: 'ffmpeg-seek' as const };
       const probed: ProbedCandidate = {
         candidate: c,
         provider,
