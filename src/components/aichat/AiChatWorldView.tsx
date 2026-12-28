@@ -685,7 +685,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
           {visibleProviders.map((item) => {
             const live = item.configured ? item.live : 'unconfigured';
             return (
-              <li key={item.providerId} title={localizeAiChatMessage(lang, item.detail || '')}>
+              <li key={item.providerId} data-provider={item.providerId} title={localizeAiChatMessage(lang, item.detail || '')}>
                 <span className={`aichat-dot ${live}`} aria-hidden="true" />
                 <span className="aichat-provider-name">{catalogLabel(lang, item.label)}</span>
                 <span className="aichat-provider-status">
@@ -823,7 +823,11 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               </button>
             </div>
             <div className="aichat-toolbar-center">
-              <div className="aichat-model-pill">
+              <div
+                className="aichat-model-pill"
+                data-provider={provider === 'auto' ? undefined : provider}
+                data-tier={provider === 'freeai' ? 'primary' : undefined}
+              >
                 <span className={`aichat-dot ${activeStatus}`} aria-hidden="true" />
                 <span className="aichat-model-name" aria-hidden="true">{headerModelLabel}</span>
                 <ChevronDown className="w-3.5 h-3.5 shrink-0 text-zinc-400" aria-hidden="true" />

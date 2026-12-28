@@ -72,7 +72,7 @@ Si `RIFFAN_DISCOVERY_AI_ENABLED=true` y el enriquecimiento IA falla (`aiProvider
 
 ## Cascada gratuita
 
-Orden fijo: **Groq → Cloudflare → Kaggle TPU (si está configurado y listo; si el TPU está apagado se omite al instante) → NVIDIA NIM → Kilo → OVH**. SambaNova queda fuera de la cascada por defecto de Discovery. Groq sigue siendo el primer intento para no frenar la búsqueda.
+Orden fijo: **Groq → Cloudflare → Kaggle TPU (si está configurado y listo; si el TPU está apagado se omite al instante) → FreeAI.com (`FREEAI_API_KEY`, `auto/chat:free` / `auto/coding:free`) → NVIDIA NIM → Kilo → OVH**. SambaNova queda fuera de la cascada por defecto de Discovery. Groq sigue siendo el primer intento para no frenar la búsqueda.
 
 Protecciones:
 

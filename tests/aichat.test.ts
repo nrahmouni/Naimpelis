@@ -71,6 +71,9 @@ const ENV_KEYS = [
   'OVHCLOUD_ANON_ENABLED',
   'OVHCLOUD_AI_MODEL',
   'SAMBANOVA_API_KEY',
+  'FREEAI_API_KEY',
+  'FREEAI_BASE_URL',
+  'AMD_TOKEN_FACTORY_API_KEY',
 ];
 
 const savedEnv: Record<string, string | undefined> = {};
@@ -182,7 +185,7 @@ describe('AICHAT free playground', () => {
       expect(serialized.includes(secret)).toBe(false);
     }
     expect(serialized.toLowerCase()).not.toContain('sambanova');
-    expect(payload.auto.cascade).toEqual(['kaggle', 'nvidia', 'groq', 'cloudflare', 'amd', 'kilo', 'ovhcloud']);
+    expect(payload.auto.cascade).toEqual(['kaggle', 'nvidia', 'freeai', 'groq', 'cloudflare', 'amd', 'amdfactory', 'kilo', 'ovhcloud']);
   });
 
   it('returns 400 for unknown or disabled model IDs instead of silently falling back', () => {
@@ -353,6 +356,17 @@ describe('AICHAT free playground', () => {
     expect(calls.some((url) => url.includes('nvidia.com'))).toBe(false);
   });
 
+  it('lists FreeAI in Auto when FREEAI_API_KEY is configured', () => {
+    process.env.FREEAI_API_KEY = 'freeai-test-key';
+    process.env.NVIDIA_NIM_API_KEY = 'nv';
+    const cascade = autoCascadeTargets().map((item) => item.providerId);
+    expect(cascade).toContain('freeai');
+    expect(cascade.indexOf('freeai')).toBeGreaterThan(cascade.indexOf('nvidia'));
+    const target = resolveRuntimeTarget('freeai', 'auto/chat:free');
+    expect(target?.baseUrl).toBe('https://www.freeai.com/api/v1');
+    expect(target?.modelId).toBe('auto/chat:free');
+  });
+
   it('falls through the Auto cascade when the first free provider fails', async () => {
     process.env.KAGGLE_TPU_BASE_URL = 'http://kaggle-tpu-bridge:8080/v1';
     process.env.NVIDIA_NIM_API_KEY = 'nvapi-auto-nvidia';
@@ -443,6 +457,13 @@ describe('AICHAT free playground', () => {
     expect(compared.results.every((item) => item.ok)).toBe(true);
     expect(compared.results.map((item) => item.providerUsed).sort()).toEqual(['groq', 'nvidia']);
     expect(JSON.stringify(compared)).not.toMatch(/nvapi-compare-secret|gsk_compare_secret/);
+  });
+
+  it('parses buffered SSE reasoning deltas when content is empty', () => {
+    const parser = createSseParser();
+    const chunk = `data: ${JSON.stringify({ choices: [{ delta: { reasoning: 'thought' } }] })}\n\n`;
+    const events = parser.push(chunk);
+    expect(extractDeltaContent(events[0]?.data || '')).toBe('thought');
   });
 
   it('parses buffered SSE chunks and keeps only delta.content', () => {

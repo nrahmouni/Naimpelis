@@ -41,7 +41,7 @@ Además de las 11 variables anteriores, el código en `main` (PR #23) ya incluye
    - Las 11 variables ya están guardadas en **Riffan → Environment**.
    - Para que el contenedor en ejecución las cargue, entra a la aplicación **Riffan** en Dokploy (`riffan-panel.duckdns.org`) y pulsa **Deploy / Reload** una vez.
 2. **Uso automático en CineStudio (cascada 100% gratuita):**
-   - `server/services/cineStudioFallbackAi.ts` recorre automáticamente los proveedores LLM configurados (`Kaggle TPU Bridge` si `KAGGLE_TPU_BASE_URL` está definido, con fallback inmediato si el TPU está apagado → `NVIDIA NIM` → `Groq` → `Cloudflare Workers AI` → `AMD Token Lab` si se añade). SambaNova queda omitido por defecto. Si uno devuelve error 429 (límite de peticiones) o timeout, pasa al siguiente en milisegundos sin coste alguno.
+   - `server/services/cineStudioFallbackAi.ts` recorre automáticamente los proveedores LLM configurados (`Kaggle TPU Bridge` si `KAGGLE_TPU_BASE_URL` está definido, con fallback inmediato si el TPU está apagado → `NVIDIA NIM` → `FreeAI.com` (`FREEAI_API_KEY`, ilimitado) → `Groq` → `Cloudflare Workers AI` → `AMD Token Lab` → `AMD Token Factory` si `AMD_TOKEN_FACTORY_API_KEY` está definido). SambaNova queda omitido por defecto. Si uno devuelve error 429 (límite de peticiones) o timeout, pasa al siguiente en milisegundos sin coste alguno.
    - `server/services/cineStudioFreeTts.ts` usa `SPEECHIFY_API_KEY` para narración natural y cae a TTS gratuito sin clave si se agota la cuota.
    - `server/services/cineStudioFreeStt.ts` usa `GROQ_API_KEY` (`whisper-large-v3-turbo`) para transcripción rápida gratuita.
    - `server/services/cineStudioFreeMedia.ts` usa `FREESOUND_API_KEY` para buscar y descargar efectos de sonido (SFX) libres para cada escena.

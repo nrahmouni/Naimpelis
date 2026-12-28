@@ -12,6 +12,24 @@ import {
   kaggleTpuConfigured,
   kaggleTpuModel,
 } from './kaggleTpuProvider.ts';
+import {
+  isAmdTokenFactoryFallbackUrl,
+  isAmdTokenFactoryModel,
+} from '../../shared/amdTokenFactoryModels.ts';
+import { isFreeAiFallbackUrl, isFreeAiModel } from '../../shared/freeAiModels.ts';
+import { extractOpenAiChoiceText } from '../../shared/openAiChatText.ts';
+import {
+  amdTokenFactoryApiKey,
+  amdTokenFactoryBaseUrl,
+  amdTokenFactoryConfigured,
+  amdTokenFactoryModels,
+} from './amdTokenFactoryProvider.ts';
+import {
+  freeAiApiKey,
+  freeAiBaseUrl,
+  freeAiCascadeModels,
+  freeAiConfigured,
+} from './freeAiProvider.ts';
 
 export class CineStudioFallbackAiError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -22,9 +40,11 @@ export class CineStudioFallbackAiError extends Error {
 export type FreeCascadeProviderId =
   | 'kaggle-tpu'
   | 'nvidia'
+  | 'freeai'
   | 'groq'
   | 'cloudflare'
   | 'amd'
+  | 'amd-factory'
   | 'requesty'
   | 'openrouter'
   | 'sambanova'
@@ -196,6 +216,18 @@ export function assertFreeFallbackModel(baseUrl: string, model: string): void {
       'El modelo de Kaggle TPU debe ser glm-5.3-flash o qwen3.8-27b.'
     );
   }
+  if (isFreeAiFallbackUrl(baseUrl) && !isFreeAiModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de FreeAI.com debe estar en la lista gratuita verificada ($0).'
+    );
+  }
+  if (isAmdTokenFactoryFallbackUrl(baseUrl) && !isAmdTokenFactoryModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de AMD Token Factory debe estar en la lista gratuita permitida.'
+    );
+  }
 }
 
 export function isKaggleTpuFallbackUrl(baseUrl: string): boolean {
@@ -274,6 +306,19 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
     });
   }
 
+  if (freeAiConfigured()) {
+    const apiKey = freeAiApiKey();
+    const baseUrl = freeAiBaseUrl();
+    for (const model of freeAiCascadeModels()) {
+      pushAttempt(attempts, {
+        provider: 'freeai',
+        baseUrl,
+        apiKey,
+        model,
+      });
+    }
+  }
+
   const groqKey = env('GROQ_API_KEY');
   if (groqKey) {
     pushAttempt(attempts, {
@@ -311,6 +356,19 @@ export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt
         baseUrl: 'https://api.tokenlab.amd.com/v1',
         apiKey: amdKey,
         model: secondary,
+      });
+    }
+  }
+
+  if (amdTokenFactoryConfigured()) {
+    const apiKey = amdTokenFactoryApiKey();
+    const baseUrl = amdTokenFactoryBaseUrl();
+    for (const model of amdTokenFactoryModels()) {
+      pushAttempt(attempts, {
+        provider: 'amd-factory',
+        baseUrl,
+        apiKey,
+        model,
       });
     }
   }
@@ -488,6 +546,9 @@ async function openAiCompatibleChat(
     headers['HTTP-Referer'] = env('PUBLIC_BASE_URL') || 'https://riffantv.duckdns.org';
     headers['X-Title'] = 'CineStudio';
   }
+  const maxTokens = attempt.provider === 'freeai' || attempt.provider === 'amd-factory'
+    ? Math.min(4096, Math.max(opts.maxTokens, 2048))
+    : opts.maxTokens;
   const response = await fetch(chatCompletionsUrl(attempt.baseUrl), {
     method: 'POST',
     redirect: 'error',
@@ -495,7 +556,7 @@ async function openAiCompatibleChat(
     body: JSON.stringify({
       model: attempt.model,
       messages: opts.messages,
-      max_tokens: opts.maxTokens,
+      max_tokens: maxTokens,
       temperature: 0.3,
       stream: false,
     }),
@@ -513,7 +574,7 @@ async function openAiCompatibleChat(
     throw new CineStudioFallbackAiError(status, 'El proveedor gratuito no pudo procesar la solicitud.');
   }
   let data: {
-    choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+    choices?: Array<Record<string, unknown> & { finish_reason?: string }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
   };
   try {
@@ -531,7 +592,7 @@ async function openAiCompatibleChat(
     cost: data.usage?.cost,
   }, 'cinestudio_free_cascade_request');
   const choice = data.choices?.[0];
-  const text = choice?.message?.content?.trim();
+  const text = extractOpenAiChoiceText(choice).trim();
   if (!text || choice?.finish_reason === 'length') {
     throw new CineStudioFallbackAiError(502, 'El proveedor gratuito devolvió una respuesta incompleta.');
   }

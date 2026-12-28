@@ -12,6 +12,7 @@ import {
   extractDeltaContent,
   extractFinishReason,
 } from '../../../shared/aichatSse.ts';
+import { extractOpenAiMessageText } from '../../../shared/openAiChatText.ts';
 import {
   autoCascadeTargets,
   cloudflareHealthUrl,
@@ -196,21 +197,12 @@ function usageFrom(data: { usage?: { prompt_tokens?: number; completion_tokens?:
 }
 
 function extractReply(data: {
-  choices?: Array<{ message?: { content?: unknown }; text?: string; finish_reason?: string }>;
+  choices?: Array<{ message?: Record<string, unknown>; text?: string; finish_reason?: string }>;
 }): { reply: string; finishReason: string | null } {
   const choice = data.choices?.[0];
   const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : null;
-  const content = choice?.message?.content;
-  if (typeof content === 'string') return { reply: content.trim(), finishReason };
-  if (Array.isArray(content)) {
-    return {
-      reply: content
-        .map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as { text?: unknown }).text || '') : ''))
-        .join('')
-        .trim(),
-      finishReason,
-    };
-  }
+  const reply = extractOpenAiMessageText(choice?.message);
+  if (reply) return { reply, finishReason };
   return { reply: String(choice?.text || '').trim(), finishReason };
 }
 
@@ -292,6 +284,9 @@ export function buildUpstreamChatBody(
   }
   if (isGroqGptOss(target)) {
     body.reasoning_effort = deepReasoning ? 'high' : 'low';
+  }
+  if (target.providerId === 'freeai' || target.providerId === 'amdfactory') {
+    body.max_tokens = Math.min(4096, Math.max(Number(body.max_tokens) || 0, 2048));
   }
   return body;
 }
@@ -559,7 +554,7 @@ function pickForcedTarget(provider: string | undefined, model: string | undefine
 
 function isKnownForcedProvider(value: string): value is Exclude<AiChatProviderId, 'auto'> {
   return value !== 'auto' && [
-    'kaggle', 'nvidia', 'groq', 'cloudflare', 'amd', 'requesty', 'openrouter', 'zai', 'kilo', 'vaaya', 'ovhcloud',
+    'kaggle', 'nvidia', 'freeai', 'groq', 'cloudflare', 'amd', 'amdfactory', 'requesty', 'openrouter', 'zai', 'kilo', 'vaaya', 'ovhcloud',
   ].includes(value);
 }
 

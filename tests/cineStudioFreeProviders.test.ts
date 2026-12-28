@@ -55,6 +55,9 @@ const CASCADE_KEYS = [
   'KAGGLE_TPU_API_KEY',
   'KAGGLE_TPU_MODEL',
   'SAMBANOVA_FREE_ENABLED',
+  'FREEAI_API_KEY',
+  'FREEAI_BASE_URL',
+  'AMD_TOKEN_FACTORY_API_KEY',
 ];
 
 function clearEnv() {
@@ -90,6 +93,29 @@ it('lists the expanded free cascade in the required order and skips missing keys
     'vaaya',
     'ovhcloud',
   ]);
+});
+
+it('inserts FreeAI after NVIDIA when FREEAI_API_KEY is set', () => {
+  clearEnv();
+  vi.stubEnv('NVIDIA_NIM_API_KEY', 'nv');
+  vi.stubEnv('FREEAI_API_KEY', 'freeai-key');
+  vi.stubEnv('GROQ_API_KEY', 'gq');
+  const providers = listFreeCascadeAttempts().map((attempt) => attempt.provider);
+  expect(providers.slice(0, 4)).toEqual(['nvidia', 'freeai', 'freeai', 'groq']);
+  expect(listFreeCascadeAttempts().filter((a) => a.provider === 'freeai').map((a) => a.model)).toEqual([
+    'auto/chat:free',
+    'auto/coding:free',
+  ]);
+});
+
+it('activates AMD Token Factory only when AMD_TOKEN_FACTORY_API_KEY is set', () => {
+  clearEnv();
+  vi.stubEnv('GROQ_API_KEY', 'gq');
+  vi.stubEnv('AMD_TOKEN_FACTORY_API_KEY', 'amd-factory');
+  expect(listFreeCascadeAttempts().some((a) => a.provider === 'amd-factory')).toBe(true);
+  clearEnv();
+  vi.stubEnv('GROQ_API_KEY', 'gq');
+  expect(listFreeCascadeAttempts().some((a) => a.provider === 'amd-factory')).toBe(false);
 });
 
 it('puts Kaggle TPU first, then NVIDIA, Groq, Cloudflare and AMD, and skips SambaNova by default', () => {
