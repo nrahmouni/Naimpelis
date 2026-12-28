@@ -7,9 +7,11 @@ import { analyze } from './memory.ts';
 import { director, chronicle, chooseClips, score, type Ask } from './director.ts';
 import { regions, dialogue, overlaps, recap } from './timeline.ts';
 import { render } from './render.ts';
-import { ffmpeg } from './renderProcess.ts';
 import { fetchPlotContext, resolveMusicAssetPath, resolveMusicMood } from './research.ts';
 import type { Input, SourceManifest, Segment, QualityReport, PlotContext } from './types.ts';
+import { remapSrtToLocalTimeline } from './selectiveFetch.ts';
+import { extractVisualQaFrames, localVisualQa } from './coverSelect.ts';
+import { reviewClipWithNvidiaVision } from './nvidiaVision.ts';
 import type { Job, Item } from './job.ts';
 
 export function safeMessage(e: unknown) {
@@ -108,19 +110,28 @@ async function persistAuditArtifacts(job: Job, source: SourceManifest, folder: s
 }
 
 async function review(ask: Ask, output: string, report: QualityReport, item: Item, signal: AbortSignal) {
-  const frames: string[] = [];
-  for (const p of [0.02, 0.5, 0.94]) {
-    const path = output + p + '.jpg';
-    await ffmpeg(['-ss', String((p * report.durationMs) / 1000), '-i', output, '-vf', 'scale=540:960', '-frames:v', '1', path], signal);
-    frames.push(path);
+  const frames = await extractVisualQaFrames(output, report.durationMs, signal);
+  const nvidia = await reviewClipWithNvidiaVision({ files: frames, title: item.title, signal });
+  if (nvidia) {
+    if (!nvidia.ok) throw new Error('Revisión visual: ' + nvidia.reason);
+    return;
   }
-  const result = await ask(
-    z.object({ ok: z.boolean(), reason: z.string().max(250) }),
-    'Controla legibilidad, encuadre, ausencia de errores visuales y coherencia de las tres muestras. No exijas texto en todas. Rechaza defectos claros o afirmaciones contradictorias. Responde {"ok":true,"reason":""}.',
-    { title: item.title, hook: item.hook, summary: item.summary },
-    frames,
-  );
-  if (!result.ok) throw new Error('Revisión visual: ' + result.reason);
+  try {
+    const result = await ask(
+      z.object({ ok: z.boolean(), reason: z.string().max(250) }),
+      'Controla legibilidad, encuadre, ausencia de errores visuales y coherencia de las seis muestras. No exijas texto en todas. Rechaza defectos claros o afirmaciones contradictorias. Responde {"ok":true,"reason":""}.',
+      { title: item.title, hook: item.hook, summary: item.summary },
+      frames,
+    );
+    if (!result.ok) throw new Error('Revisión visual: ' + result.reason);
+  } catch (error) {
+    signal.throwIfAborted();
+    const local = await localVisualQa(frames, signal);
+    if (!local.ok) throw new Error('Revisión visual: ' + local.reason);
+    if (error instanceof Error && /Revisión visual:/.test(error.message) && !/IA no devolvió|Configura/i.test(error.message)) {
+      throw error;
+    }
+  }
 }
 
 const dependencies = { prepareSource, analyze, director, render, review, recap, fetchPlotContext };
@@ -162,9 +173,19 @@ export async function produce(
   job.provider = source.provider;
   job.fingerprint = source.fingerprint;
 
+  const analysisInput: Input =
+    source.selective && source.timeMap?.length && input.timedSubtitlesText
+      ? {
+          ...input,
+          timedSubtitlesText: remapSrtToLocalTimeline(input.timedSubtitlesText, source.timeMap),
+          srtOffsetMs: 0,
+          srtDriftRatio: 1,
+        }
+      : input;
+
   stage('Analizando diálogos, planos y ficha de obra', 10);
   const [memory, plotContext] = await Promise.all([
-    resolvedDeps.analyze(source, input, cache, signal),
+    resolvedDeps.analyze(source, analysisInput, cache, signal),
     resolvedDeps.fetchPlotContext(input, signal).catch(() => undefined),
   ]);
 

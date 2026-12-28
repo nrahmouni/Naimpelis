@@ -109,6 +109,7 @@ import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
 import { registerMasterCatalogPublicRoutes } from './server/routes/masterCatalogPublicRoutes.ts';
 import { registerExternalCatalogExportRoutes } from './server/routes/externalCatalogExportRoutes.ts';
 import { registerUniversalSearchRoutes } from './server/routes/universalSearchRoutes.ts';
+import { registerRiffanDiscoveryRoutes } from './server/routes/riffanDiscoveryRoutes.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
@@ -444,6 +445,7 @@ registerAdminRoutes(app, {
 registerMasterCatalogPublicRoutes(app);
 registerExternalCatalogExportRoutes(app, { getPublicOrigin });
 registerUniversalSearchRoutes(app);
+registerRiffanDiscoveryRoutes(app);
 
 registerExpandedCatalogRoutes(app);
 registerReleaseAlertsRoutes(app);

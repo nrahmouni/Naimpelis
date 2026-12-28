@@ -42,6 +42,9 @@ export interface SourceManifest {
   provider: string;
   language: string;
   audioIndex?: number;
+  selective?: boolean;
+  originalDurationMs?: number;
+  timeMap?: Array<{ origStartMs: number; origEndMs: number; localStartMs: number }>;
 }
 
 export interface Cue {

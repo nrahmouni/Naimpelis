@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { amdChat, AmdTokenLabError, hasAmdTokenLab, parseAmdObject, type AmdMessage } from '../amdTokenLab.ts';
 import { cineStudioFreeCascadeChat, hasCineStudioFallbackAi } from '../cineStudioFallbackAi.ts';
+import { nvidiaVisionChat, nvidiaVisionConfigured } from './nvidiaVision.ts';
 import type { Input, LlmProvider, MovieMemory, PlotContext, Scene } from './types.ts';
 
 const id = z.string().min(1).max(64);
@@ -127,13 +128,15 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
     const canTryGemini = !preferAmdOnly && (Boolean(options.geminiCall) || hasGeminiKey());
     const vision = encodedFrames.length > 0;
     const canTryFree = !preferGeminiOnly && !vision && hasCineStudioFallbackAi();
+    const canTryNvidiaVision = vision && !preferGeminiOnly && nvidiaVisionConfigured();
 
-    if (!canTryAmd && !canTryGemini && !canTryFree) {
-      throw new Error('Configura GEMINI_API_KEY, AMD_TOKENLAB_API_KEY o un proveedor gratuito de CineStudio para ejecutar CineStudio V4.');
+    if (!canTryAmd && !canTryGemini && !canTryFree && !canTryNvidiaVision) {
+      throw new Error('Configura GEMINI_API_KEY, AMD_TOKENLAB_API_KEY, NVIDIA_NIM_API_KEY o un proveedor gratuito de CineStudio para ejecutar CineStudio V4.');
     }
 
-    const providerOrder: LlmProvider[] = [];
+    const providerOrder: Array<LlmProvider | 'nvidia'> = [];
     if (canTryAmd) providerOrder.push('amd');
+    if (canTryNvidiaVision) providerOrder.push('nvidia');
     if (canTryFree) providerOrder.push('free');
     if (canTryGemini) providerOrder.push('gemini');
 
@@ -165,6 +168,14 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
               ],
             });
             rawText = response.text;
+          } else if (provider === 'nvidia') {
+            const text = await nvidiaVisionChat({
+              files: frames,
+              signal,
+              prompt: system + '\n' + payloadText + '\nResponde solo JSON.',
+            });
+            if (!text) throw new Error('NVIDIA Vision no disponible');
+            rawText = text;
           } else if (provider === 'free') {
             const response = await cineStudioFreeCascadeChat({
               skipAmd: true,
@@ -182,7 +193,7 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
           }
 
           const parsed = schema.parse(parseAmdObject(rawText));
-          options.onProvider?.(provider);
+          options.onProvider?.(provider === 'nvidia' ? 'free' : provider);
           return parsed;
         } catch (e) {
           signal.throwIfAborted();
@@ -192,7 +203,7 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
             e instanceof AmdTokenLabError &&
             ([401, 402, 403, 503].includes(e.status) || e.message.includes('configurado'));
           if (isAmdFatal) break;
-          if (provider === 'free') break; // cascade already tried each configured free provider once
+          if (provider === 'free' || provider === 'nvidia') break;
           const amdRateLimited = provider === 'amd' && e instanceof AmdTokenLabError && e.status === 429;
           if (amdRateLimited && e instanceof AmdTokenLabError && e.retryAfterSec == null) break; // points exhausted: do not retry blindly
           if (attempt >= 2) break;

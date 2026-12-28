@@ -24,6 +24,7 @@ import {
 import { UniversalSearchAiCard } from './UniversalSearchAiCard';
 import { UniversalSearchResultsList } from './UniversalSearchResultsList';
 import { useUniversalSearch } from '../../hooks/useUniversalSearch';
+import { useRiffanDiscovery, useRiffanRecommendations } from '../../hooks/useRiffanDiscovery';
 
 export type { SearchCategoryFilter };
 
@@ -235,6 +236,8 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const remoteSeries = universalSearch.series;
   const loadingRemote = universalSearch.loading;
   const loadingExternalOnly = !universalSearch.loadingFast && universalSearch.loadingExternal;
+  const discovery = useRiffanDiscovery(cleanQuery, showOverlay);
+  const recommendations = useRiffanRecommendations(showOverlay && !hasMinQuery);
 
   // Non-blocking music enrichment: never blocks Movies/Series results or indicators
   useEffect(() => {
@@ -414,21 +417,27 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
 
   const matchedMovies = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
-    return mergeAndRankCatalogResults(remoteMovies, movies, deferredCleanQuery, {
+    const ranked = mergeAndRankCatalogResults(remoteMovies, movies, deferredCleanQuery, {
       limit: 12,
       minLocalScore: 60,
       expectedMediaType: 'movie',
     });
-  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, movies, remoteMovies]);
+    if (!discovery.active || discovery.movies.length === 0) return ranked;
+    const seen = new Set(ranked.map((item) => item.id));
+    return [...discovery.movies.filter((item) => !seen.has(item.id)), ...ranked].slice(0, 16);
+  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, movies, remoteMovies, discovery.active, discovery.movies]);
 
   const matchedSeries = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
-    return mergeAndRankCatalogResults(remoteSeries, series, deferredCleanQuery, {
+    const ranked = mergeAndRankCatalogResults(remoteSeries, series, deferredCleanQuery, {
       limit: 12,
       minLocalScore: 60,
       expectedMediaType: 'tv',
     });
-  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, series, remoteSeries]);
+    if (!discovery.active || discovery.series.length === 0) return ranked;
+    const seen = new Set(ranked.map((item) => item.id));
+    return [...discovery.series.filter((item) => !seen.has(item.id)), ...ranked].slice(0, 16);
+  }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, series, remoteSeries, discovery.active, discovery.series]);
 
   const matchedSports = useMemo(() => {
     if (!deferredHasMinQuery || !deferredNormQuery) return [];
@@ -808,6 +817,31 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                             className="min-h-10 px-3.5 rounded-xl bg-white/[0.06] hover:bg-[#9146FF]/25 border border-white/[0.09] hover:border-[#9146FF]/55 text-xs font-semibold text-zinc-100 cursor-pointer transition-colors"
                           >
                             {term}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {recommendations.length > 0 && (
+                    <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] space-y-3">
+                      <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                        {pickLang(lang, { es: 'Para ti', ca: 'Per a tu', en: 'For you' })}
+                      </span>
+                      <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                        {recommendations.slice(0, 8).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('light');
+                              if (item.mediaType === 'tv') onOpenSeriesPage(item);
+                              else onOpenMovieDetails(item);
+                            }}
+                            className="w-16 shrink-0 text-left cursor-pointer"
+                          >
+                            <img src={item.poster} alt="" className="w-16 h-24 object-cover rounded-lg bg-white/5" />
+                            <span className="mt-1 block text-[10px] text-zinc-300 line-clamp-2">{item.title}</span>
                           </button>
                         ))}
                       </div>
