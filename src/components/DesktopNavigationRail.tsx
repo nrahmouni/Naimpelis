@@ -8,6 +8,7 @@ import {
   Home,
   Keyboard,
   Bot,
+  Box,
   Music,
   PanelLeftClose,
   PanelLeftOpen,
@@ -90,6 +91,7 @@ export function DesktopNavigationRail({
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
     { id: 'music', icon: Music, text: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
     { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
+    { id: 'world2code', icon: Box, text: 'World2Code' },
     ...(isOwner
       ? [
           { id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },

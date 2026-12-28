@@ -260,6 +260,7 @@ const FOOTER_HIDDEN_WORLDS = new Set<WorldId>([
   'sala',
   'trailers',
   'aichat',
+  'world2code',
   'cinestudio',
   'reelsstudio',
 ]);

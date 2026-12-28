@@ -1,0 +1,44 @@
+{
+  "fps": 24,
+  "frames": 360,
+  "jobs": [
+    {
+      "title": "Circuit pass 1",
+      "start_frame": 0,
+      "frames_used": 144,
+      "anchor": "first.png",
+      "anchor_sha256": "f607368a5d6b6acb65731d1fbce1d52a287c11295160d25c256feb7d0a7266f1",
+      "seed": 823164,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "Generate a video from the first-frame reference image and the sequence of proxy frames. Use the first frame to establish the identities, appearance, clothing, materials, textures, and overall visual style of the people, objects, and scene. Use the proxy sequence to determine actions, spatial relationships, and camera changes.\nFollow the temporal changes in the proxy closely. Match the poses, positions, movement directions, speeds, action timing, interactions, occlusions, and camera motion of the people and objects. Starts, stops, and turns must stay synchronized with the corresponding proxy frames. Do not introduce additional actions, camera movements, or scene cuts.\nMaintain the identities and appearance established by the first frame throughout the proxy-driven motion. Preserve appearance when people or objects move, become occluded, and reappear. Newly revealed regions should naturally continue the visual style of the first frame. Preserving that style does not mean keeping poses, viewpoints, or composition fixed.\nUse the semantic and geometric information in the proxy without copying its illustrative colors, depth visualization, or simplified rendering into the output. Keep the video temporally coherent, with natural motion and consistent appearance.\n\nBright sunny summer afternoon. One uninterrupted rear chase shot of the glossy red supercar with its single white center racing stripe, dark rear window, black rear grille and silver wing. It is already at racing speed when the shot begins. It takes a wide left bend past the black and yellow chevrons, roadside banners and white shade canopies on the right, straightens and surges forward, closing on a smaller charcoal sports car up ahead. Green fields, a low farmhouse with a tile roof, distant hills and a clear blue sky. As the driver approaches a sweeping right turn the brake lights glow intensely. Empty asphalt immediately in front of the red car. Smooth low chase camera locked on the rear of the car, extremely rapid passing roadside posts, natural motion blur at the edges, crisp car details, intense sense of speed. Match the proxy shapes, path, speed changes and camera throughout. Full frame realistic racing footage without any captions, interface or cuts."
+        }
+      ]
+    },
+    {
+      "title": "Circuit pass 2",
+      "start_frame": 144,
+      "frames_used": 144,
+      "seed": 812938,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "Generate a video from the first-frame reference image and the sequence of proxy frames. Use the first frame to establish the identities, appearance, clothing, materials, textures, and overall visual style of the people, objects, and scene. Use the proxy sequence to determine actions, spatial relationships, and camera changes.\nFollow the temporal changes in the proxy closely. Match the poses, positions, movement directions, speeds, action timing, interactions, occlusions, and camera motion of the people and objects. Starts, stops, and turns must stay synchronized with the corresponding proxy frames. Do not introduce additional actions, camera movements, or scene cuts.\nMaintain the identities and appearance established by the first frame throughout the proxy-driven motion. Preserve appearance when people or objects move, become occluded, and reappear. Newly revealed regions should naturally continue the visual style of the first frame. Preserving that style does not mean keeping poses, viewpoints, or composition fixed.\nUse the semantic and geometric information in the proxy without copying its illustrative colors, depth visualization, or simplified rendering into the output. Keep the video temporally coherent, with natural motion and consistent appearance.\n\nContinuous high speed rear chase shot under bright blue skies. The same red supercar with a white center stripe, silver rear wing, black rear grille and dark windows follows a dark rival sports car through a long right bend. The rear briefly steps out to the left, then the driver countersteers, stabilizes and rockets out of the curve. Match every turn of the proxy precisely. At the outside of the bend a compact raised metal grandstand with a dark single sloping roof and stepped bleachers, flanked by two separate open-sided white stretched-fabric sun sails with tall corners and low central anchors, sweeps rapidly past on the left. Black and yellow chevron boards, grass, dry asphalt, white roadside marker posts, rolling countryside. Stay just behind the fast moving red car. Fluid speed, strong parallax, sunlight shifting on the polished red paintwork. One unbroken cinematic chase, no overlays or text."
+        }
+      ]
+    },
+    {
+      "title": "Circuit pass 3",
+      "start_frame": 288,
+      "frames_used": 72,
+      "seed": 923785,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "Generate a video from the first-frame reference image and the sequence of proxy frames. Use the first frame to establish the identities, appearance, clothing, materials, textures, and overall visual style of the people, objects, and scene. Use the proxy sequence to determine actions, spatial relationships, and camera changes.\nFollow the temporal changes in the proxy closely. Match the poses, positions, movement directions, speeds, action timing, interactions, occlusions, and camera motion of the people and objects. Starts, stops, and turns must stay synchronized with the corresponding proxy frames. Do not introduce additional actions, camera movements, or scene cuts.\nMaintain the identities and appearance established by the first frame throughout the proxy-driven motion. Preserve appearance when people or objects move, become occluded, and reappear. Newly revealed regions should naturally continue the visual style of the first frame. Preserving that style does not mean keeping poses, viewpoints, or composition fixed.\nUse the semantic and geometric information in the proxy without copying its illustrative colors, depth visualization, or simplified rendering into the output. Keep the video temporally coherent, with natural motion and consistent appearance.\n\nFast continuous low rear pursuit camera. The same glossy red supercar with one white center stripe, silver rear wing and black grille surges out of the sweeping right bend on dry asphalt in bright warm sunlight. A slower dark sports car is directly ahead. The red car closes the gap very quickly, passes it cleanly on the right at high speed as the dark car sweeps past the left edge of frame and disappears behind the camera. A clear open stretch of asphalt ahead curves gently left through rolling green farmland, scattered trees, low barriers and white verge posts under blue skies. Preserve the red car, its road position and the exact camera motion of the proxy. Fast parallax on nearby trackside scenery, spinning wheels, realistic subtle peripheral motion blur, crisp sunlit highlights. Unbroken chase shot, no overlays or text."
+        }
+      ]
+    }
+  ]
+}

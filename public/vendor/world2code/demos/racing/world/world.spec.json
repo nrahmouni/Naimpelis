@@ -1,0 +1,2772 @@
+{
+  "schema": "world.spec.v3",
+  "units": "m",
+  "up": "Y",
+  "handedness": "right",
+  "fixedDt": 0.008333333333333333,
+  "seed": 1,
+  "entities": [
+    {
+      "id": "road",
+      "semantic": "road",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "road",
+      "collisionGroups": 131071,
+      "surfaceZone": "primary_track"
+    },
+    {
+      "id": "terrain",
+      "semantic": "terrain",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "terrain",
+      "collisionGroups": 131071,
+      "surfaceZone": "offroad_buffer"
+    },
+    {
+      "id": "entry_near_chevron_a",
+      "semantic": "entry_near_chevron_a",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_near_chevron_a"
+    },
+    {
+      "id": "entry_near_chevron_b",
+      "semantic": "entry_near_chevron_b",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_near_chevron_b"
+    },
+    {
+      "id": "entry_mid_chevrons",
+      "semantic": "entry_mid_chevrons",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_mid_chevrons"
+    },
+    {
+      "id": "entry_far_chevrons",
+      "semantic": "entry_far_chevrons",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_far_chevrons"
+    },
+    {
+      "id": "entry_outer_barrier",
+      "semantic": "entry_outer_barrier",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_outer_barrier"
+    },
+    {
+      "id": "entry_low_direction_board",
+      "semantic": "entry_low_direction_board",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_low_direction_board"
+    },
+    {
+      "id": "entry_white_marquee",
+      "semantic": "entry_white_marquee",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_white_marquee",
+      "tint": "#e7e3d9"
+    },
+    {
+      "id": "entry_sail_outer",
+      "semantic": "entry_sail_outer",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_sail_outer"
+    },
+    {
+      "id": "entry_sail_middle",
+      "semantic": "entry_sail_middle",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_sail_middle"
+    },
+    {
+      "id": "entry_sail_near",
+      "semantic": "entry_sail_near",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_sail_near"
+    },
+    {
+      "id": "blue_festival_tower",
+      "semantic": "blue_festival_tower",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "blue_festival_tower",
+      "tint": "#3b9abf"
+    },
+    {
+      "id": "entry_shoulder_bollard",
+      "semantic": "entry_shoulder_bollard",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_shoulder_bollard"
+    },
+    {
+      "id": "early_left_utility_pole",
+      "semantic": "early_left_utility_pole",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "early_left_utility_pole"
+    },
+    {
+      "id": "entry_left_scrub",
+      "semantic": "entry_left_scrub",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "entry_left_scrub"
+    },
+    {
+      "id": "left_verge_spreading_tree",
+      "semantic": "left_verge_spreading_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "left_verge_spreading_tree"
+    },
+    {
+      "id": "left_verge_small_tree",
+      "semantic": "left_verge_small_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "left_verge_small_tree"
+    },
+    {
+      "id": "inside_turn_tree",
+      "semantic": "inside_turn_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "inside_turn_tree"
+    },
+    {
+      "id": "inside_dry_stone_wall",
+      "semantic": "inside_dry_stone_wall",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "inside_dry_stone_wall"
+    },
+    {
+      "id": "field_tile_roof_building",
+      "semantic": "field_tile_roof_building",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "field_tile_roof_building"
+    },
+    {
+      "id": "first_right_turn_barrier",
+      "semantic": "first_right_turn_barrier",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "first_right_turn_barrier"
+    },
+    {
+      "id": "first_right_chevrons_near",
+      "semantic": "first_right_chevrons_near",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "first_right_chevrons_near"
+    },
+    {
+      "id": "first_right_chevrons_middle",
+      "semantic": "first_right_chevrons_middle",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "first_right_chevrons_middle"
+    },
+    {
+      "id": "first_right_chevrons_far",
+      "semantic": "first_right_chevrons_far",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "first_right_chevrons_far"
+    },
+    {
+      "id": "turn_left_utility_pole",
+      "semantic": "turn_left_utility_pole",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "turn_left_utility_pole"
+    },
+    {
+      "id": "middle_grandstand_roof",
+      "semantic": "middle_grandstand_roof",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "middle_grandstand_roof"
+    },
+    {
+      "id": "middle_grandstand_deck",
+      "semantic": "middle_grandstand_deck",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "middle_grandstand_deck"
+    },
+    {
+      "id": "middle_grandstand_barrier",
+      "semantic": "middle_grandstand_barrier",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "middle_grandstand_barrier"
+    },
+    {
+      "id": "middle_stand_near_white_sail",
+      "semantic": "middle_stand_near_white_sail",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "middle_stand_near_white_sail"
+    },
+    {
+      "id": "middle_stand_far_white_sail",
+      "semantic": "middle_stand_far_white_sail",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "middle_stand_far_white_sail"
+    },
+    {
+      "id": "middle_right_utility_pole",
+      "semantic": "middle_right_utility_pole",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "middle_right_utility_pole"
+    },
+    {
+      "id": "inside_plot_wood_fence",
+      "semantic": "inside_plot_wood_fence",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "inside_plot_wood_fence"
+    },
+    {
+      "id": "inside_plot_wire_fence",
+      "semantic": "inside_plot_wire_fence",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "inside_plot_wire_fence"
+    },
+    {
+      "id": "inside_plot_corrugated_screen",
+      "semantic": "inside_plot_corrugated_screen",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "inside_plot_corrugated_screen"
+    },
+    {
+      "id": "second_right_chevrons_near",
+      "semantic": "second_right_chevrons_near",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "second_right_chevrons_near"
+    },
+    {
+      "id": "second_right_chevrons_middle",
+      "semantic": "second_right_chevrons_middle",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "second_right_chevrons_middle"
+    },
+    {
+      "id": "second_right_chevrons_far",
+      "semantic": "second_right_chevrons_far",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "second_right_chevrons_far"
+    },
+    {
+      "id": "bend_exit_prickly_pear",
+      "semantic": "bend_exit_prickly_pear",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "bend_exit_prickly_pear"
+    },
+    {
+      "id": "bend_exit_stone_edging",
+      "semantic": "bend_exit_stone_edging",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "bend_exit_stone_edging"
+    },
+    {
+      "id": "screen_front_crash_barrier",
+      "semantic": "screen_front_crash_barrier",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "screen_front_crash_barrier"
+    },
+    {
+      "id": "exit_sails_near_roof",
+      "semantic": "exit_sails_near_roof",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "exit_sails_near_roof"
+    },
+    {
+      "id": "exit_sails_far_roof",
+      "semantic": "exit_sails_far_roof",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "exit_sails_far_roof"
+    },
+    {
+      "id": "field_exit_display",
+      "semantic": "field_exit_display",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "field_exit_display"
+    },
+    {
+      "id": "screen_straight_right_pole",
+      "semantic": "screen_straight_right_pole",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "screen_straight_right_pole"
+    },
+    {
+      "id": "open_fields_left_pole",
+      "semantic": "open_fields_left_pole",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "open_fields_left_pole"
+    },
+    {
+      "id": "open_fields_left_shrub",
+      "semantic": "open_fields_left_shrub",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "open_fields_left_shrub"
+    },
+    {
+      "id": "late_left_banner_tree",
+      "semantic": "late_left_banner_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "late_left_banner_tree"
+    },
+    {
+      "id": "late_right_broad_tree",
+      "semantic": "late_right_broad_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "late_right_broad_tree"
+    },
+    {
+      "id": "late_right_broad_tree_neighbor",
+      "semantic": "late_right_broad_tree_neighbor",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "late_right_broad_tree_neighbor"
+    },
+    {
+      "id": "late_right_inner_verge_tree",
+      "semantic": "late_right_inner_verge_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "late_right_inner_verge_tree"
+    },
+    {
+      "id": "final_left_foreground_tree",
+      "semantic": "final_left_foreground_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "final_left_foreground_tree"
+    },
+    {
+      "id": "final_right_foreground_tree",
+      "semantic": "final_right_foreground_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "final_right_foreground_tree"
+    },
+    {
+      "id": "stand_approach_left_tree",
+      "semantic": "stand_approach_left_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "stand_approach_left_tree"
+    },
+    {
+      "id": "stand_approach_right_tree",
+      "semantic": "stand_approach_right_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "stand_approach_right_tree"
+    },
+    {
+      "id": "final_right_grandstand_roof",
+      "semantic": "final_right_grandstand_roof",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "final_right_grandstand_roof"
+    },
+    {
+      "id": "final_right_grandstand_deck",
+      "semantic": "final_right_grandstand_deck",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "final_right_grandstand_deck"
+    },
+    {
+      "id": "final_left_distant_roof",
+      "semantic": "final_left_distant_roof",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "final_left_distant_roof"
+    },
+    {
+      "id": "completion-surface",
+      "semantic": "Continuous path",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "completion-surface",
+      "collisionGroups": 131071,
+      "surfaceZone": "primary_track"
+    },
+    {
+      "id": "completion-shoulder",
+      "semantic": "Continuous shoulders",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "completion-shoulder",
+      "collisionGroups": 131071,
+      "surfaceZone": "shoulder"
+    },
+    {
+      "id": "completion-terrain",
+      "semantic": "Continuous recovery terrain",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "completion-terrain",
+      "collisionGroups": 131071,
+      "surfaceZone": "offroad_buffer"
+    },
+    {
+      "id": "completion-edge",
+      "semantic": "Outer boundary guard",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-edge"
+    },
+    {
+      "id": "completion-landscape",
+      "semantic": "Landscape foundation",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "completion-landscape",
+      "collisionGroups": 131071,
+      "surfaceZone": "offroad_buffer"
+    },
+    {
+      "id": "completion-domain-boundary",
+      "semantic": "Outer terrain boundary",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-domain-boundary"
+    },
+    {
+      "id": "completion-fixture-1",
+      "semantic": "entry_low_direction_board",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-1"
+    },
+    {
+      "id": "completion-fixture-2",
+      "semantic": "entry_low_direction_board",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-2"
+    },
+    {
+      "id": "completion-fixture-3",
+      "semantic": "open_fields_left_shrub",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-3"
+    },
+    {
+      "id": "completion-fixture-4",
+      "semantic": "open_fields_left_shrub",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-4"
+    },
+    {
+      "id": "completion-fixture-5",
+      "semantic": "open_fields_left_shrub",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-5"
+    },
+    {
+      "id": "completion-fixture-6",
+      "semantic": "open_fields_left_shrub",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-6"
+    },
+    {
+      "id": "completion-fixture-7",
+      "semantic": "entry_sail_near",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-7"
+    },
+    {
+      "id": "completion-fixture-8",
+      "semantic": "entry_sail_near",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-8"
+    },
+    {
+      "id": "completion-fixture-9",
+      "semantic": "left_verge_small_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-9"
+    },
+    {
+      "id": "completion-fixture-10",
+      "semantic": "left_verge_small_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-10"
+    },
+    {
+      "id": "completion-fixture-11",
+      "semantic": "left_verge_small_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-11"
+    },
+    {
+      "id": "completion-fixture-12",
+      "semantic": "left_verge_small_tree",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-12"
+    },
+    {
+      "id": "completion-fixture-13",
+      "semantic": "inside_dry_stone_wall",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-13"
+    },
+    {
+      "id": "completion-fixture-14",
+      "semantic": "inside_dry_stone_wall",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-14"
+    },
+    {
+      "id": "completion-fixture-15",
+      "semantic": "inside_dry_stone_wall",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-15"
+    },
+    {
+      "id": "completion-fixture-16",
+      "semantic": "bend_exit_prickly_pear",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-16"
+    },
+    {
+      "id": "completion-fixture-17",
+      "semantic": "bend_exit_prickly_pear",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-17"
+    },
+    {
+      "id": "completion-fixture-18",
+      "semantic": "bend_exit_prickly_pear",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-18"
+    },
+    {
+      "id": "completion-fixture-19",
+      "semantic": "entry_low_direction_board",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-19"
+    },
+    {
+      "id": "completion-fixture-20",
+      "semantic": "entry_low_direction_board",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "completion-fixture-20"
+    },
+    {
+      "id": "actor-1",
+      "semantic": "红脊",
+      "mechanism": "wheeled_vehicle",
+      "role": "hero",
+      "granularity": "fine",
+      "size": [
+        2.04,
+        1.15,
+        4.83
+      ],
+      "position": [
+        20.381,
+        -1.7533953853656623,
+        52.957
+      ],
+      "yaw": -3.0189,
+      "color": "#c52332",
+      "motor": {
+        "wheelbase": 2.9463,
+        "trackWidth": 1.6727999999999998,
+        "radius": 0.253,
+        "restLength": 0.3795,
+        "driveForce": 10400,
+        "brakeForce": 22695,
+        "power": 325000,
+        "speedLimit": 59,
+        "dragQuadratic": 0.534,
+        "grip": 1.73,
+        "maxSuspensionForce": 44055,
+        "steeringResponse": 0.13,
+        "steeringLateralAcceleration": 24,
+        "downforce": 0.8677499999999999,
+        "boostMultiplier": 1.24,
+        "boost_resource": {
+          "boostSpeedScale": 1.12,
+          "boostThrust": 1.45,
+          "capacity": 100,
+          "drainRate": 24,
+          "fovDegrees": 5,
+          "regenRate": 11
+        },
+        "handbrake_drift": {
+          "rearGrip": 0.56,
+          "steerGain": 1.26,
+          "yawDamping": 0.67
+        },
+        "vehicle_impact_feedback": {
+          "hitCooldown": 0.42,
+          "spinImpulse": 0.16
+        },
+        "stiffness": 16,
+        "yawStabilityResponse": 0.46
+      },
+      "material": "亮面烤漆，白色中线",
+      "collisionGroups": 196606,
+      "physics": {
+        "mass": 1335,
+        "friction": 0,
+        "restitution": 0.12,
+        "v0": [
+          -3.7449828303818102,
+          0,
+          -30.369970424749273
+        ]
+      },
+      "conditionInitial": false
+    },
+    {
+      "id": "actor-2",
+      "semantic": "墨隼",
+      "mechanism": "wheeled_vehicle",
+      "role": "npc",
+      "granularity": "fine",
+      "size": [
+        1.96,
+        1.2,
+        4.6
+      ],
+      "position": [
+        -3.66,
+        -2.959198514712117,
+        4.884
+      ],
+      "yaw": -2.359,
+      "color": "#282c32",
+      "motor": {
+        "wheelbase": 2.8059999999999996,
+        "trackWidth": 1.6072,
+        "radius": 0.264,
+        "restLength": 0.396,
+        "driveForce": 9100,
+        "brakeForce": 24820,
+        "power": 235000,
+        "speedLimit": 47,
+        "dragQuadratic": 0.5840000000000001,
+        "grip": 1.24,
+        "maxSuspensionForce": 48180,
+        "steeringResponse": 0.13,
+        "steeringLateralAcceleration": 24,
+        "downforce": 0.949,
+        "boostMultiplier": 1.24,
+        "boost_resource": {
+          "boostSpeedScale": 1.12,
+          "boostThrust": 1.45,
+          "capacity": 100,
+          "drainRate": 24,
+          "fovDegrees": 5,
+          "regenRate": 11
+        },
+        "handbrake_drift": {
+          "rearGrip": 0.56,
+          "steerGain": 1.26,
+          "yawDamping": 0.67
+        },
+        "vehicle_impact_feedback": {
+          "hitCooldown": 0.42,
+          "spinImpulse": 0.16
+        }
+      },
+      "material": "石墨色烤漆",
+      "collisionGroups": 196606,
+      "physics": {
+        "mass": 1460,
+        "friction": 0,
+        "restitution": 0.12,
+        "v0": [
+          -17.980565253073593,
+          0,
+          -18.081738665846338
+        ]
+      },
+      "conditionInitial": false,
+      "policy": {
+        "kind": "route_traffic",
+        "laneOffset": -2.75,
+        "laneOffsets": [
+          -2.8000000000000003,
+          -2.75,
+          0,
+          2.8000000000000003
+        ],
+        "targetSpeed": 47,
+        "headway": 0.35,
+        "driver": {
+          "lookahead": 5,
+          "lookaheadTime": 0.32,
+          "wheelbase": 2.8059999999999996,
+          "lateralAcceleration": 19,
+          "brakeAcceleration": 14,
+          "driveAcceleration": 7,
+          "recoverySpeed": 13,
+          "minimumGap": 1.1,
+          "steeringLateralAcceleration": 24,
+          "pathSteeringGain": 1.6,
+          "reverseRecovery": true
+        },
+        "observedSeconds": 14.266667,
+        "features": [
+          "dual_phase_racer",
+          "curvature_speed_ai",
+          "tactical_overtake_and_unstick",
+          "offscreen_persistence"
+        ]
+      }
+    },
+    {
+      "id": "actor-3",
+      "semantic": "远锋",
+      "mechanism": "wheeled_vehicle",
+      "role": "npc",
+      "granularity": "fine",
+      "size": [
+        1.95,
+        1.22,
+        4.6
+      ],
+      "position": [
+        -20.408,
+        -3.096237552334063,
+        -13.065
+      ],
+      "yaw": -2.1124,
+      "color": "#a6afb4",
+      "motor": {
+        "wheelbase": 2.8059999999999996,
+        "trackWidth": 1.599,
+        "radius": 0.26839999999999997,
+        "restLength": 0.4026,
+        "driveForce": 11300,
+        "brakeForce": 21760,
+        "power": 360000,
+        "speedLimit": 63,
+        "dragQuadratic": 0.512,
+        "grip": 1.32,
+        "maxSuspensionForce": 42240,
+        "steeringResponse": 0.13,
+        "steeringLateralAcceleration": 24,
+        "downforce": 0.832,
+        "boostMultiplier": 1.24,
+        "boost_resource": {
+          "boostSpeedScale": 1.12,
+          "boostThrust": 1.45,
+          "capacity": 100,
+          "drainRate": 24,
+          "fovDegrees": 5,
+          "regenRate": 11
+        },
+        "handbrake_drift": {
+          "rearGrip": 0.56,
+          "steerGain": 1.26,
+          "yawDamping": 0.67
+        },
+        "vehicle_impact_feedback": {
+          "hitCooldown": 0.42,
+          "spinImpulse": 0.16
+        }
+      },
+      "material": "银灰烤漆",
+      "collisionGroups": 196606,
+      "physics": {
+        "mass": 1280,
+        "friction": 0,
+        "restitution": 0.12,
+        "v0": [
+          -23.992726035323113,
+          0,
+          -14.434302802488538
+        ]
+      },
+      "conditionInitial": false,
+      "policy": {
+        "kind": "route_traffic",
+        "laneOffset": -1.75,
+        "laneOffsets": [
+          -2.8000000000000003,
+          -1.75,
+          0,
+          2.8000000000000003
+        ],
+        "targetSpeed": 63,
+        "headway": 0.35,
+        "driver": {
+          "lookahead": 5,
+          "lookaheadTime": 0.32,
+          "wheelbase": 2.8059999999999996,
+          "lateralAcceleration": 19,
+          "brakeAcceleration": 14,
+          "driveAcceleration": 8.828125,
+          "recoverySpeed": 13,
+          "minimumGap": 1.1,
+          "steeringLateralAcceleration": 24,
+          "pathSteeringGain": 1.6,
+          "reverseRecovery": true
+        },
+        "observedSeconds": 14.266667,
+        "features": [
+          "dual_phase_racer",
+          "curvature_speed_ai",
+          "tactical_overtake_and_unstick",
+          "offscreen_persistence"
+        ]
+      }
+    },
+    {
+      "id": "north-slat-crate",
+      "semantic": "北弯薄木箱",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "responseTier": "destructible",
+      "breakThreshold": 7.2,
+      "impactRetention": 0.46,
+      "fragmentCount": 4,
+      "size": [
+        0.55,
+        0.44,
+        0.49
+      ],
+      "position": [
+        57.96971254360012,
+        2.5790914611893654,
+        -805.8533912971137
+      ],
+      "color": "#c59564",
+      "material": "薄木板",
+      "detectTip": true,
+      "canSleep": true,
+      "conditionInitial": true,
+      "groundedInit": true,
+      "physics": {
+        "mass": 3.7,
+        "friction": 0.48,
+        "restitution": 0.09
+      }
+    },
+    {
+      "id": "field-flex-marker",
+      "semantic": "田边软路标",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "responseTier": "knockable",
+      "breakThreshold": 29,
+      "impactRetention": 0.52,
+      "fragmentCount": 3,
+      "size": [
+        0.43,
+        0.57,
+        0.43
+      ],
+      "position": [
+        99.12528148499858,
+        0.7231603600270337,
+        -492.5183851370685
+      ],
+      "color": "#58b6b7",
+      "material": "软塑料与橡胶",
+      "detectTip": true,
+      "canSleep": true,
+      "conditionInitial": true,
+      "groundedInit": true,
+      "physics": {
+        "mass": 2.1,
+        "friction": 0.69,
+        "restitution": 0.2
+      }
+    },
+    {
+      "id": "orchard-slat-crate",
+      "semantic": "果园空木箱",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "responseTier": "destructible",
+      "breakThreshold": 8.4,
+      "impactRetention": 0.42,
+      "fragmentCount": 5,
+      "size": [
+        0.59,
+        0.48,
+        0.47
+      ],
+      "position": [
+        106.21809465986196,
+        -0.011850129770026977,
+        -210.75771517459188
+      ],
+      "color": "#ac7953",
+      "material": "薄木板",
+      "detectTip": true,
+      "canSleep": true,
+      "conditionInitial": true,
+      "groundedInit": true,
+      "physics": {
+        "mass": 4.2,
+        "friction": 0.51,
+        "restitution": 0.08
+      }
+    },
+    {
+      "id": "south-flex-marker",
+      "semantic": "南弯软路标",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "responseTier": "knockable",
+      "breakThreshold": 28,
+      "impactRetention": 0.5,
+      "fragmentCount": 3,
+      "size": [
+        0.44,
+        0.59,
+        0.44
+      ],
+      "position": [
+        95.39590682161482,
+        -1.0615504378496914,
+        69.24620320302321
+      ],
+      "color": "#f2a743",
+      "material": "软塑料与橡胶",
+      "detectTip": true,
+      "canSleep": true,
+      "conditionInitial": true,
+      "groundedInit": true,
+      "physics": {
+        "mass": 1.9,
+        "friction": 0.71,
+        "restitution": 0.18
+      }
+    }
+  ],
+  "controls": {
+    "bindings": [
+      {
+        "axis": "throttle",
+        "value": 1,
+        "key": "KeyW",
+        "label": "油门"
+      },
+      {
+        "axis": "throttle",
+        "value": -1,
+        "key": "KeyS",
+        "label": "倒车"
+      },
+      {
+        "axis": "steer",
+        "value": -1,
+        "key": "KeyA",
+        "label": "左转"
+      },
+      {
+        "axis": "steer",
+        "value": 1,
+        "key": "KeyD",
+        "label": "右转"
+      },
+      {
+        "axis": "brake",
+        "value": 1,
+        "key": "Space",
+        "label": "刹车"
+      },
+      {
+        "axis": "drift",
+        "value": 1,
+        "key": "ShiftLeft",
+        "label": "手刹漂移"
+      },
+      {
+        "axis": "boost",
+        "value": 1,
+        "key": "KeyE",
+        "label": "加力"
+      },
+      {
+        "axis": "recover",
+        "value": 1,
+        "key": "KeyR",
+        "label": "返回赛道"
+      }
+    ],
+    "pointer": {
+      "targets": [
+        "north-slat-crate",
+        "field-flex-marker",
+        "orchard-slat-crate",
+        "south-flex-marker"
+      ]
+    }
+  },
+  "cameras": {
+    "default": "follow",
+    "target": "actor-1",
+    "near": 0.02,
+    "modes": [
+      "follow",
+      "first_person",
+      "free",
+      "reference"
+    ],
+    "position": [
+      -57.128043786418004,
+      4.3100496656661,
+      -205.86732563498836
+    ],
+    "lookAt": [
+      -62.128043786418004,
+      1.3100496656661,
+      -211.86732563498836
+    ],
+    "distance": 7,
+    "height": 2.9,
+    "eyeHeight": 0.78,
+    "firstOffset": 0.1
+  },
+  "route": {
+    "points": [
+      [
+        20.381,
+        -2.344,
+        52.957
+      ],
+      [
+        19.322,
+        -2.581,
+        43.63
+      ],
+      [
+        16.18,
+        -2.851,
+        30.952
+      ],
+      [
+        12.696,
+        -3.078,
+        21.515
+      ],
+      [
+        8.51,
+        -3.287,
+        13.06
+      ],
+      [
+        3.903,
+        -3.441,
+        5.872
+      ],
+      [
+        -2.098,
+        -3.6,
+        -2.061
+      ],
+      [
+        -8.721,
+        -3.711,
+        -8.525
+      ],
+      [
+        -16.116,
+        -3.719,
+        -14.309
+      ],
+      [
+        -24.359,
+        -3.647,
+        -19.442
+      ],
+      [
+        -31.874,
+        -3.66,
+        -22.929
+      ],
+      [
+        -37.524,
+        -3.651,
+        -24.923
+      ],
+      [
+        -46.823,
+        -3.628,
+        -27.879
+      ],
+      [
+        -56.175,
+        -3.59,
+        -30.297
+      ],
+      [
+        -64.676,
+        -3.554,
+        -32.417
+      ],
+      [
+        -73.109,
+        -3.52,
+        -34.842
+      ],
+      [
+        -84.015,
+        -3.412,
+        -37.782
+      ],
+      [
+        -95.201,
+        -3.299,
+        -40.707
+      ],
+      [
+        -106.104,
+        -3.121,
+        -43.947
+      ],
+      [
+        -119.303,
+        -2.816,
+        -47.106
+      ],
+      [
+        -132.904,
+        -2.489,
+        -50.32
+      ],
+      [
+        -146.07,
+        -2.203,
+        -54.147
+      ],
+      [
+        -156.562,
+        -1.944,
+        -57.847
+      ],
+      [
+        -167.991,
+        -1.492,
+        -62.764
+      ],
+      [
+        -178.564,
+        -1.011,
+        -68.834
+      ],
+      [
+        -189.01,
+        -0.503,
+        -76.096
+      ],
+      [
+        -195.923,
+        -0.438,
+        -82.044
+      ],
+      [
+        -203.701,
+        -0.4,
+        -90.352
+      ],
+      [
+        -210.374,
+        -0.546,
+        -99.974
+      ],
+      [
+        -216.524,
+        -0.751,
+        -111.095
+      ],
+      [
+        -220.486,
+        -0.828,
+        -120.373
+      ],
+      [
+        -224.054,
+        -0.88,
+        -130.223
+      ],
+      [
+        -226.244,
+        -1.039,
+        -139.819
+      ],
+      [
+        -227.714,
+        -1.283,
+        -148.771
+      ],
+      [
+        -228.604,
+        -1.455,
+        -158.17
+      ],
+      [
+        -228.696,
+        -1.741,
+        -166.898
+      ],
+      [
+        -227.956,
+        -2.027,
+        -175.978
+      ],
+      [
+        -225.716,
+        -2.5,
+        -187.997
+      ],
+      [
+        -223.403,
+        -2.687,
+        -198.738
+      ],
+      [
+        -219.658,
+        -2.953,
+        -208.664
+      ],
+      [
+        -215.659,
+        -3.325,
+        -218.598
+      ],
+      [
+        -211.182,
+        -3.491,
+        -227.393
+      ],
+      [
+        -205.759,
+        -3.517,
+        -236.132
+      ],
+      [
+        -200.884,
+        -3.54,
+        -243.656
+      ],
+      [
+        -198.004,
+        -3.597,
+        -247.562
+      ],
+      [
+        -195.072,
+        -3.645,
+        -251.753
+      ],
+      [
+        -191.226,
+        -3.652,
+        -256.707
+      ],
+      [
+        -186.297,
+        -3.698,
+        -263.056
+      ],
+      [
+        -182.385,
+        -3.712,
+        -268.082
+      ],
+      [
+        -177.28,
+        -3.715,
+        -274.363
+      ],
+      [
+        -173.339,
+        -3.695,
+        -279.457
+      ],
+      [
+        -168.017,
+        -3.675,
+        -286.507
+      ],
+      [
+        -164.255,
+        -3.631,
+        -291.356
+      ],
+      [
+        -158.766,
+        -3.545,
+        -298.261
+      ],
+      [
+        -154.53,
+        -3.478,
+        -303.68
+      ],
+      [
+        -149.838,
+        -3.376,
+        -309.828
+      ],
+      [
+        -145.18,
+        -3.272,
+        -316.818
+      ],
+      [
+        -140.148,
+        -3.138,
+        -325.769
+      ],
+      [
+        -136.529,
+        -3.001,
+        -332.828
+      ],
+      [
+        -133.092,
+        -2.853,
+        -341.447
+      ],
+      [
+        -129.971,
+        -2.709,
+        -349.675
+      ],
+      [
+        -126.18,
+        -2.502,
+        -360.826
+      ],
+      [
+        -123.308,
+        -2.423,
+        -370.561
+      ],
+      [
+        -119.702,
+        -2.348,
+        -384.131
+      ],
+      [
+        -117.417,
+        -2.298,
+        -394.295
+      ],
+      [
+        -115.9,
+        -2.212,
+        -401.622
+      ],
+      [
+        -114.79,
+        -2.125,
+        -409.129
+      ],
+      [
+        -113.239,
+        -1.995,
+        -421.617
+      ],
+      [
+        -112.183,
+        -1.925,
+        -431.705
+      ],
+      [
+        -110.623,
+        -1.836,
+        -441.141
+      ],
+      [
+        -108.589,
+        -1.709,
+        -450.104
+      ],
+      [
+        -106.103,
+        -1.576,
+        -459.139
+      ],
+      [
+        -103.892,
+        -1.48,
+        -467.265
+      ],
+      [
+        -101.693,
+        -1.378,
+        -478.052
+      ],
+      [
+        -99.262,
+        -1.248,
+        -489.441
+      ],
+      [
+        -96.516,
+        -1.101,
+        -501.296
+      ],
+      [
+        -94.322,
+        -0.952,
+        -511.526
+      ],
+      [
+        -92.19,
+        -0.778,
+        -521.27
+      ],
+      [
+        -88.785,
+        -0.493,
+        -535.718
+      ],
+      [
+        -85.355,
+        -0.28,
+        -549.313
+      ],
+      [
+        -82.007,
+        -0.092,
+        -562.168
+      ],
+      [
+        -79.883,
+        0,
+        -572.157
+      ],
+      [
+        -77.143,
+        0.114,
+        -584.671
+      ],
+      [
+        -72.524,
+        0.288,
+        -599.273
+      ],
+      [
+        -68.234,
+        0.451,
+        -613.534
+      ],
+      [
+        -63.466,
+        0.64,
+        -628.493
+      ],
+      [
+        -58.562,
+        0.859,
+        -643.48
+      ],
+      [
+        -55.679,
+        0.973,
+        -652.39
+      ],
+      [
+        -53.546927381036966,
+        1.0591484427828555,
+        -658.5035633865359
+      ],
+      [
+        -51.274352305107605,
+        1.1608756562990996,
+        -664.5733571038635
+      ],
+      [
+        -49.071418259112356,
+        1.2793814568668374,
+        -670.6599484896877
+      ],
+      [
+        -47.148268729951624,
+        1.415865660804173,
+        -676.8239048817138
+      ],
+      [
+        -45.62086030593523,
+        1.5854871795767027,
+        -683.0965882185246
+      ],
+      [
+        -44.36357447018305,
+        1.7865836539756974,
+        -689.44199972162
+      ],
+      [
+        -43.2307380376956,
+        1.9918823250516295,
+        -695.8220210353813
+      ],
+      [
+        -42.076710197839404,
+        2.1740948028614007,
+        -702.1985453963254
+      ],
+      [
+        -40.77326805707711,
+        2.307368426789999,
+        -708.5409848735255
+      ],
+      [
+        -39.58346350313914,
+        2.4055144618637847,
+        -714.9768290757809
+      ],
+      [
+        -38.54888949163407,
+        2.4827119221058394,
+        -721.5107721472768
+      ],
+      [
+        -37.54401319094766,
+        2.5421129953837815,
+        -728.0713496416556
+      ],
+      [
+        -36.443301769465684,
+        2.586869869565227,
+        -734.5870971125589
+      ],
+      [
+        -35.121222395573895,
+        2.6201347325177955,
+        -740.986550113629
+      ],
+      [
+        -33.45224223765807,
+        2.6450597721091036,
+        -747.1982441985078
+      ],
+      [
+        -31.310828464103974,
+        2.664797176206769,
+        -753.1507149208372
+      ],
+      [
+        -28.574295361314263,
+        2.682370184585541,
+        -758.7779904411083
+      ],
+      [
+        -25.328665740926184,
+        2.692608623090162,
+        -764.3415533741703
+      ],
+      [
+        -21.693529316977546,
+        2.692648951422165,
+        -769.939143840651
+      ],
+      [
+        -17.703249933600443,
+        2.6841998906930153,
+        -775.4615542620132
+      ],
+      [
+        -13.392191434927025,
+        2.6689701620141792,
+        -780.7995770597199
+      ],
+      [
+        -8.794717665089363,
+        2.6486684864971197,
+        -785.8440046552341
+      ],
+      [
+        -3.945192468219596,
+        2.6250035852533036,
+        -790.4856294700186
+      ],
+      [
+        1.1220203115501421,
+        2.5996841793941954,
+        -794.6152439255364
+      ],
+      [
+        6.372556830087779,
+        2.57441899003126,
+        -798.1236404432508
+      ],
+      [
+        11.772053243261174,
+        2.5509167382759634,
+        -800.9016114446241
+      ],
+      [
+        17.62416339246497,
+        2.528609549866594,
+        -802.9898701611706
+      ],
+      [
+        24.145398853848437,
+        2.505074839009369,
+        -804.5019933260844
+      ],
+      [
+        31.072682618255435,
+        2.479742729474466,
+        -805.4017537587463
+      ],
+      [
+        38.142230755974445,
+        2.4520469985243034,
+        -805.6526613298221
+      ],
+      [
+        45.09025933729392,
+        2.4214214234212994,
+        -805.2182259099787
+      ],
+      [
+        51.652984432502436,
+        2.3872997814278727,
+        -804.0619573698826
+      ],
+      [
+        57.56662211188847,
+        2.349115849806443,
+        -802.1473655801998
+      ],
+      [
+        62.689846356536535,
+        2.306191491317329,
+        -799.4194561637688
+      ],
+      [
+        67.48748520922587,
+        2.2580061472957476,
+        -795.8121394892296
+      ],
+      [
+        72.02519170785422,
+        2.20543064905685,
+        -791.4357841857557
+      ],
+      [
+        76.28803557884282,
+        2.1494732219155632,
+        -786.4201476547687
+      ],
+      [
+        80.26108654861304,
+        2.0911420911868155,
+        -780.8949872976907
+      ],
+      [
+        83.9294143435861,
+        2.0314454821855343,
+        -774.9900605159431
+      ],
+      [
+        87.2780886901833,
+        1.971391620226648,
+        -768.835124710948
+      ],
+      [
+        90.29217931482587,
+        1.911988730625084,
+        -762.559937284127
+      ],
+      [
+        92.95675594393516,
+        1.8542450386957698,
+        -756.294255636902
+      ],
+      [
+        95.25688830393241,
+        1.7991687697536327,
+        -750.1678371706948
+      ],
+      [
+        97.19043349923348,
+        1.7467344694114868,
+        -744.2178705307705
+      ],
+      [
+        98.80625864697663,
+        1.693854523056827,
+        -738.1858481371909
+      ],
+      [
+        100.13219412138616,
+        1.6404061748279675,
+        -732.053193595204
+      ],
+      [
+        101.19276476462909,
+        1.5865862790912002,
+        -725.8288922157512
+      ],
+      [
+        102.01249541887255,
+        1.5325916902128172,
+        -719.5219293097736
+      ],
+      [
+        102.61591092628359,
+        1.4786192625591086,
+        -713.1412901882122
+      ],
+      [
+        103.02753612902929,
+        1.424865850496367,
+        -706.6959601620086
+      ],
+      [
+        103.27189586927675,
+        1.371528308390883,
+        -700.1949245421036
+      ],
+      [
+        103.37351498919301,
+        1.318803490608949,
+        -693.6471686394387
+      ],
+      [
+        103.35691833094516,
+        1.2668882515168556,
+        -687.0616777649549
+      ],
+      [
+        103.2466307367003,
+        1.215979445480895,
+        -680.4474372295932
+      ],
+      [
+        103.0671770486255,
+        1.1662739268673585,
+        -673.8134323442953
+      ],
+      [
+        102.8430821088878,
+        1.1179685500425374,
+        -667.1686484200019
+      ],
+      [
+        102.59887075965432,
+        1.0712601693727228,
+        -660.5220707676544
+      ],
+      [
+        102.3590678430921,
+        1.026345639224207,
+        -653.882684698194
+      ],
+      [
+        102.14819820136826,
+        0.9834218139632812,
+        -647.2594755225618
+      ],
+      [
+        101.99078667664988,
+        0.9426855479562363,
+        -640.661428551699
+      ],
+      [
+        101.91135811110395,
+        0.9043336955693646,
+        -634.0975290965469
+      ],
+      [
+        101.93443734689765,
+        0.8685631111689573,
+        -627.5767624680467
+      ],
+      [
+        102.06841063375015,
+        0.8354462372511731,
+        -621.1022076461444
+      ],
+      [
+        102.20935773590436,
+        0.8041613569727769,
+        -614.635759953328
+      ],
+      [
+        102.33467741997714,
+        0.7744649223019164,
+        -608.1689343988598
+      ],
+      [
+        102.44502923507719,
+        0.7462885787054061,
+        -601.701746930244
+      ],
+      [
+        102.54107273031313,
+        0.7195639716500601,
+        -595.2342134949846
+      ],
+      [
+        102.6234674547937,
+        0.6942227466026927,
+        -588.766350040586
+      ],
+      [
+        102.69287295762756,
+        0.6701965490301176,
+        -582.2981725145522
+      ],
+      [
+        102.74994878792337,
+        0.6474170243991494,
+        -575.8296968643876
+      ],
+      [
+        102.79535449478983,
+        0.6258158181766021,
+        -569.3609390375965
+      ],
+      [
+        102.82974962733562,
+        0.6053245758292898,
+        -562.891914981683
+      ],
+      [
+        102.8537937346694,
+        0.5858749428240269,
+        -556.4226406441512
+      ],
+      [
+        102.86814636589986,
+        0.5673985646276275,
+        -549.9531319725057
+      ],
+      [
+        102.87346707013567,
+        0.5498270867069054,
+        -543.4834049142501
+      ],
+      [
+        102.87041539648554,
+        0.5330921545286751,
+        -537.013475416889
+      ],
+      [
+        102.85965089405813,
+        0.5171254135597507,
+        -530.5433594279268
+      ],
+      [
+        102.8418331119621,
+        0.5018585092669463,
+        -524.0730728948674
+      ],
+      [
+        102.81762159930616,
+        0.4872230871170761,
+        -517.602631765215
+      ],
+      [
+        102.78767590519897,
+        0.4731507925769543,
+        -511.13205198647404
+      ],
+      [
+        102.75265557874923,
+        0.45957327111339535,
+        -504.6613495061486
+      ],
+      [
+        102.7132201690656,
+        0.44642216819321257,
+        -498.1905402717429
+      ],
+      [
+        102.67002922525676,
+        0.43362912928322095,
+        -491.719640230761
+      ],
+      [
+        102.62374229643139,
+        0.42112579985023435,
+        -485.2486653307075
+      ],
+      [
+        102.57501893169815,
+        0.4088438253610668,
+        -478.77763151908624
+      ],
+      [
+        102.52451868016577,
+        0.3967148512825326,
+        -472.3065547434016
+      ],
+      [
+        102.47290109094291,
+        0.38467052308144595,
+        -465.8354509511579
+      ],
+      [
+        102.42082571313821,
+        0.37264248622462093,
+        -459.3643360898591
+      ],
+      [
+        102.3689520958604,
+        0.36056238617887165,
+        -452.89322610700947
+      ],
+      [
+        102.31793978821813,
+        0.3483618684110126,
+        -446.42213695011355
+      ],
+      [
+        102.2684483393201,
+        0.3359725783878574,
+        -439.95108456667515
+      ],
+      [
+        102.22113729827497,
+        0.3233261615762205,
+        -433.4800849041986
+      ],
+      [
+        102.17666621419143,
+        0.3103542634429164,
+        -427.00915391018833
+      ],
+      [
+        102.13569463617813,
+        0.2969885294547587,
+        -420.53830753214817
+      ],
+      [
+        102.09888211334379,
+        0.2831606050785618,
+        -414.06756171758263
+      ],
+      [
+        102.06688819479707,
+        0.26880213578113993,
+        -407.59693241399594
+      ],
+      [
+        102.04037242964668,
+        0.2538447670293071,
+        -401.1264355688921
+      ],
+      [
+        102.01999436700126,
+        0.23822014428987737,
+        -394.65608712977536
+      ],
+      [
+        102.00641355596949,
+        0.2218599130296648,
+        -388.1859030441501
+      ],
+      [
+        102.00028954566005,
+        0.20469571871548475,
+        -381.7158992595206
+      ],
+      [
+        102.00066565538769,
+        0.18695022244566661,
+        -375.2460316304001
+      ],
+      [
+        102.00361087905667,
+        0.1693302986851056,
+        -368.7761541591402
+      ],
+      [
+        102.0087263296745,
+        0.15185701924826187,
+        -362.30626065259605
+      ],
+      [
+        102.01581362050925,
+        0.13451415431262387,
+        -355.8363525765994
+      ],
+      [
+        102.02467436482897,
+        0.11728547405568089,
+        -349.366431396982
+      ],
+      [
+        102.0351101759017,
+        0.10015474865492231,
+        -342.89649857957585
+      ],
+      [
+        102.0469226669955,
+        0.08310574828783657,
+        -336.42655559021244
+      ],
+      [
+        102.0599134513784,
+        0.06612224313191298,
+        -329.95660389472374
+      ],
+      [
+        102.0738841423185,
+        0.049188003364640916,
+        -323.48664495894155
+      ],
+      [
+        102.08863635308383,
+        0.0322867991635088,
+        -317.0166802486975
+      ],
+      [
+        102.10397169694241,
+        0.015402400706006004,
+        -310.54671122982353
+      ],
+      [
+        102.11969178716231,
+        -0.0014814218303782012,
+        -304.0767393681514
+      ],
+      [
+        102.13559823701159,
+        -0.018380898268155293,
+        -297.6067661295128
+      ],
+      [
+        102.1514926597583,
+        -0.035312258429836,
+        -291.1367929797395
+      ],
+      [
+        102.16717666867049,
+        -0.052291732137930924,
+        -284.6668213846635
+      ],
+      [
+        102.1824518770162,
+        -0.0693355492149517,
+        -278.1968528101163
+      ],
+      [
+        102.1971198980635,
+        -0.0864599394834089,
+        -271.7268887219298
+      ],
+      [
+        102.21098234508045,
+        -0.10368113276581323,
+        -265.2569305859359
+      ],
+      [
+        102.22384083133505,
+        -0.12101535888467622,
+        -258.7869798679662
+      ],
+      [
+        102.23549697009541,
+        -0.13847884766250856,
+        -252.31703803385253
+      ],
+      [
+        102.24575237462956,
+        -0.15608782892182094,
+        -245.84710654942685
+      ],
+      [
+        102.25440865820552,
+        -0.17385853248512484,
+        -239.37718688052067
+      ],
+      [
+        102.2612674340914,
+        -0.191807188174931,
+        -232.9072804929659
+      ],
+      [
+        102.2661303155552,
+        -0.20995002581374994,
+        -226.43738885259444
+      ],
+      [
+        102.268798915865,
+        -0.22830327522409344,
+        -219.96751342523783
+      ],
+      [
+        102.26907484828885,
+        -0.246883166228472,
+        -213.497655676728
+      ],
+      [
+        102.26675972609479,
+        -0.2657059286493963,
+        -207.02781707289677
+      ],
+      [
+        102.26165516255088,
+        -0.2847877923093779,
+        -200.55799907957578
+      ],
+      [
+        102.25356277092516,
+        -0.30414498703092757,
+        -194.08820316259693
+      ],
+      [
+        102.2422841644857,
+        -0.32379374263655575,
+        -187.61843078779205
+      ],
+      [
+        102.22762095650052,
+        -0.3437502889487742,
+        -181.14868342099274
+      ],
+      [
+        102.20937476023772,
+        -0.3640308557900934,
+        -174.67896252803087
+      ],
+      [
+        102.1873471889653,
+        -0.3846516729830243,
+        -168.20926957473833
+      ],
+      [
+        102.16133985595134,
+        -0.4056289703500781,
+        -161.73960602694675
+      ],
+      [
+        102.13115437446389,
+        -0.4269789777137657,
+        -155.26997335048793
+      ],
+      [
+        102.096592357771,
+        -0.4487179248965978,
+        -148.80037301119384
+      ],
+      [
+        102.05745541914071,
+        -0.4708620417210857,
+        -142.33080647489598
+      ],
+      [
+        102.01354517184109,
+        -0.49342755800974025,
+        -135.86127520742627
+      ],
+      [
+        101.98872827757913,
+        -0.5168727782323301,
+        -129.3852232866131
+      ],
+      [
+        102.04533630058194,
+        -0.5423434899936076,
+        -122.8856650587268
+      ],
+      [
+        102.17833647039485,
+        -0.5697285348172665,
+        -116.36402305493495
+      ],
+      [
+        102.37864757728501,
+        -0.5988418447735989,
+        -109.82282440075909
+      ],
+      [
+        102.63718841151943,
+        -0.6294973519328991,
+        -103.2645962217206
+      ],
+      [
+        102.94487776336527,
+        -0.6615089883654596,
+        -96.69186564334107
+      ],
+      [
+        103.29263442308958,
+        -0.6946906861415725,
+        -90.10715979114215
+      ],
+      [
+        103.67137718095947,
+        -0.7288563773315326,
+        -83.51300579064515
+      ],
+      [
+        104.07202482724203,
+        -0.7638199940056318,
+        -76.91193076737167
+      ],
+      [
+        104.48549615220433,
+        -0.7993954682341624,
+        -70.3064618468434
+      ],
+      [
+        104.90270994611348,
+        -0.835396732087419,
+        -63.69912615458159
+      ],
+      [
+        105.31458499923656,
+        -0.871637717635694,
+        -57.0924508161079
+      ],
+      [
+        105.71204010184066,
+        -0.9079323569492792,
+        -50.48896295694397
+      ],
+      [
+        106.08599404419289,
+        -0.9440945820984695,
+        -43.8911897026111
+      ],
+      [
+        106.42736561656031,
+        -0.979938325153557,
+        -37.30165817863091
+      ],
+      [
+        106.72707360921004,
+        -1.0152775181848341,
+        -30.722895510525042
+      ],
+      [
+        106.97603681240915,
+        -1.0499260932625951,
+        -24.15742882381479
+      ],
+      [
+        107.16517401642474,
+        -1.0836979824571322,
+        -17.607785244021798
+      ],
+      [
+        107.28540401152391,
+        -1.116407117838738,
+        -11.076491896667703
+      ],
+      [
+        107.3276455879737,
+        -1.1478674314777069,
+        -4.5660759072738
+      ],
+      [
+        107.28281753604128,
+        -1.1778928554443302,
+        1.9209355986381462
+      ],
+      [
+        107.14183864599369,
+        -1.2062973218089026,
+        8.38201549554698
+      ],
+      [
+        106.89562770809802,
+        -1.2328947626417155,
+        14.81463665793071
+      ],
+      [
+        106.53510351262136,
+        -1.2574991100130624,
+        21.21627196026804
+      ],
+      [
+        106.05118484983085,
+        -1.2799242959932375,
+        27.58439427703767
+      ],
+      [
+        105.43479050999352,
+        -1.2999842526525323,
+        33.91647648271762
+      ],
+      [
+        104.67683928337647,
+        -1.31749291206124,
+        40.20999145178661
+      ],
+      [
+        103.7682499602468,
+        -1.3322642062896546,
+        46.46241205872332
+      ],
+      [
+        102.69994133087162,
+        -1.3441120674080678,
+        52.67121117800579
+      ],
+      [
+        101.46283218551801,
+        -1.3528504274867736,
+        58.83386168411272
+      ],
+      [
+        100.04784131445302,
+        -1.3582932185960646,
+        64.9478364515228
+      ],
+      [
+        98.43558222310895,
+        -1.359770553768514,
+        71.05184436641814
+      ],
+      [
+        96.49395207597962,
+        -1.3514634500307299,
+        77.62067673439033
+      ],
+      [
+        94.20833395965333,
+        -1.3333725553384257,
+        84.62720870583168
+      ],
+      [
+        91.60849083282174,
+        -1.3076179062947442,
+        91.86298305836769
+      ],
+      [
+        88.72418565417628,
+        -1.276319539502825,
+        99.11954256962461
+      ],
+      [
+        85.58518138240831,
+        -1.2415974915658083,
+        106.18843001722868
+      ],
+      [
+        82.22124097620957,
+        -1.205571799086837,
+        112.86118817880538
+      ],
+      [
+        78.66212739427142,
+        -1.170362498669051,
+        118.92935983198099
+      ],
+      [
+        74.93760359528524,
+        -1.13808962691559,
+        124.18448775438169
+      ],
+      [
+        71.07743253794278,
+        -1.1108732204295968,
+        128.41811472363304
+      ],
+      [
+        67.11137718093542,
+        -1.0908333158142112,
+        131.4217835173613
+      ],
+      [
+        63.069200482954486,
+        -1.080089949672574,
+        132.9870369131925
+      ],
+      [
+        58.53062752095755,
+        -1.072089226011187,
+        132.6143747134016
+      ],
+      [
+        53.256789857788974,
+        -1.0619992677656889,
+        130.2226011225338
+      ],
+      [
+        47.6018014466518,
+        -1.0554843282735435,
+        126.27225221224548
+      ],
+      [
+        41.91992646236462,
+        -1.058211425811298,
+        121.22398332345723
+      ],
+      [
+        36.565429079745435,
+        -1.0758475786554984,
+        115.53844979708921
+      ],
+      [
+        31.892573473612302,
+        -1.1140598050826929,
+        109.67630697406155
+      ],
+      [
+        28.255623818783754,
+        -1.1785151233694249,
+        104.09821019529498
+      ],
+      [
+        25.705926738339354,
+        -1.2716162693591886,
+        98.57782939304556
+      ],
+      [
+        23.932359191889976,
+        -1.388834451095835,
+        92.60243145398391
+      ],
+      [
+        22.770431169778476,
+        -1.5256228515117407,
+        86.27477329215267
+      ],
+      [
+        22.05573170273941,
+        -1.6774352382131892,
+        79.69783836065312
+      ],
+      [
+        21.6238498215074,
+        -1.839725378806465,
+        72.97461011258643
+      ],
+      [
+        21.310374556817088,
+        -2.0079470408978355,
+        66.20807200105455
+      ],
+      [
+        20.950894939403078,
+        -2.1775539920935914,
+        59.50120747915844
+      ]
+    ],
+    "closed": true,
+    "width": 10
+  },
+  "agentic": true,
+  "measurePenetration": true,
+  "media": {
+    "duration": 14.266667,
+    "rate": "30/1",
+    "fps": 30,
+    "width": 1920,
+    "height": 1080,
+    "frames": 428
+  },
+  "duration": 21,
+  "solver": {
+    "iterations": 8,
+    "ccdSubsteps": 4,
+    "lengthUnit": 1
+  },
+  "settling": {
+    "margin": 0.0004,
+    "maxSettleReach": 0.04,
+    "maxRounds": 60,
+    "startSupportedAsleep": true
+  },
+  "cavities": [],
+  "affordanceGroups": [],
+  "surfaceZones": [
+    {
+      "assets": [
+        "road"
+      ],
+      "boostAllowed": true,
+      "dragLinear": 0.04,
+      "driveScale": 1,
+      "gripScale": 1,
+      "kind": "primary_track"
+    },
+    {
+      "assets": [
+        "terrain"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.48,
+      "driveScale": 0.58,
+      "gripScale": 0.58,
+      "kind": "offroad_buffer"
+    }
+  ],
+  "abilities": {
+    "boost_resource": [
+      {
+        "boostSpeedScale": 1.12,
+        "boostThrust": 1.45,
+        "capacity": 100,
+        "drainRate": 24,
+        "fovDegrees": 5,
+        "regenRate": 11
+      }
+    ],
+    "handbrake_drift": [
+      {
+        "rearGrip": 0.56,
+        "steerGain": 1.26,
+        "yawDamping": 0.67
+      }
+    ],
+    "object_manipulation": [],
+    "recover_to_course": true,
+    "vehicle_impact_feedback": [
+      {
+        "hitCooldown": 0.42,
+        "spinImpulse": 0.16
+      }
+    ]
+  },
+  "visibility": {
+    "ranked": [
+      "actor-1",
+      "actor-2",
+      "actor-3"
+    ],
+    "tracked": [
+      "actor-2",
+      "actor-3"
+    ],
+    "seamStart": true
+  },
+  "interactionIsolation": [],
+  "activatedPoolItems": [
+    {
+      "dimension": "geometry_topology",
+      "item": "pose",
+      "reason": "Use the calibrated car poses and trace tangents for the opening formation and both road joins."
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "size",
+      "reason": "The measured 10 m asphalt section and roughly 2 m wide cars set the return width and leave room to pass."
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "support_graph",
+      "reason": "The road supports the tires and loose lane-side props; terrain supports the unpaved margins. No movable support was observed."
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "surface_zones",
+      "reason": "Separate asphalt from the traversable unpaved verge, including the return's shoulder and recovery apron."
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "mass",
+      "reason": "Keep tonne-scale inertia for the three cars and kilogram-scale inertia for the markers and crates."
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "friction",
+      "reason": "Keep the tested asphalt tire grip and give rubber-based markers more friction than thin wooden crates."
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "restitution",
+      "reason": "Keep rebounds low for intact markers and crate debris."
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "damping",
+      "reason": "Use verge drag and handbrake yaw damping to steady departures and slides."
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "surface_zone_physics",
+      "reason": "The marginal surface stays traversable but reduces speed and grip and disables boost."
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "vehicle_impact_feedback",
+      "reason": "The eccentric collision probe showed momentum loss and yaw; keep the tested impulse and cooldown."
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "prop_response_tier",
+      "reason": "The flexible marker tumbles intact; the thin crate breaks above threshold and stays intact below it."
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "boost_resource",
+      "reason": "The field straight and return give room for short asphalt-only bursts; the probe verified charge drain, regeneration and camera response."
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "handbrake_drift",
+      "reason": "Brief rear-grip reduction makes slides distinct from normal steering, as shown by the measured slip contrast."
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "recover_to_course",
+      "reason": "Both sampled verge departures used recovery to rejoin the same loop."
+    },
+    {
+      "dimension": "agent_policies",
+      "item": "dual_phase_racer",
+      "reason": "Start with the observed stagger, then hand off to persistent racing; possession takes over a physical car rather than resetting it."
+    },
+    {
+      "dimension": "agent_policies",
+      "item": "curvature_speed_ai",
+      "reason": "Use near and far curvature samples to slow for the bends and open the throttle on the straights."
+    },
+    {
+      "dimension": "agent_policies",
+      "item": "tactical_overtake_and_unstick",
+      "reason": "Use clear adjacent lines for passes and recovery for stalled cars; the controlled passing probe succeeded."
+    },
+    {
+      "dimension": "agent_policies",
+      "item": "offscreen_persistence",
+      "reason": "Retain route progress and ranks when rivals leave view, as demonstrated by nine continuous ranked returns."
+    }
+  ]
+}

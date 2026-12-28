@@ -49,6 +49,7 @@ export type PrimaryWorldId =
   | 'reelsstudio'
   | 'moneyprinter'
   | 'aichat'
+  | 'world2code'
   | 'especial'
   | 'mi_lista';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
@@ -126,6 +127,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'reelsstudio',
   'moneyprinter',
   'aichat',
+  'world2code',
   'especial',
   'mi_lista',
 ];

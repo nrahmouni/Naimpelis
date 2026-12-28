@@ -1,0 +1,841 @@
+{
+  "schema": "world.spec.v3",
+  "units": "m",
+  "up": "Y",
+  "handedness": "right",
+  "fixedDt": 0.008333333333333333,
+  "seed": 1,
+  "entities": [
+    {
+      "id": "bicycle",
+      "semantic": "白色自行车",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-bicycle",
+      "position": [
+        1.051402195938612,
+        -1.1783822543621063,
+        -1.0132941160120716
+      ],
+      "material": "涂漆金属及橡胶",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 12.8,
+        "friction": 0.73,
+        "restitution": 0.08,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "bicycle-group",
+      "support": "asset-4",
+      "gripOffset": [
+        -0.31538671255111694,
+        0.5248749852180481,
+        0.1306171715259552
+      ],
+      "liftable": false,
+      "primaryAction": "push",
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#e7e5db",
+      "rollingFrame": {
+        "heading": -1.3284483711803636,
+        "clearance": 0.5497716963291168,
+        "supportOffsets": [
+          -0.6695494039502345,
+          0.6340312655502353
+        ]
+      },
+      "extraActions": [
+        {
+          "target": "bicycle",
+          "asset": "asset-1",
+          "verb": "guide",
+          "source": "user",
+          "anchors": {
+            "seat": [
+              0.40041760921478264,
+              0.48038225436210635,
+              -0.04488607883453377
+            ],
+            "grip": [
+              -0.3155823907852173,
+              0.5243822543621063,
+              0.13211392116546627
+            ],
+            "approach": [
+              -0.3095823907852173,
+              -0.5036177456378936,
+              0.6151139211654664
+            ]
+          },
+          "enter": "hold",
+          "control": "guide",
+          "exit": "release"
+        },
+        {
+          "target": "bicycle",
+          "asset": "asset-1",
+          "verb": "ride",
+          "source": "user",
+          "anchors": {
+            "seat": [
+              0.40041760921478264,
+              0.48038225436210635,
+              -0.04488607883453377
+            ],
+            "grip": [
+              -0.3155823907852173,
+              0.5243822543621063,
+              0.13211392116546627
+            ],
+            "approach": [
+              0.3304176092147828,
+              -0.5236177456378937,
+              0.6851139211654663
+            ]
+          },
+          "enter": "mount",
+          "control": "ride",
+          "exit": "release"
+        }
+      ],
+      "groundedInit": true
+    },
+    {
+      "id": "park-bench",
+      "semantic": "条板长椅",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-park-bench",
+      "position": [
+        1.1599065065383911,
+        -1.2945083677768707,
+        -1.3878515362739563
+      ],
+      "material": "木条板及铸铁",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 62,
+        "friction": 0.88,
+        "restitution": 0.035,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "bench-group",
+      "support": "asset-4",
+      "gripOffset": [
+        0.0048983171582221985,
+        -0.013111799955368042,
+        -0.061761677265167236
+      ],
+      "liftable": false,
+      "primaryAction": "sit",
+      "seat": {
+        "offset": [
+          0.004863313662480495,
+          0.017687112092971802,
+          -0.061322676803519105
+        ],
+        "front": [
+          0.038969309243093934,
+          0,
+          -0.9992404079785386
+        ],
+        "surface": "G002P01",
+        "surfaces": [
+          "G002P01",
+          "G002P02",
+          "G002P03",
+          "G002P04",
+          "G002P05",
+          "G002P06",
+          "G002P07",
+          "G002P08",
+          "G002P09"
+        ],
+        "minimumSpan": 0.24,
+        "coverage": 0.7551020383834839,
+        "levelChange": 0.02850663661956787
+      },
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#2a2823",
+      "groundedInit": true
+    },
+    {
+      "id": "asset-3",
+      "semantic": "连续灰色园路",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-3",
+      "surfaceZone": "primary_track",
+      "tint": "#777976"
+    },
+    {
+      "id": "asset-4",
+      "semantic": "连续草地及椅边草坡",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-4",
+      "surfaceZone": "offroad_buffer",
+      "tint": "#6d734a"
+    },
+    {
+      "id": "asset-5",
+      "semantic": "路缘下垂大灌木",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-5",
+      "tint": "#313322"
+    },
+    {
+      "id": "asset-6",
+      "semantic": "左侧低圆灌木",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-6",
+      "tint": "#212121"
+    },
+    {
+      "id": "asset-7",
+      "semantic": "前段左侧浓灌丛",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-7",
+      "tint": "#212121"
+    },
+    {
+      "id": "asset-8",
+      "semantic": "早段粗枝大树",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-8",
+      "tint": "#232321"
+    },
+    {
+      "id": "asset-9",
+      "semantic": "早段枝隙建筑段",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-9"
+    },
+    {
+      "id": "path-bin",
+      "semantic": "园路桶身",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-path-bin",
+      "position": [
+        13.236848831176758,
+        -1.0628911256790161,
+        -1.5758659839630127
+      ],
+      "material": "厚壁塑料",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 14,
+        "friction": 0.67,
+        "restitution": 0.08,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "bin-group",
+      "support": "asset-3",
+      "gripOffset": [
+        0,
+        0.010789990425109863,
+        0
+      ],
+      "liftable": false,
+      "primaryAction": "push",
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#292821",
+      "groundedInit": true,
+      "quaternion": [
+        -0.0021325356792658567,
+        7.88121105870232e-05,
+        -0.010611609555780888,
+        0.9999414682388306
+      ]
+    },
+    {
+      "id": "bin-lid",
+      "semantic": "可提桶盖",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-bin-lid",
+      "position": [
+        13.230765342712402,
+        -0.6462839245796204,
+        -1.5793476104736328
+      ],
+      "material": "模塑塑料",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 1.2,
+        "friction": 0.49,
+        "restitution": 0.12,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "bin-group",
+      "support": "path-bin",
+      "gripOffset": [
+        0,
+        0,
+        0
+      ],
+      "liftable": true,
+      "primaryAction": "pick",
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#292821",
+      "groundedInit": true,
+      "quaternion": [
+        -0.0023494819179177284,
+        8.276438893517479e-05,
+        -0.00620880164206028,
+        0.9999780058860779
+      ]
+    },
+    {
+      "id": "asset-11",
+      "semantic": "远端开口旁棕色围挡",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-11",
+      "tint": "#4a3d21"
+    },
+    {
+      "id": "asset-12",
+      "semantic": "远端草地细干树",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-12",
+      "tint": "#434425"
+    },
+    {
+      "id": "asset-13",
+      "semantic": "右侧斜干树",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-13",
+      "tint": "#585945"
+    },
+    {
+      "id": "asset-14",
+      "semantic": "右侧草缘密灌木群",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-14",
+      "tint": "#2c2d21"
+    },
+    {
+      "id": "garden-gate",
+      "semantic": "园路栏门",
+      "mechanism": "articulated_revolute",
+      "role": "articulated",
+      "granularity": "fine",
+      "assetRef": "motion-garden-gate",
+      "position": [
+        12.211057644799261,
+        -1.07351056933403,
+        -4.455979965742072
+      ],
+      "material": "涂层钢",
+      "affordance": "revolute",
+      "physics": {
+        "mass": 9.4,
+        "friction": 0.24,
+        "restitution": 0.045,
+        "linearDamping": 0.4,
+        "angularDamping": 1.1
+      },
+      "groupId": "gate-group",
+      "support": "asset-16",
+      "gripOffset": [
+        0.41692590713500977,
+        -0.0189894437789917,
+        0.10451459884643555
+      ],
+      "colliderInset": 0.001,
+      "conditionInitial": false,
+      "joint": {
+        "id": "joint-garden-gate",
+        "parent": "asset-15",
+        "input": "joint5",
+        "parentAnchor": [
+          -0.011825288605010087,
+          0.05798943638801579,
+          0.046841212547326094
+        ],
+        "childAnchor": [
+          -0.4328829715512447,
+          0,
+          -0.10717871680642715
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "limits": [
+          0,
+          0.9499999999999998
+        ],
+        "gain": 7,
+        "speed": 1.3775,
+        "gravityCompensation": true
+      }
+    },
+    {
+      "id": "asset-15",
+      "semantic": "远端打开的金属栏门",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-15"
+    },
+    {
+      "id": "asset-16",
+      "semantic": "远端开口左侧门墩",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-16",
+      "tint": "#232521"
+    },
+    {
+      "id": "asset-17",
+      "semantic": "门外银灰色汽车",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-17",
+      "tint": "#a7abad"
+    },
+    {
+      "id": "asset-18",
+      "semantic": "垂枝到门墩之间暗灌丛",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-18",
+      "tint": "#212121"
+    },
+    {
+      "id": "asset-19",
+      "semantic": "早段左上褐叶冠团",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-19",
+      "tint": "#212121"
+    },
+    {
+      "id": "embodied-subject",
+      "semantic": "玩家",
+      "mechanism": "locomoting_agent",
+      "role": "hero",
+      "granularity": "fine",
+      "size": [
+        0.391,
+        1.7,
+        0.391
+      ],
+      "position": [
+        1.16,
+        -1.86,
+        -2.23
+      ],
+      "yaw": 0,
+      "motor": {
+        "speed": 1.35,
+        "acceleration": 15,
+        "jumpSpeed": 2.9154759474226504
+      },
+      "collider": {
+        "shape": "capsule",
+        "radius": 0.1955,
+        "halfHeight": 0.6545
+      },
+      "centerOffset": [
+        0,
+        0.85,
+        0
+      ],
+      "embodied": true,
+      "conditionInitial": false,
+      "color": "#1565FF",
+      "agentOrigin": "user",
+      "spawnSupport": "asset-3",
+      "behavior": "manual"
+    }
+  ],
+  "controls": {
+    "bindings": [
+      {
+        "axis": "moveZ",
+        "value": -1,
+        "key": "KeyW",
+        "label": "前进"
+      },
+      {
+        "axis": "moveZ",
+        "value": 1,
+        "key": "KeyS",
+        "label": "后退"
+      },
+      {
+        "axis": "moveX",
+        "value": -1,
+        "key": "KeyA",
+        "label": "向左"
+      },
+      {
+        "axis": "moveX",
+        "value": 1,
+        "key": "KeyD",
+        "label": "向右"
+      },
+      {
+        "axis": "moveZ",
+        "value": -1,
+        "key": "ArrowUp",
+        "label": "前进"
+      },
+      {
+        "axis": "moveZ",
+        "value": 1,
+        "key": "ArrowDown",
+        "label": "后退"
+      },
+      {
+        "axis": "moveX",
+        "value": -1,
+        "key": "ArrowLeft",
+        "label": "向左"
+      },
+      {
+        "axis": "moveX",
+        "value": 1,
+        "key": "ArrowRight",
+        "label": "向右"
+      }
+    ],
+    "pointer": {
+      "targets": [
+        "bicycle",
+        "park-bench",
+        "path-bin",
+        "bin-lid"
+      ]
+    },
+    "embodied": {
+      "entity": "embodied-subject",
+      "floor": [
+        "asset-3",
+        "asset-4"
+      ],
+      "targets": [
+        "bicycle",
+        "park-bench",
+        "path-bin",
+        "bin-lid",
+        "garden-gate"
+      ],
+      "bounds": {
+        "minX": -8,
+        "maxX": 16.149999618530273,
+        "minZ": -5.639999866485596,
+        "maxZ": 8.550000190734863
+      }
+    },
+    "subjects": [
+      "embodied-subject"
+    ]
+  },
+  "cameras": {
+    "default": "follow",
+    "target": "embodied-subject",
+    "near": 0.02,
+    "modes": [
+      "follow",
+      "first_person",
+      "free",
+      "reference"
+    ],
+    "position": [
+      11.237330913543701,
+      2.022499978542328,
+      2.0502830743789673
+    ],
+    "lookAt": [
+      6.237330913543701,
+      -0.9775000214576721,
+      -3.9497169256210327
+    ],
+    "distance": 3.57,
+    "height": 2.4819999999999998,
+    "eyeHeight": 1.547,
+    "firstOffset": -0.09,
+    "firstFov": 80,
+    "embodied": true
+  },
+  "route": null,
+  "agentic": true,
+  "measurePenetration": true,
+  "media": {
+    "duration": 6,
+    "rate": "30/1",
+    "fps": 30,
+    "width": 1920,
+    "height": 1080,
+    "frames": 180
+  },
+  "duration": 6,
+  "solver": {
+    "iterations": 8,
+    "ccdSubsteps": 4,
+    "lengthUnit": 1,
+    "contactFrequency": 480,
+    "internalPgsIterations": 4,
+    "allowedLinearError": 0.00015
+  },
+  "settling": {
+    "margin": 0.0004,
+    "maxSettleReach": 0.04,
+    "maxRounds": 60,
+    "startSupportedAsleep": true
+  },
+  "cavities": [],
+  "affordanceGroups": [
+    {
+      "asset": "asset-2",
+      "id": "bench-group",
+      "members": [
+        "G002P05"
+      ]
+    },
+    {
+      "asset": "asset-1",
+      "id": "bicycle-group",
+      "members": [
+        "G001P55"
+      ]
+    },
+    {
+      "asset": "asset-15",
+      "id": "gate-group",
+      "members": [
+        "G015P02"
+      ]
+    },
+    {
+      "asset": "asset-10",
+      "id": "bin-group",
+      "members": [
+        "G010P01",
+        "G010P02"
+      ]
+    }
+  ],
+  "surfaceZones": [
+    {
+      "assets": [
+        "asset-3"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.1,
+      "driveScale": 1,
+      "gripScale": 1,
+      "kind": "primary_track"
+    },
+    {
+      "assets": [
+        "asset-4"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.56,
+      "driveScale": 0.69,
+      "gripScale": 0.62,
+      "kind": "offroad_buffer"
+    }
+  ],
+  "abilities": {
+    "boost_resource": [],
+    "handbrake_drift": [],
+    "object_manipulation": [
+      "toggle",
+      "push",
+      "lift_drop",
+      "carry"
+    ],
+    "recover_to_course": false,
+    "vehicle_impact_feedback": []
+  },
+  "interactionIsolation": [],
+  "userInteractions": {
+    "version": 1,
+    "participants": [
+      "embodied-subject"
+    ],
+    "features": [
+      {
+        "target": "park-bench",
+        "asset": "asset-2",
+        "verb": "sit",
+        "source": "user",
+        "reuse": true
+      },
+      {
+        "target": "bicycle",
+        "asset": "asset-1",
+        "verb": "guide",
+        "source": "user",
+        "anchors": {
+          "seat": [
+            0.40041760921478264,
+            0.48038225436210635,
+            -0.04488607883453377
+          ],
+          "grip": [
+            -0.3155823907852173,
+            0.5243822543621063,
+            0.13211392116546627
+          ],
+          "approach": [
+            -0.3095823907852173,
+            -0.5036177456378936,
+            0.6151139211654664
+          ]
+        },
+        "enter": "hold",
+        "control": "guide",
+        "exit": "release"
+      },
+      {
+        "target": "bicycle",
+        "asset": "asset-1",
+        "verb": "ride",
+        "source": "user",
+        "anchors": {
+          "seat": [
+            0.40041760921478264,
+            0.48038225436210635,
+            -0.04488607883453377
+          ],
+          "grip": [
+            -0.3155823907852173,
+            0.5243822543621063,
+            0.13211392116546627
+          ],
+          "approach": [
+            0.3304176092147828,
+            -0.5236177456378937,
+            0.6851139211654663
+          ]
+        },
+        "enter": "mount",
+        "control": "ride",
+        "exit": "release"
+      }
+    ],
+    "skills": [],
+    "missing": []
+  },
+  "avatarProxy": "fixed-skeleton-v1",
+  "activatedPoolItems": [
+    {
+      "dimension": "geometry_topology",
+      "item": "pose",
+      "reason": "Initial transforms"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "size",
+      "reason": "Body dimensions"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "support_graph",
+      "reason": "Load-bearing surfaces"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "surface_zones",
+      "reason": "Traversable ground regions"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "clearance_limit",
+      "reason": "Joint travel bounds"
+    },
+    {
+      "dimension": "kinematics_joints",
+      "item": "revolute_side",
+      "reason": "Hinge motion"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "mass",
+      "reason": "Rigid-body inertia"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "friction",
+      "reason": "Tangential contact response"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "restitution",
+      "reason": "Normal contact response"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "damping",
+      "reason": "Velocity decay"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "surface_zone_physics",
+      "reason": "Ground-dependent motion"
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "object_manipulation",
+      "reason": "Contact with movable objects"
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "action_program",
+      "reason": "Contextual controls"
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "seated_interaction",
+      "reason": "Seat entry and exit"
+    }
+  ]
+}

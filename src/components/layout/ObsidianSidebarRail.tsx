@@ -73,6 +73,7 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       activeWorld === 'juegos' ||
       activeWorld === 'cinestudio' ||
       activeWorld === 'aichat' ||
+      activeWorld === 'world2code' ||
       activeWorld === 'mas'
   );
 
@@ -166,6 +167,11 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       id: 'aichat',
       label: 'AICHAT',
       icon: Sparkles,
+    },
+    {
+      id: 'world2code',
+      label: 'World2Code',
+      icon: Globe,
     },
     {
       id: 'china',

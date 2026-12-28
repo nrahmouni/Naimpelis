@@ -1,0 +1,106 @@
+{
+  "fps": 24,
+  "frames": 1022,
+  "jobs": [
+    {
+      "title": "Garden opening 1",
+      "start_frame": 0,
+      "frames_used": 144,
+      "anchor": "first.png",
+      "anchor_sha256": "07279f6b9d0afdea84daa9a0dfb48d4e16dccc3ce3dc2e3e6cb65bf3231c27fc",
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "The first image establishes the appearance and identities. Follow the proxy video for relative scale, motion and viewpoint.  Photoreal construction time lapse of a miniature MODERN CITY building itself on the empty wooden garden table. Build strictly INSIDE the translucent rectangular cuboid in the guidance video. Its bottom rectangle is the exact city boundary. Every road, sidewalk and building fits within this footprint. Keep a broad continuous border of the original bare wooden planks visible on all four sides. The translucent guide itself is invisible in the finished footage. First a small asphalt street loop forms entirely inside this rectangle, with a wide zebra crossing and sidewalks clearly visible across the front. Then individual steel columns rise and floor slabs stack one storey at a time. Behind the open foreground avenue, distinct modern towers gradually fill in with reflective blue glass, windows and finished rooftops. The last roof settles into place. End with a fully built city. Tiny cars wait at the stop line and miniature people wait on the near sidewalk, all still. Same wide garden view throughout. One continuous camera take. No captions, overlays or interface elements.\n"
+        }
+      ]
+    },
+    {
+      "title": "Garden opening 2",
+      "start_frame": 144,
+      "frames_used": 30,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "The first image establishes the appearance and identities. Follow the proxy video for relative scale, motion and viewpoint.  The finished miniature city comes alive with MOVING TRAFFIC AND WALKING PEDESTRIANS. Keep the completed buildings and streets fixed exactly as in the first image. All activity stays strictly inside the rectangular footprint of the translucent cuboid in the guidance video. Bare wood stays visible around all four sides. In the open foreground, a tiny red car drives along the street from left to right, followed by a white car. Their wheels roll and they slow to let people cross. A clearly visible miniature pedestrian in a bright yellow jacket steps off the near curb and walks all the way across the striped crosswalk with two companions, legs striding and arms swinging. Other tiny people walk along the pavement in opposite directions. The cars pull away again and turn onto the next street. The buildings remain solid, unchanged and stationary. Continuous realistic street motion, miniature scale, same wide camera view of the tabletop and garden. One continuous camera take. No captions, overlays or interface elements.\n"
+        }
+      ]
+    },
+    {
+      "title": "City approach",
+      "start_frame": 174,
+      "frames_used": 144,
+      "seed": 137,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-0.54s] A continuous live-action aerial establishing shot of the same blue-glass office district and street on the wooden table in the garden. Natural daylight.\n[0.54s-3.62s] The camera flies smoothly forward and down toward the near zebra crossing. Reflections move across the glass facades. Cars pass along the asphalt, real adult pedestrians wait near the curb, distant pedestrians walk. The office block fills the frame as the tabletop disappears below the camera.\n[3.62s-4.58s] The camera looks down at the marked crosswalk. Two adult men wait side by side on the near sidewalk, facing away from the camera. The man on the left wears a mustard yellow cotton sweatshirt and dark jeans. His companion to the right wears a teal shirt and charcoal trousers.\n[4.58s-5.17s] The camera lowers smoothly behind the two men, settling at street level. Their backs, hair, shoulders, fingers, folded fabric and shoes are visible. Both remain at the curb looking across the road, shifting weight gently between their feet. A soft breeze ruffles their hair. A single continuous, photoreal street documentary shot in natural afternoon daylight."
+        },
+        {
+          "start_frame": 90,
+          "prompt": "[0.00s-0.83s] The camera looks down at the marked crosswalk. Two adult men wait side by side on the near sidewalk, facing away from the camera. The man on the left wears a mustard yellow cotton sweatshirt and dark jeans. His companion to the right wears a teal shirt and charcoal trousers.\n[0.83s-2.25s] The camera lowers smoothly behind the two men, settling at street level. Their backs, hair, shoulders, fingers, folded fabric and shoes are visible. Both remain at the curb looking across the road, shifting weight gently between their feet. A soft breeze ruffles their hair. A single continuous, photoreal street documentary shot in natural afternoon daylight.\n[2.25s-5.17s] Hold the final pose and location."
+        }
+      ]
+    },
+    {
+      "title": "Cross the street",
+      "start_frame": 318,
+      "frames_used": 213,
+      "seed": 137,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-0.92s] Live-action street footage. The dark-haired man in a mustard yellow sweatshirt and dark jeans and the man in teal beside him face the opposite curb. They step off the sidewalk onto the white crosswalk. Camera tracking from behind.\n[0.92s-4.79s] The camera follows both men across the road at a natural walking pace. The man on the left in the mustard yellow sweatshirt walks straight ahead. His arms swing loosely opposite his strides. Both men alternate feet firmly on the stripes of the crosswalk. Cars pass in the distance. Sunlit glass storefronts ahead.\n[4.79s-5.17s] The man in yellow steps up onto the far sidewalk and slows near a glass shop entrance. The man in teal continues past him on his right. The view stays behind the same yellow-clad man in continuous natural daylight."
+        },
+        {
+          "start_frame": 90,
+          "prompt": "[0.00s-1.04s] The camera follows both men across the road at a natural walking pace. The man on the left in the mustard yellow sweatshirt walks straight ahead. His arms swing loosely opposite his strides. Both men alternate feet firmly on the stripes of the crosswalk. Cars pass in the distance. Sunlit glass storefronts ahead.\n[1.04s-2.25s] The man in yellow steps up onto the far sidewalk and slows near a glass shop entrance. The man in teal continues past him on his right. The view stays behind the same yellow-clad man in continuous natural daylight.\n[2.25s-3.88s] Without pausing, the dark-haired man in the mustard-yellow sweatshirt turns smoothly to his right, walking along the sidewalk toward the double glass doors in the light stone facade. His companion in teal continues to the right. The camera curves with him from behind, in one uninterrupted tracking shot.\n[3.88s-5.17s] The camera stays close behind the same man in yellow and dark jeans as he walks diagonally to the cafe entrance. His arms swing loosely with each step. Continuous smooth camera movement along the sidewalk. The other pedestrians continue out of view. We approach a pair of tall, dark glass doors with vertical handles."
+        },
+        {
+          "start_frame": 180,
+          "prompt": "[0.00s-0.12s] Without pausing, the dark-haired man in the mustard-yellow sweatshirt turns smoothly to his right, walking along the sidewalk toward the double glass doors in the light stone facade. His companion in teal continues to the right. The camera curves with him from behind, in one uninterrupted tracking shot.\n[0.12s-2.33s] The camera stays close behind the same man in yellow and dark jeans as he walks diagonally to the cafe entrance. His arms swing loosely with each step. Continuous smooth camera movement along the sidewalk. The other pedestrians continue out of view. We approach a pair of tall, dark glass doors with vertical handles.\n[2.33s-3.79s] The two sliding glass doors open sideways in front of him. The camera follows the man in yellow forward through the opening in a single fluid shot. Warm wooden shelves with lights, a barista and a pastry display become visible inside the cafe.\n[3.79s-5.17s] Follow closely behind the man into the cozy real cafe. He walks between round wooden tables and bentwood chairs. Windows on the left, sage green walls with framed art, wood flooring, golden backlit shelves. At the back a woman wearing a white shirt and forest green apron stands behind a wooden coffee bar with a glass pastry case. Soft daylight. Uninterrupted live action."
+        }
+      ]
+    },
+    {
+      "title": "Enter the café",
+      "start_frame": 531,
+      "frames_used": 97,
+      "seed": 137,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-0.92s] Continuous live action. The camera follows the dark-haired man in the mustard yellow sweatshirt, jeans and sneakers walking forward toward the pair of dark sliding glass doors. The teal-shirted pedestrian leaves on the right. Soft daylight.\n[0.92s-2.33s] The glass doors slide apart to the sides. The man in yellow walks straight in. Through the doorway we see a real, sunlit cafe. At the back a barista in a white blouse and forest green apron stands full length in a broad open aisle of wood floor. A short wooden till to her left and a separate glass pastry display far to her right.\n[2.33s-3.67s] One uninterrupted tracking shot following the man into the cafe. The same barista is visible from head to shoes on the open strip of timber floor between two separate pieces of furniture. Compact wooden register desk on screen left, freestanding pastry display against the right wall. Backlit oak coffee shelves behind her.\n[3.67s-5.17s] The man in the mustard sweatshirt slows near the wooden chair at the round cafe table on his right, facing the barista. Back view. The floor continues directly to the barista standing in the open passage between the two separate fixtures. Her shoes are visible. Warm sage green walls with framed art, windows on the left, bentwood chairs around bistro tables at the sides, golden shelves along the back wall. Continuous natural light."
+        }
+      ]
+    },
+    {
+      "title": "Take a seat and order",
+      "start_frame": 628,
+      "frames_used": 394,
+      "seed": 147,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-0.88s] A candid uninterrupted shot in the same cozy cafe. The dark haired visitor in mustard yellow takes a short step to his right. He faces the nearest wooden chair at the round table and extends his hands to the top rail of its backrest.\n[0.88s-2.54s] He leans forward slightly and grasps the chair back. Moving one step backwards he draws the chair smoothly toward himself, away from the round table to screen left. His hand and the chair move together. The chair slides upright and stops, leaving a space at the table.\n[2.54s-3.12s] He lets go of the chair. He stands up straight beside it. A woman in a white shirt and forest green apron watches from the clear aisle between the checkout desk and glass pastry case.\n[3.12s-4.67s] The man in yellow walks around the chair on the side nearest the camera. He steps into the gap by the table leading with his right foot. The chair stays in place. Both feet come to rest beside the round tabletop.\n[4.67s-5.17s] The man turns his back to the chair. Standing just in front of it, he glances down to check the seat and steadies himself facing the table. Camera slowly arcs right."
+        },
+        {
+          "start_frame": 90,
+          "prompt": "[0.00s-0.92s] The man in yellow walks around the chair on the side nearest the camera. He steps into the gap by the table leading with his right foot. The chair stays in place. Both feet come to rest beside the round tabletop.\n[0.92s-1.75s] The man turns his back to the chair. Standing just in front of it, he glances down to check the seat and steadies himself facing the table. Camera slowly arcs right.\n[1.75s-3.21s] Side view of him slowly sitting down. Feet firmly on the floor, knees bend smoothly. He leans slightly forward, hips descend gently onto the seat. The wooden chair stays upright and still. His legs relax under the table.\n[3.21s-3.58s] He settles his weight, sits up and turns to the barista standing in the open passage between the white till and the pastry display.\n[3.58s-4.83s] Seated, the man in yellow raises his right hand in a small friendly wave to the barista, then lowers it. She makes eye contact and smiles back. The two separate cabinets flank her, a white register desk on the left, glass pastry case on the right, with a clear wooden walkway to the table.\n[4.83s-5.17s] The seated customer asks for a latte. The camera moves closer to the barista in a white blouse and forest green apron as she nods and takes a step left toward the short cream checkout desk."
+        },
+        {
+          "start_frame": 180,
+          "prompt": "[0.00s-1.08s] Seated, the man in yellow raises his right hand in a small friendly wave to the barista, then lowers it. She makes eye contact and smiles back. The two separate cabinets flank her, a white register desk on the left, glass pastry case on the right, with a clear wooden walkway to the table.\n[1.08s-2.08s] The seated customer asks for a latte. The camera moves closer to the barista in a white blouse and forest green apron as she nods and takes a step left toward the short cream checkout desk.\n[2.08s-3.25s] The barista turns slightly to her left in the aisle. Using both hands, she lifts one white ceramic cup of coffee on its white saucer from the near corner of the checkout desk on screen left. She turns back toward the customer holding the cup steady.\n[3.25s-5.17s] The same barista, white shirt and forest green apron, walks forward through the open passage carrying a single white cup and saucer at her waist in both hands. She passes the cream checkout desk on the left and the glass pastry display on the right, then approaches the seated man along the wooden floor. Natural steps, cup held level."
+        },
+        {
+          "start_frame": 270,
+          "prompt": "[0.00s-2.62s] The same barista, white shirt and forest green apron, walks forward through the open passage carrying a single white cup and saucer at her waist in both hands. She passes the cream checkout desk on the left and the glass pastry display on the right, then approaches the seated man along the wooden floor. Natural steps, cup held level.\n[2.62s-3.62s] The barista stops next to the seated man in the mustard sweatshirt. She leans toward him and extends the white cup of coffee on its saucer over the near side of the round table. He reaches for it with his right hand.\n[3.62s-4.46s] Close view of the handoff. The seated man grasps the handle of the single cup with his right hand. Together they lower the cup and saucer gently onto the round wood table. She releases the saucer.\n[4.46s-5.17s] One white cup of coffee on its saucer rests on the tabletop by the customer. He looks up and smiles in thanks, the barista withdraws her hands and smiles. Natural live action."
+        }
+      ]
+    }
+  ]
+}

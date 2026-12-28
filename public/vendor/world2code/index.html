@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>World2Code · Demo collection</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","@dimforge/rapier3d-compat":"./vendor/rapier.mjs"}}</script>
+<header><a href="./">World2Code</a><a href="https://kevinwang363.github.io/World2Code/">Project page ↗</a></header>
+<main>
+<noscript>Use a browser with JavaScript and WebGL 2 enabled.</noscript>
+<div id="warning" role="alert"></div>
+<section id="gallery" hidden><div class="overline">Interactive worlds · 01 – 06</div><h1>Explore the demos</h1><div id="cards"></div></section>
+<section id="viewer" hidden>
+<div id="top"><h1 id="title"></h1><nav id="links"></nav></div>
+<div id="parts"></div>
+<div id="stage"><canvas id="view" hidden></canvas><iframe hidden id="embed" title="Demo world" allow="fullscreen"></iframe><span id="loading">Opening world…</span></div>
+<div id="bar" hidden><button id="play">Play</button><button id="reset">Reset</button><input id="seek" type="range" min="0" step="1" value="0" aria-label="Frame"><output id="time"></output><button id="orbit">Inspect 3D</button><button id="drive" hidden>Take over</button></div>
+<p id="guide"></p>
+</section>
+</main>
+<script>if(location.protocol==='file:')document.getElementById('warning').textContent='Start python3 -m http.server 8000 --bind 127.0.0.1 in this folder and open http://127.0.0.1:8000/'</script>
+<script>if(new URLSearchParams(location.search).get("embed")==="1")document.documentElement.classList.add("embed")</script>
+<script type="module" src="./app.js"></script>
+</html>

@@ -1,0 +1,44 @@
+[
+  {
+    "id": "cafe",
+    "name": "Garden café",
+    "frames": 1022,
+    "web": "https://kevinwang363.github.io/World2Code/?evolution=cafe#evolution",
+    "comparison": "https://kevinwang363.github.io/World2Code/media/garden-cafe.mp4?v=3"
+  },
+  {
+    "id": "rabbit-hole",
+    "name": "Rabbit hole",
+    "frames": 484,
+    "web": "https://kevinwang363.github.io/World2Code/?evolution=rabbit#evolution",
+    "comparison": "https://kevinwang363.github.io/World2Code/media/rabbit-hole.mp4?v=3"
+  },
+  {
+    "id": "bicycle",
+    "name": "Bicycle",
+    "frames": 465,
+    "web": "https://kevinwang363.github.io/World2Code/?scene=park#playgrounds",
+    "comparison": "https://kevinwang363.github.io/World2Code/media/park-triptych.mp4?v=5"
+  },
+  {
+    "id": "museum",
+    "name": "Museum",
+    "frames": 398,
+    "web": "https://kevinwang363.github.io/World2Code/?scene=hall#playgrounds",
+    "comparison": "https://kevinwang363.github.io/World2Code/media/hall-triptych.mp4?v=6"
+  },
+  {
+    "id": "racing",
+    "name": "Racing",
+    "frames": 360,
+    "web": "https://kevinwang363.github.io/World2Code/?scene=track#playgrounds",
+    "comparison": "https://kevinwang363.github.io/World2Code/media/track-triptych.mp4?v=15"
+  },
+  {
+    "id": "wukong",
+    "name": "Wukong · Staff duel",
+    "frames": 240,
+    "web": "https://kevinwang363.github.io/World2Code/?scene=duel#playgrounds",
+    "comparison": "https://kevinwang363.github.io/World2Code/media/duel-triptych.mp4?v=7"
+  }
+]

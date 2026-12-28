@@ -1,0 +1,625 @@
+{
+  "schema": "world.spec.v3",
+  "units": "m",
+  "up": "Y",
+  "handedness": "right",
+  "fixedDt": 0.008333333333333333,
+  "seed": 1,
+  "entities": [
+    {
+      "id": "floor",
+      "semantic": "通长木地板",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "floor",
+      "surfaceZone": "floor"
+    },
+    {
+      "id": "walls",
+      "semantic": "鼠尾草绿墙体",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "walls"
+    },
+    {
+      "id": "window",
+      "semantic": "左侧街景窗",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "window"
+    },
+    {
+      "id": "poster-0",
+      "semantic": "装饰画 1",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "poster-0"
+    },
+    {
+      "id": "poster-1",
+      "semantic": "装饰画 2",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "poster-1"
+    },
+    {
+      "id": "poster-2",
+      "semantic": "装饰画 3",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "poster-2"
+    },
+    {
+      "id": "ceiling",
+      "semantic": "方格吊顶",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "ceiling"
+    },
+    {
+      "id": "counter",
+      "semantic": "点单台",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "counter"
+    },
+    {
+      "id": "patisserie",
+      "semantic": "独立三层糕点橱窗",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "patisserie"
+    },
+    {
+      "id": "shelving",
+      "semantic": "咖啡设备与照明架",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "shelving"
+    },
+    {
+      "id": "till",
+      "semantic": "收银台屏幕",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "till"
+    },
+    {
+      "id": "east",
+      "semantic": "圆木桌",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "east"
+    },
+    {
+      "id": "west",
+      "semantic": "圆木桌",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "west"
+    },
+    {
+      "id": "use-bistro-1",
+      "semantic": "曲木椅 1",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-use-bistro-1",
+      "position": [
+        0.5063987733282787,
+        0.46857414366740086,
+        -1.112405296425305
+      ],
+      "material": "wood",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 5.4,
+        "friction": 0.64,
+        "restitution": 0.03,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "seat-bistro-1",
+      "support": "floor",
+      "gripOffset": [
+        -0.15360450071457,
+        0.28342585633259915,
+        0.09181311948480486
+      ],
+      "liftable": false,
+      "primaryAction": "sit",
+      "seat": {
+        "offset": [
+          0.035550981261672776,
+          -0.003574155005835078,
+          -0.023800649651857464
+        ],
+        "front": [
+          0.8532441943572039,
+          0,
+          -0.521511596031887
+        ],
+        "surface": "bistro-1-000",
+        "surfaces": [
+          "bistro-1-000",
+          "bistro-1-001"
+        ],
+        "minimumSpan": 0.24,
+        "coverage": 1,
+        "levelChange": 0
+      },
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "groundedInit": true
+    },
+    {
+      "id": "use-bistro-2",
+      "semantic": "曲木椅 2",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-use-bistro-2",
+      "position": [
+        1.450556641714017,
+        0.46857414366740086,
+        -1.104098523455143
+      ],
+      "material": "wood",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 5.4,
+        "friction": 0.64,
+        "restitution": 0.03,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "seat-bistro-2",
+      "support": "floor",
+      "gripOffset": [
+        0.15928709751794523,
+        0.28342585633259915,
+        0.08189137781639833
+      ],
+      "liftable": false,
+      "primaryAction": "sit",
+      "seat": {
+        "offset": [
+          -0.03884752687348003,
+          -0.003574155005835078,
+          -0.022642437811194682
+        ],
+        "front": [
+          -0.8844533572922723,
+          0,
+          -0.4666286090398103
+        ],
+        "surface": "bistro-2-000",
+        "surfaces": [
+          "bistro-2-000",
+          "bistro-2-001"
+        ],
+        "minimumSpan": 0.24,
+        "coverage": 1,
+        "levelChange": 0
+      },
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "groundedInit": true
+    },
+    {
+      "id": "use-bistro-3",
+      "semantic": "曲木椅 3",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-use-bistro-3",
+      "position": [
+        -1.5704712086888013,
+        0.46857414366740086,
+        -1.4428383333035693
+      ],
+      "material": "wood",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 5.4,
+        "friction": 0.64,
+        "restitution": 0.03,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "seat-bistro-3",
+      "support": "floor",
+      "gripOffset": [
+        0.12712976636115925,
+        0.28342585633259915,
+        0.12554334942407186
+      ],
+      "liftable": false,
+      "primaryAction": "sit",
+      "seat": {
+        "offset": [
+          -0.0328398381741537,
+          -0.003574155005835078,
+          -0.031282575295034976
+        ],
+        "front": [
+          -0.714088506204012,
+          0,
+          -0.700055430167728
+        ],
+        "surface": "bistro-3-000",
+        "surfaces": [
+          "bistro-3-000",
+          "bistro-3-001"
+        ],
+        "minimumSpan": 0.24,
+        "coverage": 1,
+        "levelChange": 0
+      },
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "groundedInit": true
+    },
+    {
+      "id": "use-bistro-4",
+      "semantic": "曲木椅 4",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-use-bistro-4",
+      "position": [
+        -2.4114989134126326,
+        0.46857414366740086,
+        -1.283740509025952
+      ],
+      "material": "wood",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 5.4,
+        "friction": 0.64,
+        "restitution": 0.03,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "seat-bistro-4",
+      "support": "floor",
+      "gripOffset": [
+        -0.07380679987951133,
+        0.28342585633259915,
+        0.1633485966957564
+      ],
+      "liftable": false,
+      "primaryAction": "sit",
+      "seat": {
+        "offset": [
+          0.0205232590680815,
+          -0.003574155005835078,
+          -0.03914346669338742
+        ],
+        "front": [
+          0.42227427948533064,
+          0,
+          -0.9064681091385095
+        ],
+        "surface": "bistro-4-000",
+        "surfaces": [
+          "bistro-4-000",
+          "bistro-4-001"
+        ],
+        "minimumSpan": 0.24,
+        "coverage": 1,
+        "levelChange": 0
+      },
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "groundedInit": true
+    },
+    {
+      "id": "use-bistro-5",
+      "semantic": "曲木椅 5",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-use-bistro-5",
+      "position": [
+        -2.095,
+        0.46857414366740086,
+        -2.621023701309328
+      ],
+      "material": "wood",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 5.4,
+        "friction": 0.64,
+        "restitution": 0.03,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "seat-bistro-5",
+      "support": "floor",
+      "gripOffset": [
+        0.0095860452630121,
+        0.28342585633259915,
+        -0.19377016695507354
+      ],
+      "liftable": false,
+      "primaryAction": "sit",
+      "seat": {
+        "offset": [
+          -0.0011867872152064862,
+          -0.003574155005835078,
+          0.02959385375236767
+        ],
+        "front": [
+          -0.04817393944571576,
+          0,
+          0.9988389617742593
+        ],
+        "surface": "bistro-5-000",
+        "surfaces": [
+          "bistro-5-000",
+          "bistro-5-001"
+        ],
+        "minimumSpan": 0.24,
+        "coverage": 1,
+        "levelChange": 0
+      },
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "groundedInit": true
+    },
+    {
+      "id": "embodied-subject",
+      "semantic": "访客",
+      "mechanism": "locomoting_agent",
+      "role": "hero",
+      "granularity": "fine",
+      "size": [
+        0.38,
+        1.72,
+        0.36
+      ],
+      "position": [
+        -0.553,
+        0,
+        -0.89
+      ],
+      "yaw": 3.141592653589793,
+      "motor": {
+        "speed": 1.28,
+        "acceleration": 12
+      },
+      "collider": {
+        "shape": "box",
+        "size": [
+          0.38,
+          1.72,
+          0.36
+        ]
+      },
+      "centerOffset": [
+        0,
+        0.86,
+        0
+      ],
+      "embodied": true,
+      "conditionInitial": false,
+      "color": "#f0a128"
+    }
+  ],
+  "controls": {
+    "bindings": [
+      {
+        "axis": "moveX",
+        "value": -1,
+        "key": "ArrowLeft",
+        "label": "移动"
+      },
+      {
+        "axis": "moveX",
+        "value": -1,
+        "key": "KeyA",
+        "label": "移动"
+      },
+      {
+        "axis": "moveX",
+        "value": 1,
+        "key": "ArrowRight",
+        "label": "移动"
+      },
+      {
+        "axis": "moveX",
+        "value": 1,
+        "key": "KeyD",
+        "label": "移动"
+      },
+      {
+        "axis": "moveZ",
+        "value": -1,
+        "key": "ArrowUp",
+        "label": "移动"
+      },
+      {
+        "axis": "moveZ",
+        "value": -1,
+        "key": "KeyW",
+        "label": "移动"
+      },
+      {
+        "axis": "moveZ",
+        "value": 1,
+        "key": "ArrowDown",
+        "label": "移动"
+      },
+      {
+        "axis": "moveZ",
+        "value": 1,
+        "key": "KeyS",
+        "label": "移动"
+      }
+    ],
+    "pointer": {
+      "targets": [
+        "use-bistro-1",
+        "use-bistro-2",
+        "use-bistro-3",
+        "use-bistro-4",
+        "use-bistro-5"
+      ]
+    },
+    "embodied": {
+      "entity": "embodied-subject",
+      "floor": [
+        "floor"
+      ],
+      "targets": [
+        "use-bistro-1",
+        "use-bistro-2",
+        "use-bistro-3",
+        "use-bistro-4",
+        "use-bistro-5"
+      ],
+      "bounds": {
+        "minX": -2.856,
+        "maxX": 2.058,
+        "minZ": -7.356999999999999,
+        "maxZ": 1.8799999999999994
+      }
+    },
+    "proxyMotion": {},
+    "turnProfile": "auto"
+  },
+  "cameras": {
+    "default": "follow",
+    "target": "embodied-subject",
+    "near": 0.02,
+    "modes": [
+      "follow",
+      "first_person",
+      "free",
+      "reference"
+    ],
+    "position": [
+      4.6015,
+      3.5521620718337004,
+      3.538988149345336
+    ],
+    "lookAt": [
+      -0.3985000000000002,
+      0.5521620718337005,
+      -2.461011850654664
+    ],
+    "distance": 2.8,
+    "height": 2.25,
+    "eyeHeight": 1.5652,
+    "firstOffset": -0.09,
+    "firstFov": 80,
+    "embodied": true
+  },
+  "route": null,
+  "agentic": true,
+  "measurePenetration": true,
+  "media": {
+    "fps": 24,
+    "frames": 61,
+    "rate": "24/1",
+    "duration": 2.5416666666666665,
+    "width": 1344,
+    "height": 768
+  },
+  "duration": 2.5416666666666665,
+  "solver": {
+    "iterations": 8,
+    "ccdSubsteps": 4,
+    "lengthUnit": 1
+  },
+  "settling": {
+    "margin": 0.0004,
+    "maxSettleReach": 0.04,
+    "maxRounds": 60,
+    "startSupportedAsleep": true
+  },
+  "cavities": [],
+  "affordanceGroups": [
+    {
+      "id": "seat-bistro-1",
+      "asset": "bistro-1",
+      "members": [
+        "bistro-1-000"
+      ]
+    },
+    {
+      "id": "seat-bistro-2",
+      "asset": "bistro-2",
+      "members": [
+        "bistro-2-000"
+      ]
+    },
+    {
+      "id": "seat-bistro-3",
+      "asset": "bistro-3",
+      "members": [
+        "bistro-3-000"
+      ]
+    },
+    {
+      "id": "seat-bistro-4",
+      "asset": "bistro-4",
+      "members": [
+        "bistro-4-000"
+      ]
+    },
+    {
+      "id": "seat-bistro-5",
+      "asset": "bistro-5",
+      "members": [
+        "bistro-5-000"
+      ]
+    }
+  ],
+  "surfaceZones": [
+    {
+      "kind": "floor",
+      "assets": [
+        "floor"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.8,
+      "driveScale": 1,
+      "gripScale": 1
+    }
+  ],
+  "abilities": {},
+  "interactionIsolation": [],
+  "avatarProxy": "fixed-skeleton-v1",
+  "activatedPoolItems": [
+    {
+      "item": "seated_interaction",
+      "dimension": "functional_abilities",
+      "reason": "场景中的可用座椅"
+    },
+    {
+      "item": "object_manipulation",
+      "dimension": "functional_abilities",
+      "reason": "独立轻家具"
+    }
+  ]
+}

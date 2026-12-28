@@ -14716,22 +14716,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path67 = u.pathname.toLowerCase();
+    const path68 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path67);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path68);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path67
+        path68
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path67
+        path68
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path67);
+      return /^\/jquery-/i.test(path68);
     }
     if (/(?:^|\.)(?:example\.com|jwplayer\.com)$/i.test(host)) {
       return true;
@@ -17471,7 +17471,7 @@ function reportStreamInterruption(rawSessionKey, input) {
   recentInterruptionAlertMap.set(throttleKey, now);
   const urlDiag = input.url ? sanitizeUrlForDiagnosticLog(input.url) : void 0;
   const host = urlDiag?.host || prev?.host;
-  const path67 = urlDiag?.path || prev?.path;
+  const path68 = urlDiag?.path || prev?.path;
   const component = input.component || prev?.component || "stream";
   const defaultMsg = wasHealthy ? "stream_sudden_stop_after_healthy" : "stream_playback_interrupted";
   if (ENV.nodeEnv !== "test" || Boolean(process.env.VITEST)) {
@@ -17495,7 +17495,7 @@ function reportStreamInterruption(rawSessionKey, input) {
         ...input.channelId || prev?.channelId ? { channelId: input.channelId || prev?.channelId } : {},
         ...input.channelName || prev?.channelName ? { channelName: input.channelName || prev?.channelName } : {},
         ...host ? { host } : {},
-        ...path67 ? { path: path67 } : {},
+        ...path68 ? { path: path68 } : {},
         ...input.extraContext || {}
       }
     });
@@ -28855,9 +28855,9 @@ function buildSignalRecord(params) {
     priorityScore
   };
 }
-async function fetchStrmApiJson(path67, timeoutMs = 4500) {
-  const sep = path67.includes("?") ? "&" : "?";
-  const url = `${STRM_API_BASE}/${path67}${sep}t=${buildCacheBusterTs()}`;
+async function fetchStrmApiJson(path68, timeoutMs = 4500) {
+  const sep = path68.includes("?") ? "&" : "?";
+  const url = `${STRM_API_BASE}/${path68}${sep}t=${buildCacheBusterTs()}`;
   const reqHeaders = {
     "User-Agent": CHROME_UA2,
     Origin: "https://futbolvivo.tv",
@@ -28876,7 +28876,7 @@ async function fetchStrmApiJson(path67, timeoutMs = 4500) {
       raw = await res.text();
     }
   } catch (err) {
-    logger.debug({ path: path67, err: err?.message }, "futbolvivo_api_native_fetch_error");
+    logger.debug({ path: path68, err: err?.message }, "futbolvivo_api_native_fetch_error");
   }
   if (!raw) {
     try {
@@ -28884,20 +28884,20 @@ async function fetchStrmApiJson(path67, timeoutMs = 4500) {
       raw = curlRes.text;
     } catch (curlErr) {
       logger.warn(
-        { path: path67, httpStatus: lastStatus, err: curlErr?.message },
+        { path: path68, httpStatus: lastStatus, err: curlErr?.message },
         "futbolvivo_api_fetch_failed"
       );
       return null;
     }
   }
   if (!raw || !raw.trim()) {
-    logger.warn({ path: path67, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
+    logger.warn({ path: path68, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
     return null;
   }
   const parsed = decryptFutbolVivoPayload(raw.trim());
   if (!parsed) {
     logger.warn(
-      { path: path67, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
+      { path: path68, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
       "futbolvivo_api_decrypt_failed"
     );
   }
@@ -70660,14 +70660,14 @@ function parseTurboRoutes(raw) {
       if (!["http:", "https:"].includes(source.protocol) || source.username || source.password || source.hash) {
         continue;
       }
-      const path67 = safeTurboPath(gatewayPath);
-      if (!path67 || path67.startsWith("/hls/") || path67.startsWith("/cvs/")) continue;
+      const path68 = safeTurboPath(gatewayPath);
+      if (!path68 || path68.startsWith("/hls/") || path68.startsWith("/cvs/")) continue;
       const typedKind = kind;
-      const id2 = createHash3("sha256").update(sourceUrl + "\0" + path67 + "\0" + typedKind).digest("hex").slice(0, 32);
+      const id2 = createHash3("sha256").update(sourceUrl + "\0" + path68 + "\0" + typedKind).digest("hex").slice(0, 32);
       result.set(sourceUrl, {
         id: id2,
         sourceUrl,
-        gatewayPath: path67,
+        gatewayPath: path68,
         kind: typedKind,
         audience: "public-authorized",
         ...rec.preferDirect === true ? { preferDirect: true } : {}
@@ -70681,8 +70681,8 @@ function parseTurboRoutes(raw) {
 function isTurboHls(route) {
   return route.kind === "live-hls" || route.kind === "vod-hls";
 }
-function sealTurboTicket(key, route, path67, now = Date.now(), initial2 = false) {
-  const safe = safeTurboPath(path67);
+function sealTurboTicket(key, route, path68, now = Date.now(), initial2 = false) {
+  const safe = safeTurboPath(path68);
   if (!safe || key.length !== 32) throw new Error("Invalid gateway ticket");
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -70709,11 +70709,11 @@ function openTurboTicket(key, raw, now = Date.now()) {
     return null;
   }
 }
-function rewriteTurboManifest(text3, path67, makeUrl) {
-  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path67)) {
+function rewriteTurboManifest(text3, path68, makeUrl) {
+  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path68)) {
     throw new Error("Invalid HLS");
   }
-  const base2 = GATEWAY + path67;
+  const base2 = GATEWAY + path68;
   const rewrite = (value) => {
     if (value.includes("{$")) throw new Error("Unsupported HLS variable");
     if (isTuliproxCustomVideoPath(value, base2)) throw new Error("Custom error video");
@@ -70746,12 +70746,12 @@ function parseAttr(line, name) {
   const bare = new RegExp(`(?:^|[:,])${name}=([^,\\s]+)`, "i").exec(line);
   return bare ? bare[1] : null;
 }
-function parseTurboMasterPlaylist(text3, path67) {
+function parseTurboMasterPlaylist(text3, path68) {
   const lines2 = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines2[0] !== "#EXTM3U") {
     return { isMaster: false, variants: [], renditions: [], unsupportedReason: "Invalid HLS" };
   }
-  const base2 = GATEWAY + path67;
+  const base2 = GATEWAY + path68;
   const variants = [];
   const renditions = [];
   let pendingStreamInf = null;
@@ -70771,7 +70771,7 @@ function parseTurboMasterPlaylist(text3, path67) {
       let safeRenditionPath = null;
       if (uriRaw) {
         safeRenditionPath = safeTurboPath(uriRaw, base2);
-        if (!safeRenditionPath || safeRenditionPath === path67) {
+        if (!safeRenditionPath || safeRenditionPath === path68) {
           return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
         }
       }
@@ -70809,7 +70809,7 @@ function parseTurboMasterPlaylist(text3, path67) {
         continue;
       }
       const target = safeTurboPath(line, base2);
-      if (!target || target === path67) {
+      if (!target || target === path68) {
         return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
       }
       const bw = Number(parseAttr(pendingStreamInf, "BANDWIDTH") || 0);
@@ -70835,7 +70835,7 @@ function parseTurboMasterPlaylist(text3, path67) {
   }
   return { isMaster: true, variants, renditions };
 }
-function inspectTurboMediaPlaylist(text3, path67) {
+function inspectTurboMediaPlaylist(text3, path68) {
   const lines2 = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invalid = {
     valid: false,
@@ -70849,7 +70849,7 @@ function inspectTurboMediaPlaylist(text3, path67) {
     targetDurationSec: null
   };
   if (lines2[0] !== "#EXTM3U") return invalid;
-  const base2 = path67 ? GATEWAY + path67 : null;
+  const base2 = path68 ? GATEWAY + path68 : null;
   let pending = false;
   let segments = 0;
   let isVod = false;
@@ -72825,8 +72825,8 @@ function recordFailure(error) {
     console.warn("[TurboStream]", reason, "count", count);
   }
 }
-async function fetchGateway(path67, options) {
-  const url = TURBO_GATEWAY_ORIGIN + path67;
+async function fetchGateway(path68, options) {
+  const url = TURBO_GATEWAY_ORIGIN + path68;
   const headers2 = {
     "Accept-Encoding": "identity",
     ...options.range ? { Range: options.range } : {}
@@ -72907,17 +72907,17 @@ function sendHlsManifestResponse(req, res, payload) {
   }
   res.status(200).send(payload.body);
 }
-function masterCacheScopeKey(route, path67) {
-  return `master:${route.id}:${publicPrefix()}:${path67}`;
+function masterCacheScopeKey(route, path68) {
+  return `master:${route.id}:${publicPrefix()}:${path68}`;
 }
-function manifestCacheScopeKey(route, path67) {
-  return `m:${route.id}:${publicPrefix()}:${path67}`;
+function manifestCacheScopeKey(route, path68) {
+  return `m:${route.id}:${publicPrefix()}:${path68}`;
 }
-function initSegmentCacheScopeKey(route, path67) {
-  return `init:${route.id}:${path67}`;
+function initSegmentCacheScopeKey(route, path68) {
+  return `init:${route.id}:${path68}`;
 }
-function probeDedupeKey(route, path67) {
-  return `probe:${route.id}:${path67}`;
+function probeDedupeKey(route, path68) {
+  return `probe:${route.id}:${path68}`;
 }
 async function readBoundedBytes(response, limit, oversizeError) {
   const declaredLen = parseStrictContentLength(response.headers.get("content-length"));
@@ -73110,7 +73110,7 @@ async function loadValidatedMediaPlaylist(key, route, childPath, signal, timeout
     firstSegmentPath: entry.meta?.firstSegmentPath ?? null
   };
 }
-async function loadQualifiedInitialHls(key, route, path67, signal, allowCache) {
+async function loadQualifiedInitialHls(key, route, path68, signal, allowCache) {
   const fetchAndQualify = async (leaderSignal) => {
     const entryCtrl = new AbortController();
     const onLeaderAbort = () => entryCtrl.abort();
@@ -73124,17 +73124,17 @@ async function loadQualifiedInitialHls(key, route, path67, signal, allowCache) {
     entryTimer.unref?.();
     let upstream;
     try {
-      upstream = await fetchGateway(path67, { method: "GET", signal: entryCtrl.signal });
+      upstream = await fetchGateway(path68, { method: "GET", signal: entryCtrl.signal });
       if (!upstream.ok) throw new Error("Gateway HTTP " + upstream.status);
       const body = await readManifest(upstream);
       const now = Date.now();
       const ticketExpiresAt = now + TICKET_LIFETIME_MS;
       const rewrittenText = rewriteTurboManifest(
         body,
-        path67,
+        path68,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child, now)
       );
-      const master = parseTurboMasterPlaylist(body, path67);
+      const master = parseTurboMasterPlaylist(body, path68);
       if (master.unsupportedReason) {
         throw new Error(master.unsupportedReason);
       }
@@ -73163,7 +73163,7 @@ async function loadQualifiedInitialHls(key, route, path67, signal, allowCache) {
           ttlMs: ttlMs2
         };
       }
-      const timeline = inspectTurboMediaPlaylist(body, path67);
+      const timeline = inspectTurboMediaPlaylist(body, path68);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       if (timeline.initMapPath) {
         await probeInitialMediaSegment(route, timeline.initMapPath, true, leaderSignal);
@@ -73198,7 +73198,7 @@ async function loadQualifiedInitialHls(key, route, path67, signal, allowCache) {
     const direct = await fetchAndQualify(signal);
     return { rewritten: direct.body, cacheState: "miss" };
   }
-  const cacheKey2 = masterCacheScopeKey(route, path67);
+  const cacheKey2 = masterCacheScopeKey(route, path68);
   const { entry, cacheState } = await turboCache.getOrLoad(cacheKey2, fetchAndQualify, { signal });
   return { rewritten: entry.body, cacheState };
 }
@@ -73283,9 +73283,9 @@ function createPrefixedReadable(firstChunk, reader, doneAfterProbe) {
     }
   });
 }
-async function deliver(req, res, route, path67, initial2) {
+async function deliver(req, res, route, path68, initial2) {
   const key = KEY;
-  if (!key || safeTurboPath(path67) !== path67) throw new Error("Gateway unavailable");
+  if (!key || safeTurboPath(path68) !== path68) throw new Error("Gateway unavailable");
   if (active >= MAX_IN_FLIGHT) throw new Error("Gateway capacity");
   const rangeRaw = typeof req.headers.range === "string" ? req.headers.range.trim() : "";
   let parsedRange = null;
@@ -73294,7 +73294,7 @@ async function deliver(req, res, route, path67, initial2) {
     if (!parsedRange.valid) throw new Error("Unsupported range");
   }
   const startedAt = performance.now();
-  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path67);
+  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path68);
   const isInitialHls = initial2 && isTurboHls(route);
   const isManifestRequest = isInitialHls || isManifestPath;
   const allowCache = isCacheablePublicRequest(req, route, isManifestRequest);
@@ -73314,7 +73314,7 @@ async function deliver(req, res, route, path67, initial2) {
       const { rewritten, cacheState } = await loadQualifiedInitialHls(
         key,
         route,
-        path67,
+        path68,
         ctrl2.signal,
         allowCache
       );
@@ -73347,7 +73347,7 @@ async function deliver(req, res, route, path67, initial2) {
       const { rewritten, cacheState } = await loadValidatedMediaPlaylist(
         key,
         route,
-        path67,
+        path68,
         ctrl2.signal,
         CHILD_MANIFEST_TIMEOUT_MS,
         allowCache
@@ -73368,7 +73368,7 @@ async function deliver(req, res, route, path67, initial2) {
     }
   }
   if (!initial2 && !isManifestPath && allowCache) {
-    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path67));
+    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path68));
     if (cachedInit) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
@@ -73404,7 +73404,7 @@ async function deliver(req, res, route, path67, initial2) {
   };
   active++;
   try {
-    upstream = await fetchGateway(path67, {
+    upstream = await fetchGateway(path68, {
       method: req.method === "HEAD" ? "HEAD" : "GET",
       signal: ctrl.signal,
       range: rangeRaw || void 0
@@ -73437,11 +73437,11 @@ async function deliver(req, res, route, path67, initial2) {
         throw new Error("Unsupported manifest request");
       }
       const body = await readManifest(upstream);
-      const timeline = inspectTurboMediaPlaylist(body, path67);
+      const timeline = inspectTurboMediaPlaylist(body, path68);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       const rewritten = rewriteTurboManifest(
         body,
-        path67,
+        path68,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child)
       );
       if (ctrl.signal.aborted || res.destroyed) throw new Error("Closed");
@@ -92077,8 +92077,8 @@ function chooseAudio(streams, requested) {
   if (audio.length === 1 && (!lang || lang === "und") && !detected(audio[0])) return audio[0];
   return void 0;
 }
-async function sampleFingerprint(path67, input, durationMs, signal) {
-  const file = await open(path67, "r");
+async function sampleFingerprint(path68, input, durationMs, signal) {
+  const file = await open(path68, "r");
   try {
     const size = (await file.stat()).size;
     const hash = createHash9("sha256").update(
@@ -92107,7 +92107,7 @@ async function sampleFingerprint(path67, input, durationMs, signal) {
           "-ss",
           String(durationMs * fraction / 1e3),
           "-i",
-          path67,
+          path68,
           "-t",
           "0.5",
           "-map",
@@ -92153,7 +92153,7 @@ async function prepareSource(input, dir, signal, report = () => {
     manual: void 0
   }));
   const cached2 = eligibleCandidates(saved.tracks, input);
-  const path67 = join2(dir, "source.mkv");
+  const path68 = join2(dir, "source.mkv");
   const temp = join2(dir, "source.partial.mkv");
   let lowDisk = false;
   const attempted = /* @__PURE__ */ new Set();
@@ -92238,9 +92238,9 @@ async function prepareSource(input, dir, signal, report = () => {
           return null;
         }
         const fingerprint2 = await sampleFingerprint(temp, input, durationMs2, signal);
-        await rename(temp, path67);
+        await rename(temp, path68);
         return {
-          path: path67,
+          path: path68,
           fingerprint: fingerprint2,
           durationMs: durationMs2,
           provider: providers[priority(c)],
@@ -92279,9 +92279,9 @@ async function prepareSource(input, dir, signal, report = () => {
         return null;
       }
       const fingerprint = await sampleFingerprint(temp, input, durationMs, signal);
-      await rename(temp, path67);
+      await rename(temp, path68);
       return {
-        path: path67,
+        path: path68,
         fingerprint,
         durationMs,
         provider: providers[priority(c)],
@@ -92530,7 +92530,7 @@ function groupScenes(durationMs, cues, cuts) {
   return result;
 }
 async function sceneFrame(source, scene, dir, signal) {
-  const path67 = join3(dir, "frame-" + scene.startMs + ".jpg");
+  const path68 = join3(dir, "frame-" + scene.startMs + ".jpg");
   const seek = (scene.startMs + scene.endMs) / 2e3;
   await ffmpeg(
     [
@@ -92549,11 +92549,11 @@ async function sceneFrame(source, scene, dir, signal) {
       "1",
       "-q:v",
       "4",
-      path67
+      path68
     ],
     signal
   );
-  return (await stat(path67).catch(() => null))?.size ? path67 : void 0;
+  return (await stat(path68).catch(() => null))?.size ? path68 : void 0;
 }
 async function resolveAnalyzerScript() {
   const candidates = [
@@ -92620,12 +92620,12 @@ async function shotBoundaries(source, signal) {
   );
   return Array.from(stdout.matchAll(/pts_time:\s*([\d.]+)/g), (m) => Math.round(Number(m[1]) * 1e3));
 }
-async function storeVisualCache(path67, content) {
-  const temp = path67 + "." + randomUUID2() + ".tmp";
+async function storeVisualCache(path68, content) {
+  const temp = path68 + "." + randomUUID2() + ".tmp";
   try {
     if (typeof content === "string") await writeFile(temp, content, { mode: 384 });
     else await copyFile(content.copyFrom, temp);
-    await rename2(temp, path67);
+    await rename2(temp, path68);
   } catch {
     await rm2(temp, { force: true }).catch(() => {
     });
@@ -93312,15 +93312,15 @@ async function synthesize(text3, voiceId2, dir, signal) {
     if (!free) throw error;
     audioBuffer = free.audioBuffer;
   }
-  const path67 = join4(dir, randomUUID3() + ".wav");
-  const mp3 = path67 + ".mp3";
+  const path68 = join4(dir, randomUUID3() + ".wav");
+  const mp3 = path68 + ".mp3";
   await writeFile2(mp3, audioBuffer);
   try {
-    await ffmpeg(["-i", mp3, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", path67], signal);
+    await ffmpeg(["-i", mp3, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", path68], signal);
   } finally {
     await unlink(mp3).catch(() => void 0);
   }
-  const { durationMs } = await inspect(path67, signal);
+  const { durationMs } = await inspect(path68, signal);
   if (!(durationMs > 0)) throw new Error("Locuci\xF3n vac\xEDa");
   const words = spoken.split(" ");
   const cues = wordTimestamps.map((w, index) => ({
@@ -93352,25 +93352,25 @@ async function synthesize(text3, voiceId2, dir, signal) {
             "[a]",
             "-c:a",
             "pcm_s16le",
-            path67
+            path68
           ],
           signal
         );
-        const measured = await inspect(path67, signal);
+        const measured = await inspect(path68, signal);
         let cursor = 0;
         const aligned = phrases.map((p, i) => {
           const startMs = cursor;
           cursor += p.durationMs;
           return { startMs, endMs: i === phrases.length - 1 ? measured.durationMs : cursor, text: chunks2[i] };
         });
-        return { path: path67, durationMs: measured.durationMs, cues: aligned };
+        return { path: path68, durationMs: measured.durationMs, cues: aligned };
       } finally {
         await Promise.all(phrases.map((p) => unlink(p.path).catch(() => void 0)));
       }
     }
-    return { path: path67, durationMs, cues: [{ startMs: 0, endMs: durationMs, text: spoken }] };
+    return { path: path68, durationMs, cues: [{ startMs: 0, endMs: durationMs, text: spoken }] };
   }
-  return { path: path67, durationMs, cues };
+  return { path: path68, durationMs, cues };
 }
 var init_voice = __esm({
   "server/services/cineStudioV4/voice.ts"() {
@@ -94003,12 +94003,12 @@ function scoreGrayFrame(pixels, width, height) {
   const localScore = sharpness * 1.8 + contrast * 0.9 + Math.min(brightness, 180) * 0.12 - blackPenalty * 80 - fadePenalty * 40 - letterboxPenalty * 30;
   return { brightness, contrast, sharpness, letterboxPenalty, localScore };
 }
-async function decodeGray(path67, signal) {
+async function decodeGray(path68, signal) {
   const width = 96;
   const height = 170;
-  const rawPath = path67 + ".gray";
+  const rawPath = path68 + ".gray";
   await ffmpeg(
-    ["-v", "error", "-i", path67, "-vf", `scale=${width}:${height},format=gray`, "-frames:v", "1", "-f", "rawvideo", rawPath],
+    ["-v", "error", "-i", path68, "-vf", `scale=${width}:${height},format=gray`, "-frames:v", "1", "-f", "rawvideo", rawPath],
     signal
   );
   const pixels = await readFile4(rawPath);
@@ -94019,14 +94019,14 @@ async function extractCoverCandidates(mp4Path, workDir, signal) {
   const seeks = candidateSeekTimes(durationMs / 1e3, 6);
   const candidates = [];
   for (const [index, seekSec] of seeks.entries()) {
-    const path67 = join5(workDir, `cover-${index}.jpg`);
+    const path68 = join5(workDir, `cover-${index}.jpg`);
     await ffmpeg(
-      ["-v", "error", "-ss", String(seekSec), "-i", mp4Path, "-frames:v", "1", "-q:v", "3", path67],
+      ["-v", "error", "-ss", String(seekSec), "-i", mp4Path, "-frames:v", "1", "-q:v", "3", path68],
       signal
     );
-    const gray = await decodeGray(path67, signal);
+    const gray = await decodeGray(path68, signal);
     const metrics2 = scoreGrayFrame(gray.pixels, gray.width, gray.height);
-    candidates.push({ index, seekSec, path: path67, ...metrics2 });
+    candidates.push({ index, seekSec, path: path68, ...metrics2 });
   }
   return candidates;
 }
@@ -94075,12 +94075,12 @@ async function extractVisualQaFrames(mp4Path, durationMs, signal) {
   const seeks = candidateSeekTimes(durationMs / 1e3, 6);
   const frames = [];
   for (const [index, seekSec] of seeks.entries()) {
-    const path67 = mp4Path + ".qa" + index + ".jpg";
+    const path68 = mp4Path + ".qa" + index + ".jpg";
     await ffmpeg(
-      ["-ss", String(seekSec), "-i", mp4Path, "-vf", "scale=540:960", "-frames:v", "1", path67],
+      ["-ss", String(seekSec), "-i", mp4Path, "-vf", "scale=540:960", "-frames:v", "1", path68],
       signal
     );
-    frames.push(path67);
+    frames.push(path68);
   }
   return frames;
 }
@@ -94845,14 +94845,14 @@ function safeMessage(e) {
   const msg = e instanceof Error ? e.message : "";
   return /https?:|Bearer|token=|tl-|\/[a-z]+\/|\n/i.test(msg) || !msg ? "No se pudo completar la etapa. Revisa los datos de entrada." : msg.slice(0, 200);
 }
-async function cached(path67, run3) {
+async function cached(path68, run3) {
   try {
-    return JSON.parse(await readFile5(path67, "utf8"));
+    return JSON.parse(await readFile5(path68, "utf8"));
   } catch {
   }
   const value = await run3();
-  await writeFile5(path67 + ".tmp", JSON.stringify(value), { mode: 384 });
-  await rename3(path67 + ".tmp", path67);
+  await writeFile5(path68 + ".tmp", JSON.stringify(value), { mode: 384 });
+  await rename3(path68 + ".tmp", path68);
   return value;
 }
 function buildScriptMarkdown(job, plotContext) {
@@ -95291,10 +95291,10 @@ async function sweep(jobs2) {
   for (const owner of await readdir(cache4).catch(() => [])) {
     if (!/^[a-f0-9]{64}$/.test(owner)) continue;
     for (const type of ["analysis", "facts"]) {
-      const path67 = join9(cache4, owner, type);
-      for (const key of await readdir(path67).catch(() => [])) {
+      const path68 = join9(cache4, owner, type);
+      for (const key of await readdir(path68).catch(() => [])) {
         if (!/^[a-f0-9]{64}$/.test(key)) continue;
-        const dir = join9(path67, key);
+        const dir = join9(path68, key);
         if (Date.now() - (await stat3(dir)).mtimeMs > 30 * 864e5) await rm6(dir, { recursive: true, force: true });
       }
     }
@@ -96191,12 +96191,12 @@ var init_cineStudioWorkerRunner = __esm({
 init_env();
 import crypto66 from "crypto";
 import dns5 from "dns";
-import fs73 from "fs";
+import fs74 from "fs";
 import express13 from "express";
 import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
-import path66 from "path";
+import path67 from "path";
 import { fileURLToPath as fileURLToPath3 } from "url";
 
 // src/shared/channelLogos.ts
@@ -96425,7 +96425,7 @@ function buildContentSecurityPolicy(options) {
   const extraFrameAncestors = options?.extraFrameAncestors ?? String(process.env.CSP_FRAME_ANCESTORS || "").trim();
   const allowUnsafeEval = options?.allowUnsafeEval ?? (!isProd || String(process.env.CSP_ALLOW_UNSAFE_EVAL || "").trim() === "1");
   const frameAncestors = ["'self'", publicBaseUrl || "", extraFrameAncestors].filter(Boolean).join(" ");
-  const scriptTokens = ["'self'", "https:", "'unsafe-inline'", ...allowUnsafeEval ? ["'unsafe-eval'"] : []];
+  const scriptTokens = ["'self'", "https:", "'unsafe-inline'", "'wasm-unsafe-eval'", ...allowUnsafeEval ? ["'unsafe-eval'"] : []];
   return [
     "default-src 'self' https:",
     `script-src ${scriptTokens.join(" ")}`,
@@ -96487,12 +96487,13 @@ var STREAM_OR_LONG_POLL_API_PREFIXES = [
 var HEAVY_API_PREFIXES = [
   "/api/extract",
   "/api/ai",
+  "/api/world2code",
   "/api/clipbox",
   "/api/apk",
   "/api/marketing"
 ];
-function resolveApiRouteDeadlineMs(path67) {
-  const cleanPath = String(path67 || "").toLowerCase();
+function resolveApiRouteDeadlineMs(path68) {
+  const cleanPath = String(path68 || "").toLowerCase();
   if (!cleanPath.startsWith("/api")) return null;
   if (STREAM_OR_LONG_POLL_API_PREFIXES.some((prefix) => cleanPath.startsWith(prefix))) {
     return null;
@@ -126539,20 +126540,20 @@ function isManifestUrl(rawUrl) {
 }
 function inferMediaContentType(rawUrl, upstreamType) {
   const cleanUpstream = String(upstreamType || "").split(";")[0].trim().toLowerCase();
-  let path67 = rawUrl;
+  let path68 = rawUrl;
   try {
-    path67 = new URL(rawUrl).pathname.toLowerCase();
+    path68 = new URL(rawUrl).pathname.toLowerCase();
   } catch {
-    path67 = rawUrl.toLowerCase();
+    path68 = rawUrl.toLowerCase();
   }
-  if (path67.endsWith(".m3u8")) return "application/vnd.apple.mpegurl; charset=utf-8";
-  if (path67.endsWith(".ts") || path67.endsWith(".mts")) return "video/mp2t";
-  if (path67.endsWith(".m4s")) return "video/iso.segment";
-  if (path67.endsWith(".mp4") || path67.endsWith(".m4v")) return "video/mp4";
-  if (path67.endsWith(".aac")) return "audio/aac";
-  if (path67.endsWith(".mp3")) return "audio/mpeg";
-  if (path67.endsWith(".vtt")) return "text/vtt; charset=utf-8";
-  if (path67.endsWith(".key")) return "application/octet-stream";
+  if (path68.endsWith(".m3u8")) return "application/vnd.apple.mpegurl; charset=utf-8";
+  if (path68.endsWith(".ts") || path68.endsWith(".mts")) return "video/mp2t";
+  if (path68.endsWith(".m4s")) return "video/iso.segment";
+  if (path68.endsWith(".mp4") || path68.endsWith(".m4v")) return "video/mp4";
+  if (path68.endsWith(".aac")) return "audio/aac";
+  if (path68.endsWith(".mp3")) return "audio/mpeg";
+  if (path68.endsWith(".vtt")) return "text/vtt; charset=utf-8";
+  if (path68.endsWith(".key")) return "application/octet-stream";
   if (!cleanUpstream || cleanUpstream.startsWith("text/html") || cleanUpstream.startsWith("image/") || cleanUpstream === "text/plain" || cleanUpstream === "application/octet-stream") {
     return "application/octet-stream";
   }
@@ -135218,13 +135219,13 @@ function registerYouTubeCatalogRoutes(app2) {
 }
 
 // src/shared/initialPlayback.ts
-function encodeInitialPlayback(path67, result) {
+function encodeInitialPlayback(path68, result) {
   const { kind, found, requestedSeason, requestedEpisode } = result;
   if (!found || kind !== "movie" && kind !== "series" && kind !== "channel" && kind !== "match") return;
   if (!result[kind]) return;
   if (kind === "match" && (!result.match.isLive || !result.match.channels?.length)) return;
   const json = JSON.stringify({
-    path: path67.split("?")[0],
+    path: path68.split("?")[0],
     kind,
     found,
     [kind]: result[kind],
@@ -137347,6 +137348,7 @@ var DEDICATED_WORLD_ROUTES = /* @__PURE__ */ new Set([
   "reelsstudio",
   "moneyprinter",
   "aichat",
+  "world2code",
   "resumen-pro",
   "especial-partido",
   "especial",
@@ -137432,8 +137434,8 @@ function extractUrlLocalePrefix(pathname) {
   }
   return { locale: null, strippedPathname: pathname || "/" };
 }
-function withUrlLocalePrefix(path67, locale) {
-  const clean = path67.startsWith("/") ? path67 : `/${path67}`;
+function withUrlLocalePrefix(path68, locale) {
+  const clean = path68.startsWith("/") ? path68 : `/${path68}`;
   const qIdx = clean.indexOf("?");
   const pathnamePart = qIdx >= 0 ? clean.slice(0, qIdx) : clean;
   const queryPart = qIdx >= 0 ? clean.slice(qIdx + 1) : "";
@@ -137771,6 +137773,9 @@ function parseAppRoute(pathname, search = "") {
   if (seg0 === "aichat" || seg0 === "ai-chat") {
     return { kind: "world", world: "aichat", roomId: queryRoomId };
   }
+  if (seg0 === "world2code" || seg0 === "world-2-code") {
+    return { kind: "world", world: "world2code", roomId: queryRoomId };
+  }
   if (seg0 === "especial-partido" || seg0 === "especial" || seg0 === "barca-city") {
     return { kind: "world", world: "especial", roomId: queryRoomId };
   }
@@ -137869,6 +137874,8 @@ function buildCanonicalRoute(input, opts) {
         basePath = "/moneyprinter";
       } else if (input.world === "aichat") {
         basePath = "/aichat";
+      } else if (input.world === "world2code") {
+        basePath = "/world2code";
       } else if (input.world === "especial") {
         basePath = "/especial-partido";
       }
@@ -138833,6 +138840,7 @@ async function resolveDeepLinkTarget(pathOrUrl, origin = PUBLIC_PRODUCTION_ORIGI
         drive: isEnRoute ? "My Google Drive \u2014 Goals, Match Recaps & Movie Recaps" : "Mi Google Drive \u2014 Goles, Res\xFAmenes de Partidos y Pel\xEDculas 10 min",
         cinestudio: isEnRoute ? "CineStudio Pro NLE \u2014 Multi-Track Movie Recap Editor" : "CineStudio Pro NLE \u2014 Editor Multipista de Res\xFAmenes de Pel\xEDculas",
         aichat: isEnRoute ? "AICHAT \u2014 Free AI playground for every configured model" : "AICHAT \u2014 Laboratorio de chat con todas las IAs gratuitas",
+        world2code: isEnRoute ? "World2Code \u2014 Playable 3D worlds and AI world studio" : "World2Code \u2014 Mundos 3D jugables y estudio de mundos con IA",
         reelsstudio: "ReelsStudio \u2014 Estudio 9:16 gratuito",
         moneyprinter: "MoneyPrinter Turbo \u2014 Generador cortos 100% gratis",
         especial: "Especial Champions League \u2014 Directo y Se\xF1ales Verificadas",
@@ -142301,9 +142309,9 @@ function registerDetailsAndSubtitlesRoutes(app2, deps2) {
           }
           return { entries: list2, totalPages: Number(primary?.total_pages || 1) };
         }
-        const path67 = mediaFilter === "movie" ? "/trending/movie/week" : mediaFilter === "tv" ? "/trending/tv/week" : "/trending/all/week";
+        const path68 = mediaFilter === "movie" ? "/trending/movie/week" : mediaFilter === "tv" ? "/trending/tv/week" : "/trending/all/week";
         const data = await fetchTmdbJson(
-          path67,
+          path68,
           { language: tmdbLang, page: String(page) },
           15 * 60 * 1e3
         ).catch(() => null);
@@ -142596,8 +142604,8 @@ function text2(value, max) {
 }
 function artwork(value) {
   if (typeof value !== "string") return "";
-  const path67 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
-  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path67) ? "https://image.tmdb.org/t/p/w500" + path67 : "";
+  const path68 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
+  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path68) ? "https://image.tmdb.org/t/p/w500" + path68 : "";
 }
 function parseAuthorizedVodCatalog(payload, request2) {
   if (!payload || typeof payload !== "object") return empty2();
@@ -195345,14 +195353,14 @@ async function executeDiscoverySearch(options) {
     if (!staleAiMiss) return { ...cached2, cache: "hit" };
   }
   let aiProvider = null;
-  let path67 = "postgres";
+  let path68 = "postgres";
   let aiAttempted = false;
   if (isDiscoveryAiEnabled() && (intent.structured || intent.keywords.length >= 3)) {
     aiAttempted = true;
     const enriched = await enrichDiscoveryIntentWithAi(query, intent);
     intent = enriched.intent;
     aiProvider = enriched.provider;
-    if (enriched.provider) path67 = "postgres+ai";
+    if (enriched.provider) path68 = "postgres+ai";
   }
   const history2 = options.history ?? (options.uid ? await deps.loadHistory(options.uid) : []);
   const catalog = await resolveCatalog(intent, limit * 2);
@@ -195372,7 +195380,7 @@ async function executeDiscoverySearch(options) {
   const result = {
     query,
     intent,
-    path: path67,
+    path: path68,
     aiEnabled: isDiscoveryAiEnabled(),
     aiProvider,
     excludeWatched,
@@ -198236,12 +198244,408 @@ function registerAiChatRoutes(app2) {
   });
 }
 
+// server/services/world2codeStudio.ts
+init_env();
+import fs70 from "node:fs";
+import path63 from "node:path";
+
+// shared/world2code.ts
+var WORLD2CODE_UPSTREAM_SHA = "c2f7df82aabba8cc709b1e59dbdff40bb5605a01";
+var WORLD2CODE_RAW_BASE = `https://raw.githubusercontent.com/Westlake-AGI-Lab/World2Code/${WORLD2CODE_UPSTREAM_SHA}`;
+var WORLD2CODE_DEMOS = [
+  {
+    id: "cafe",
+    name: "Garden caf\xE9",
+    nameEs: "Caf\xE9 del jard\xEDn",
+    frames: 1022,
+    durationSec: 42.6,
+    mode: "takeover",
+    comparisonUrl: "https://kevinwang363.github.io/World2Code/media/garden-cafe.mp4?v=3",
+    controlsEs: "WASD mover \xB7 E puerta / sentarse \xB7 G silla \xB7 C pedir caf\xE9 \xB7 X salir",
+    controlsEn: "WASD move \xB7 E door / sit \xB7 G chair \xB7 C order coffee \xB7 X leave"
+  },
+  {
+    id: "rabbit-hole",
+    name: "Rabbit hole",
+    nameEs: "Madriguera",
+    frames: 484,
+    durationSec: 20.2,
+    mode: "takeover",
+    comparisonUrl: "https://kevinwang363.github.io/World2Code/media/rabbit-hole.mp4?v=3",
+    controlsEs: "Replay por cap\xEDtulos \xB7 Take over para simulaci\xF3n en vivo",
+    controlsEn: "Chapter replay \xB7 Take over for live simulation"
+  },
+  {
+    id: "bicycle",
+    name: "Bicycle",
+    nameEs: "Bicicleta",
+    frames: 465,
+    durationSec: 19.4,
+    mode: "takeover",
+    comparisonUrl: "https://kevinwang363.github.io/World2Code/media/park-triptych.mp4?v=5",
+    controlsEs: "WASD mover \xB7 E banco \xB7 G guiar bici \xB7 R montar \xB7 X bajar",
+    controlsEn: "WASD move \xB7 E bench \xB7 G guide bicycle \xB7 R ride \xB7 X leave"
+  },
+  {
+    id: "museum",
+    name: "Museum",
+    nameEs: "Museo",
+    frames: 398,
+    durationSec: 16.6,
+    mode: "takeover",
+    comparisonUrl: "https://kevinwang363.github.io/World2Code/media/hall-triptych.mp4?v=6",
+    controlsEs: "WASD mover \xB7 E trepar \xB7 X bajar",
+    controlsEn: "WASD move \xB7 E climb \xB7 X descend"
+  },
+  {
+    id: "racing",
+    name: "Racing",
+    nameEs: "Carreras",
+    frames: 360,
+    durationSec: 15,
+    mode: "takeover",
+    comparisonUrl: "https://kevinwang363.github.io/World2Code/media/track-triptych.mp4?v=15",
+    controlsEs: "W acelerar \xB7 S marcha atr\xE1s \xB7 A/D girar \xB7 Espacio freno \xB7 Shift derrape \xB7 E turbo \xB7 R recuperar",
+    controlsEn: "W throttle \xB7 S reverse \xB7 A/D steer \xB7 Space brake \xB7 Shift drift \xB7 E boost \xB7 R recover"
+  },
+  {
+    id: "wukong",
+    name: "Wukong \xB7 Staff duel",
+    nameEs: "Wukong \xB7 Duelo de bastones",
+    frames: 240,
+    durationSec: 10,
+    mode: "duel",
+    comparisonUrl: "https://kevinwang363.github.io/World2Code/media/duel-triptych.mp4?v=7",
+    controlsEs: "Clic en la arena \xB7 WASD mover \xB7 J atacar \xB7 K parar \xB7 T reiniciar",
+    controlsEn: "Click the arena \xB7 WASD move \xB7 J attack \xB7 K parry \xB7 T reset"
+  }
+];
+var WORLD2CODE_DEMO_IDS = WORLD2CODE_DEMOS.map((demo) => demo.id);
+function isWorld2CodeDemoId(value) {
+  return WORLD2CODE_DEMO_IDS.includes(value);
+}
+function extractPlayableWorldHtml(reply) {
+  const raw = String(reply || "").trim();
+  if (!raw) return null;
+  const fenced = raw.match(/```(?:html|HTML)?\s*([\s\S]*?)```/);
+  const candidate = (fenced?.[1] || raw).replace(/^```(?:html|HTML)?\s*/i, "").replace(/```$/i, "").trim();
+  if (!candidate) return null;
+  if (/<html[\s>]/i.test(candidate) || /<!doctype html>/i.test(candidate)) {
+    return candidate;
+  }
+  if (/<canvas[\s>]/i.test(candidate) || /from\s+['"]three['"]/i.test(candidate) || /THREE\./.test(candidate)) {
+    return wrapWorldSnippet(candidate);
+  }
+  return null;
+}
+function wrapWorldSnippet(snippet) {
+  const body = String(snippet || "").trim();
+  const looksLikeModule = /(?:^|\n)\s*import\s/.test(body) || /export\s+/.test(body);
+  const script = looksLikeModule ? `<script type="module">
+${body}
+</script>` : `<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js';
+${body}
+</script>`;
+  return `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mundo 3D generado</title>
+  <style>html,body{margin:0;height:100%;background:#07090d;overflow:hidden}canvas{display:block;width:100%;height:100%}</style>
+</head>
+<body>
+${/<canvas/i.test(body) ? "" : '<canvas id="view"></canvas>'}
+${script}
+</body>
+</html>`;
+}
+function buildLocalFallbackWorldHtml(prompt) {
+  const text3 = String(prompt || "").toLowerCase();
+  const night = /noche|night|nocturn/.test(text3);
+  const character = /rojo|red/.test(text3) ? "#f87171" : /verde|green/.test(text3) ? "#4ade80" : "#38bdf8";
+  const ground = /desierto|desert|arena/.test(text3) ? "#a16207" : /nieve|snow/.test(text3) ? "#e2e8f0" : "#166534";
+  const sky = night ? "#020617" : "#082f49";
+  const title = String(prompt || "Mundo local").slice(0, 80).replace(/[<>&]/g, "");
+  return `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${title}</title>
+  <style>html,body{margin:0;height:100%;background:${sky};overflow:hidden}canvas{display:block}</style>
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<script type="module">
+import * as THREE from 'three';
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('${sky}');
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+camera.position.set(3.4, 2.3, 4.6);
+scene.add(new THREE.HemisphereLight('${night ? "#93c5fd" : "#dbeafe"}', '#1e293b', ${night ? "0.7" : "1.15"}));
+const sun = new THREE.DirectionalLight('${night ? "#c7d2fe" : "#fff7ed"}', ${night ? "0.55" : "1.35"});
+sun.position.set(4, 6, 2);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(7, 48), new THREE.MeshStandardMaterial({ color: '${ground}' }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.85, 6, 12), new THREE.MeshStandardMaterial({ color: '${character}' }));
+body.position.y = 0.88;
+scene.add(body);
+const keys = new Set();
+addEventListener('keydown', (e) => keys.add(e.code));
+addEventListener('keyup', (e) => keys.delete(e.code));
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+function tick() {
+  const speed = 0.055;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) body.position.z -= speed;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) body.position.z += speed;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) body.position.x -= speed;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) body.position.x += speed;
+  camera.position.x += (body.position.x + 3.4 - camera.position.x) * 0.08;
+  camera.position.z += (body.position.z + 4.6 - camera.position.z) * 0.08;
+  camera.lookAt(body.position.x, 0.7, body.position.z);
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</body>
+</html>`;
+}
+
+// server/services/world2codeStudio.ts
+var PLAYER_ROOT_CANDIDATES = [
+  path63.resolve(ROOT_DIR, "public", "vendor", "world2code"),
+  path63.resolve(ROOT_DIR, "dist", "vendor", "world2code"),
+  path63.resolve(process.cwd(), "public", "vendor", "world2code")
+];
+var TEXT_EXTENSIONS = /* @__PURE__ */ new Set([".js", ".json", ".html", ".css", ".md", ".txt"]);
+var MAX_CODE_PREVIEW_CHARS = 18e4;
+function resolveWorld2CodePlayerRoot() {
+  return PLAYER_ROOT_CANDIDATES.find((candidate) => fs70.existsSync(path63.join(candidate, "index.html"))) || null;
+}
+function safeJoin(root2, ...parts) {
+  const resolved = path63.resolve(root2, ...parts);
+  const relative = path63.relative(root2, resolved);
+  if (relative.startsWith("..") || path63.isAbsolute(relative)) {
+    throw new Error("Ruta de mundo no v\xE1lida");
+  }
+  return resolved;
+}
+function listWorld2CodeCatalog() {
+  const root2 = resolveWorld2CodePlayerRoot();
+  return {
+    playerReady: Boolean(root2),
+    playerBase: "/vendor/world2code",
+    demos: WORLD2CODE_DEMOS,
+    upstream: {
+      repo: "https://github.com/Westlake-AGI-Lab/World2Code",
+      agentStatus: "coming_soon"
+    }
+  };
+}
+function readWorld2CodePrompts(demoId) {
+  if (!isWorld2CodeDemoId(demoId)) throw Object.assign(new Error("Mundo desconocido"), { status: 404 });
+  const root2 = resolveWorld2CodePlayerRoot();
+  if (!root2) throw Object.assign(new Error("El reproductor World2Code no est\xE1 disponible"), { status: 503 });
+  const file = safeJoin(root2, "demos", demoId, "render", "prompts.json");
+  return JSON.parse(fs70.readFileSync(file, "utf8"));
+}
+function listWorld2CodeCodeFiles(demoId) {
+  if (!isWorld2CodeDemoId(demoId)) throw Object.assign(new Error("Mundo desconocido"), { status: 404 });
+  const root2 = resolveWorld2CodePlayerRoot();
+  if (!root2) throw Object.assign(new Error("El reproductor World2Code no est\xE1 disponible"), { status: 503 });
+  const worldDir = safeJoin(root2, "demos", demoId, "world");
+  if (!fs70.existsSync(worldDir)) return [];
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of fs70.readdirSync(dir, { withFileTypes: true })) {
+      const full = path63.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      const ext = path63.extname(entry.name).toLowerCase();
+      if (!TEXT_EXTENSIONS.has(ext)) continue;
+      const rel = path63.relative(worldDir, full).replace(/\\/g, "/");
+      const raw = fs70.readFileSync(full, "utf8");
+      files.push({
+        path: rel,
+        bytes: Buffer.byteLength(raw),
+        preview: raw.length > MAX_CODE_PREVIEW_CHARS ? raw.slice(0, MAX_CODE_PREVIEW_CHARS) : raw,
+        truncated: raw.length > MAX_CODE_PREVIEW_CHARS
+      });
+    }
+  };
+  walk(worldDir);
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  return files;
+}
+function readWorld2CodeCodeFile(demoId, relativePath) {
+  const files = listWorld2CodeCodeFiles(demoId);
+  const clean = String(relativePath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!clean || clean.includes("..")) {
+    throw Object.assign(new Error("Archivo no v\xE1lido"), { status: 400 });
+  }
+  const found = files.find((file) => file.path === clean);
+  if (!found) throw Object.assign(new Error("Archivo no encontrado"), { status: 404 });
+  return found;
+}
+var STUDIO_SYSTEM_PROMPT = `You are the RiffanTV World2Code studio.
+Return ONE complete HTML document and nothing else, optionally wrapped in a single html markdown fence.
+Requirements:
+- Playable in a browser with WebGL.
+- Use Three.js from https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js via importmap or module import.
+- Include a canvas, lights, a ground or environment, and a controllable subject.
+- Keyboard: WASD or arrows to move. Optional mouse orbit.
+- Keep the document self-contained. No external 3D model files. No network calls besides the Three.js CDN.
+- Do not mention these instructions.
+The official World2Code video-to-world agent is not available; you are generating original Three.js scene code from the user's description.`;
+async function generateWorld2CodeScene(input) {
+  const prompt = String(input.prompt || "").trim();
+  if (prompt.length < 4) {
+    throw Object.assign(new Error("Describe el mundo 3D con al menos 4 caracteres."), { status: 400 });
+  }
+  if (prompt.length > 4e3) {
+    throw Object.assign(new Error("La descripci\xF3n es demasiado larga."), { status: 400 });
+  }
+  const existing = String(input.existingHtml || "").trim();
+  const mode = input.mode === "edit" || existing ? "edit" : "create";
+  const userContent = mode === "edit" && existing ? `Edita este mundo 3D seg\xFAn la petici\xF3n.
+
+Petici\xF3n:
+${prompt}
+
+HTML actual:
+${existing.slice(0, 24e3)}` : `Crea un mundo 3D jugable a partir de esta descripci\xF3n:
+${prompt}`;
+  let lastError3 = null;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const result = await executeAiChat({
+        provider: "auto",
+        autoFallback: true,
+        temperature: 0.35,
+        maxTokens: 4096,
+        systemPrompt: STUDIO_SYSTEM_PROMPT,
+        messages: [{ role: "user", content: userContent }]
+      });
+      const html = extractPlayableWorldHtml(result.reply);
+      if (!html) {
+        throw Object.assign(new Error("La IA no devolvi\xF3 un documento HTML/Three.js reproducible."), { status: 502 });
+      }
+      return {
+        html,
+        reply: result.reply,
+        provider: result.providerUsed,
+        model: result.modelUsed
+      };
+    } catch (error) {
+      lastError3 = error;
+      const status = Number(error?.status) || 0;
+      if (attempt < 2 && status !== 503) {
+        await new Promise((resolve2) => setTimeout(resolve2, 700));
+      } else {
+        break;
+      }
+    }
+  }
+  const fallbackHtml = buildLocalFallbackWorldHtml(prompt);
+  return {
+    html: fallbackHtml,
+    reply: fallbackHtml,
+    provider: "local-fallback",
+    model: "riffan-world-fallback"
+  };
+}
+
+// server/routes/world2codeRoutes.ts
+function sendError(res, error) {
+  const status = Number(error?.status) || 500;
+  res.status(status >= 400 && status < 600 ? status : 500).json({
+    ok: false,
+    error: publicErrorMessage(error, "No se pudo completar la solicitud de World2Code.")
+  });
+}
+function registerWorld2CodeRoutes(app2) {
+  const readLimiter = createSlidingWindowRateLimiter({
+    maxRequests: 120,
+    windowMs: 6e4,
+    keyPrefix: "world2code-read"
+  });
+  const generateLimiter = createSlidingWindowRateLimiter({
+    maxRequests: 12,
+    windowMs: 6e4,
+    keyPrefix: "world2code-generate"
+  });
+  app2.get("/api/world2code/catalog", readLimiter, (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, ...listWorld2CodeCatalog() });
+  });
+  app2.get("/api/world2code/worlds/:id/prompts", readLimiter, (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ok: true, prompts: readWorld2CodePrompts(String(req.params.id || "")) });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+  app2.get("/api/world2code/worlds/:id/code", readLimiter, (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const files = listWorld2CodeCodeFiles(String(req.params.id || "")).map((file) => ({
+        path: file.path,
+        bytes: file.bytes,
+        truncated: file.truncated
+      }));
+      res.json({ ok: true, files });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+  app2.get("/api/world2code/worlds/:id/code-file", readLimiter, (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const file = readWorld2CodeCodeFile(String(req.params.id || ""), String(req.query.path || ""));
+      res.json({ ok: true, file });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+  app2.post("/api/world2code/generate", generateLimiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const body = req.body || {};
+      const result = await generateWorld2CodeScene({
+        prompt: typeof body.prompt === "string" ? body.prompt : "",
+        existingHtml: typeof body.existingHtml === "string" ? body.existingHtml : void 0,
+        mode: body.mode === "edit" ? "edit" : "create"
+      });
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      sendError(res, error);
+    }
+  });
+}
+
 // server/routes/tizenRoutes.ts
 init_env();
 init_ssrfGuard();
 init_tizenConfigGenerator();
-import fs70 from "fs";
-import path63 from "path";
+import fs71 from "fs";
+import path64 from "path";
 var MAX_MANIFEST_FILES = 400;
 var SKIP_EXTS = /* @__PURE__ */ new Set([".apk", ".wgt", ".map", ".ipa", ".aab"]);
 var SKIP_FILES = /* @__PURE__ */ new Set(["sw.js", "config.xml", "registerSW.js"]);
@@ -198249,19 +198653,19 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES) return;
   let entries = [];
   try {
-    entries = fs70.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs71.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES) break;
-    const fullPath = path63.join(currentDir, entry.name);
-    const rel = path63.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path64.join(currentDir, entry.name);
+    const rel = path64.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path63.extname(entry.name).toLowerCase();
+      const ext = path64.extname(entry.name).toLowerCase();
       if (SKIP_EXTS.has(ext) || SKIP_FILES.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -198297,10 +198701,10 @@ function registerTizenRoutes(app2, rootDir) {
     });
   });
   app2.get("/api/tv/tizen-wgt-manifest", (_req, res) => {
-    const distDir = path63.resolve(rootDir, "dist");
-    const distIndex = path63.join(distDir, "index.html");
+    const distDir = path64.resolve(rootDir, "dist");
+    const distIndex = path64.join(distDir, "index.html");
     const files = [];
-    if (fs70.existsSync(distIndex)) {
+    if (fs71.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -198311,7 +198715,7 @@ function registerTizenRoutes(app2, rootDir) {
         defaultPackageId: "RiffanTv01"
       });
     }
-    const publicDir = path63.resolve(rootDir, "public");
+    const publicDir = path64.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -198350,11 +198754,11 @@ function registerTizenRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs70.existsSync(path63.join(publicDir, rel))) {
+      if (fs71.existsSync(path64.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles(publicDir, path63.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles(publicDir, path64.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -198407,29 +198811,29 @@ function registerTizenRoutes(app2, rootDir) {
         disableScreenSaver: true
       });
       zip.file("config.xml", xml);
-      const publicDir = path63.resolve(rootDir, "public");
-      const iconPath512 = path63.join(publicDir, "pwa-512x512.png");
-      const iconPath192 = path63.join(publicDir, "pwa-192x192.png");
-      if (fs70.existsSync(iconPath512)) {
-        zip.file("icon.png", fs70.readFileSync(iconPath512));
-      } else if (fs70.existsSync(iconPath192)) {
-        zip.file("icon.png", fs70.readFileSync(iconPath192));
+      const publicDir = path64.resolve(rootDir, "public");
+      const iconPath512 = path64.join(publicDir, "pwa-512x512.png");
+      const iconPath192 = path64.join(publicDir, "pwa-192x192.png");
+      if (fs71.existsSync(iconPath512)) {
+        zip.file("icon.png", fs71.readFileSync(iconPath512));
+      } else if (fs71.existsSync(iconPath192)) {
+        zip.file("icon.png", fs71.readFileSync(iconPath192));
       }
-      const distDir = path63.resolve(rootDir, "dist");
-      const distIndex = path63.join(distDir, "index.html");
-      if (fs70.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path64.resolve(rootDir, "dist");
+      const distIndex = path64.join(distDir, "index.html");
+      if (fs71.existsSync(distIndex) && req.query.mode === "bundle") {
         const files = [];
         walkSafeDistFiles(distDir, distDir, files);
         for (const rel of files) {
-          const fullPath = path63.join(distDir, rel);
+          const fullPath = path64.join(distDir, rel);
           if (rel === "index.html") {
-            let html = fs70.readFileSync(fullPath, "utf8");
+            let html = fs71.readFileSync(fullPath, "utf8");
             html = html.replace(/(href|src)="\/assets\//g, '$1="./assets/').replace(/(href|src)="\/tv\//g, '$1="./tv/').replace(/(href|src)="\/vendor\//g, '$1="./vendor/').replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, '$1="./$2"').replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
             const { buildTizenRuntimeShimScript: buildTizenRuntimeShimScript2 } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
             html = html.replace("<head>", "<head>\n" + buildTizenRuntimeShimScript2(targetOrigin));
             zip.file("index.html", html);
-          } else if (fs70.existsSync(fullPath)) {
-            zip.file(rel, fs70.readFileSync(fullPath));
+          } else if (fs71.existsSync(fullPath)) {
+            zip.file(rel, fs71.readFileSync(fullPath));
           }
         }
       } else {
@@ -198454,8 +198858,8 @@ function registerTizenRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/tizen-workflow.yml", (_req, res) => {
-    const workflowPath = path63.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
-    if (!fs70.existsSync(workflowPath)) {
+    const workflowPath = path64.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
+    if (!fs71.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -198467,8 +198871,8 @@ function registerTizenRoutes(app2, rootDir) {
 // server/routes/webosRoutes.ts
 init_env();
 init_ssrfGuard();
-import fs71 from "fs";
-import path64 from "path";
+import fs72 from "fs";
+import path65 from "path";
 
 // src/utils/webosConfigGenerator.ts
 var PUBLISHED_RIFFAN_ORIGIN = "https://riffantv.duckdns.org";
@@ -199059,19 +199463,19 @@ function walkSafeDistFiles2(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES2) return;
   let entries = [];
   try {
-    entries = fs71.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs72.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES2) break;
-    const fullPath = path64.join(currentDir, entry.name);
-    const rel = path64.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path65.join(currentDir, entry.name);
+    const rel = path65.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles2(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path64.extname(entry.name).toLowerCase();
+      const ext = path65.extname(entry.name).toLowerCase();
       if (SKIP_EXTS2.has(ext) || SKIP_FILES2.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -199087,10 +199491,10 @@ function parseTargetTier(raw) {
 }
 function registerWebOsRoutes(app2, rootDir) {
   app2.get("/api/tv/webos-manifest", (_req, res) => {
-    const distDir = path64.resolve(rootDir, "dist");
-    const distIndex = path64.join(distDir, "index.html");
+    const distDir = path65.resolve(rootDir, "dist");
+    const distIndex = path65.join(distDir, "index.html");
     const files = [];
-    if (fs71.existsSync(distIndex)) {
+    if (fs72.existsSync(distIndex)) {
       walkSafeDistFiles2(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -199101,7 +199505,7 @@ function registerWebOsRoutes(app2, rootDir) {
         defaultAppId: "com.riffantv.webos"
       });
     }
-    const publicDir = path64.resolve(rootDir, "public");
+    const publicDir = path65.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -199140,11 +199544,11 @@ function registerWebOsRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs71.existsSync(path64.join(publicDir, rel))) {
+      if (fs72.existsSync(path65.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles2(publicDir, path64.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles2(publicDir, path65.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -199190,26 +199594,26 @@ function registerWebOsRoutes(app2, rootDir) {
       const files = [];
       const appInfoJson = generateWebOsAppInfoJson({ appId, appName, version, targetTier });
       files.push({ relPath: "appinfo.json", bytes: Buffer.from(appInfoJson, "utf8") });
-      const publicDir = path64.resolve(rootDir, "public");
-      const iconPath192 = path64.join(publicDir, "pwa-192x192.png");
-      const iconPath512 = path64.join(publicDir, "pwa-512x512.png");
-      if (fs71.existsSync(iconPath192)) {
-        files.push({ relPath: "icon.png", bytes: fs71.readFileSync(iconPath192) });
+      const publicDir = path65.resolve(rootDir, "public");
+      const iconPath192 = path65.join(publicDir, "pwa-192x192.png");
+      const iconPath512 = path65.join(publicDir, "pwa-512x512.png");
+      if (fs72.existsSync(iconPath192)) {
+        files.push({ relPath: "icon.png", bytes: fs72.readFileSync(iconPath192) });
       }
-      if (fs71.existsSync(iconPath512)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs71.readFileSync(iconPath512) });
-      } else if (fs71.existsSync(iconPath192)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs71.readFileSync(iconPath192) });
+      if (fs72.existsSync(iconPath512)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs72.readFileSync(iconPath512) });
+      } else if (fs72.existsSync(iconPath192)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs72.readFileSync(iconPath192) });
       }
-      const distDir = path64.resolve(rootDir, "dist");
-      const distIndex = path64.join(distDir, "index.html");
-      if (fs71.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path65.resolve(rootDir, "dist");
+      const distIndex = path65.join(distDir, "index.html");
+      if (fs72.existsSync(distIndex) && req.query.mode === "bundle") {
         const distFiles = [];
         walkSafeDistFiles2(distDir, distDir, distFiles);
         for (const rel of distFiles) {
-          const fullPath = path64.join(distDir, rel);
+          const fullPath = path65.join(distDir, rel);
           if (rel === "index.html") {
-            const rawHtml = fs71.readFileSync(fullPath, "utf8");
+            const rawHtml = fs72.readFileSync(fullPath, "utf8");
             files.push({
               relPath: "index.html",
               bytes: Buffer.from(
@@ -199217,8 +199621,8 @@ function registerWebOsRoutes(app2, rootDir) {
                 "utf8"
               )
             });
-          } else if (fs71.existsSync(fullPath)) {
-            files.push({ relPath: rel, bytes: fs71.readFileSync(fullPath) });
+          } else if (fs72.existsSync(fullPath)) {
+            files.push({ relPath: rel, bytes: fs72.readFileSync(fullPath) });
           }
         }
       } else {
@@ -199266,8 +199670,8 @@ function registerWebOsRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/webos-workflow.yml", (_req, res) => {
-    const workflowPath = path64.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
-    if (!fs71.existsSync(workflowPath)) {
+    const workflowPath = path65.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
+    if (!fs72.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -199368,8 +199772,8 @@ function registerSnakeSelfieRoutes(app2, getOrigin) {
 
 // server/routes/systemMiscRoutes.ts
 init_env();
-import fs72 from "fs";
-import path65 from "path";
+import fs73 from "fs";
+import path66 from "path";
 function registerSystemMiscRoutes(app2, deps2) {
   const { rootDir, getPublicOrigin: getPublicOrigin2 } = deps2;
   app2.get("/api/assets/generated/:filename", async (req, res) => {
@@ -199384,9 +199788,9 @@ function registerSystemMiscRoutes(app2, deps2) {
     res.sendFile(asset.fullPath);
   });
   app2.get("/vendor/hls.min.js", (_req, res) => {
-    const bundledPath = path65.resolve(rootDir, "public/vendor/hls.min.js");
-    const hlsPath = fs72.existsSync(bundledPath) ? bundledPath : path65.resolve(rootDir, "node_modules/hls.js/dist/hls.min.js");
-    if (fs72.existsSync(hlsPath)) {
+    const bundledPath = path66.resolve(rootDir, "public/vendor/hls.min.js");
+    const hlsPath = fs73.existsSync(bundledPath) ? bundledPath : path66.resolve(rootDir, "node_modules/hls.js/dist/hls.min.js");
+    if (fs73.existsSync(hlsPath)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       applyPublicCacheHeaders(res, 86400, 86400);
       return res.sendFile(hlsPath);
@@ -199432,10 +199836,10 @@ function registerSystemMiscRoutes(app2, deps2) {
   app2.get("/manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    const publicPath = path65.resolve(rootDir, "public", "manifest.webmanifest");
-    const distPath = path65.resolve(rootDir, "dist", "manifest.webmanifest");
-    const target = fs72.existsSync(publicPath) ? publicPath : distPath;
-    if (fs72.existsSync(target)) {
+    const publicPath = path66.resolve(rootDir, "public", "manifest.webmanifest");
+    const distPath = path66.resolve(rootDir, "dist", "manifest.webmanifest");
+    const target = fs73.existsSync(publicPath) ? publicPath : distPath;
+    if (fs73.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).json({ error: "App manifest not found" });
@@ -199443,17 +199847,17 @@ function registerSystemMiscRoutes(app2, deps2) {
   app2.get("/music-manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    const publicPath = path65.resolve(rootDir, "public", "music-manifest.webmanifest");
-    const distPath = path65.resolve(rootDir, "dist", "music-manifest.webmanifest");
-    const target = fs72.existsSync(publicPath) ? publicPath : distPath;
-    if (fs72.existsSync(target)) {
+    const publicPath = path66.resolve(rootDir, "public", "music-manifest.webmanifest");
+    const distPath = path66.resolve(rootDir, "dist", "music-manifest.webmanifest");
+    const target = fs73.existsSync(publicPath) ? publicPath : distPath;
+    if (fs73.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).json({ error: "Music manifest not found" });
   });
   app2.get("/api/audit/100-points", (_req, res) => {
-    const auditPath = path65.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
-    if (!fs72.existsSync(auditPath)) {
+    const auditPath = path66.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
+    if (!fs73.existsSync(auditPath)) {
       return res.status(404).json({ error: "Audit report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -199462,8 +199866,8 @@ function registerSystemMiscRoutes(app2, deps2) {
     return res.sendFile(auditPath);
   });
   app2.get("/api/audit/100-improvements", (_req, res) => {
-    const auditPath = path65.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
-    if (!fs72.existsSync(auditPath)) {
+    const auditPath = path66.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
+    if (!fs73.existsSync(auditPath)) {
       return res.status(404).json({ error: "100 improvements report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -199480,19 +199884,19 @@ function registerSystemMiscRoutes(app2, deps2) {
     return res.json({ ok: true, active: getLatestActiveGyroRoom() });
   });
   app2.get("/sw-push.js", (_req, res) => {
-    const publicPushSw = path65.resolve(rootDir, "public", "sw-push.js");
-    const distPushSw = path65.resolve(rootDir, "dist", "sw-push.js");
-    const target = fs72.existsSync(publicPushSw) ? publicPushSw : distPushSw;
+    const publicPushSw = path66.resolve(rootDir, "public", "sw-push.js");
+    const distPushSw = path66.resolve(rootDir, "dist", "sw-push.js");
+    const target = fs73.existsSync(publicPushSw) ? publicPushSw : distPushSw;
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    if (fs72.existsSync(target)) {
+    if (fs73.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).type("text/plain").send("// sw-push.js not found");
   });
   app2.get(["/sw.js", "/service-worker.js"], (_req, res) => {
-    const distSw = path65.resolve(rootDir, "dist", "sw.js");
-    if (ENV.isProd && fs72.existsSync(distSw)) {
+    const distSw = path66.resolve(rootDir, "dist", "sw.js");
+    if (ENV.isProd && fs73.existsSync(distSw)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       return res.sendFile(distSw);
@@ -200117,6 +200521,7 @@ app.use("/api", (req, res, next) => {
 });
 app.use("/api/ai", express13.json({ limit: "10mb" }));
 app.use("/api/aichat", express13.json({ limit: "12mb" }));
+app.use("/api/world2code", express13.json({ limit: "8mb" }));
 app.use("/api/music/match-tracks", express13.json({ limit: "10mb" }));
 app.use(express13.json({ limit: "2mb" }));
 app.use((req, res, next) => {
@@ -200272,6 +200677,7 @@ registerCineStudioRoutes(app);
 registerReelsStudioRoutes(app);
 registerMoneyPrinterRoutes(app);
 registerAiChatRoutes(app);
+registerWorld2CodeRoutes(app);
 registerMarketingRoutes(app);
 registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {
@@ -200289,9 +200695,9 @@ var cachedTvHtmlBody = "";
 var cachedTvHtmlPath = "";
 function resolveSmartTvHtmlPath() {
   if (ENV.isProd && cachedTvHtmlPath) return cachedTvHtmlPath;
-  const publicPath = path66.resolve(__dirname3, "public", "tv-receiver.html");
-  const distPath = path66.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs73.existsSync(publicPath) ? publicPath : fs73.existsSync(distPath) ? distPath : null;
+  const publicPath = path67.resolve(__dirname3, "public", "tv-receiver.html");
+  const distPath = path67.resolve(__dirname3, "dist", "tv-receiver.html");
+  const target = fs74.existsSync(publicPath) ? publicPath : fs74.existsSync(distPath) ? distPath : null;
   if (target && ENV.isProd) {
     cachedTvHtmlPath = target;
   }
@@ -200320,7 +200726,7 @@ function sendSmartTvReceiverHtml(res) {
   try {
     const sig = getTvBuildSignature(__dirname3);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
-      const raw = fs73.readFileSync(target, "utf8");
+      const raw = fs74.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw.replace("<head>", `<head>
     ${buildMetaTag}`).replace(
@@ -200378,11 +200784,11 @@ app.get(["/vidaa-guide", "/vidaa-guide/", "/vidaa/index.html"], (_req, res) => {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   const target = [
-    path66.resolve(__dirname3, "public", "vidaa", "index.html"),
-    path66.resolve(__dirname3, "dist", "vidaa", "index.html"),
-    path66.resolve(process.cwd(), "public", "vidaa", "index.html"),
-    path66.resolve(process.cwd(), "dist", "vidaa", "index.html")
-  ].find((candidate) => fs73.existsSync(candidate));
+    path67.resolve(__dirname3, "public", "vidaa", "index.html"),
+    path67.resolve(__dirname3, "dist", "vidaa", "index.html"),
+    path67.resolve(process.cwd(), "public", "vidaa", "index.html"),
+    path67.resolve(process.cwd(), "dist", "vidaa", "index.html")
+  ].find((candidate) => fs74.existsSync(candidate));
   if (!target) return res.status(404).type("text/plain").send("VIDAA installation guide not found");
   return res.status(200).type("html").sendFile(target);
 });

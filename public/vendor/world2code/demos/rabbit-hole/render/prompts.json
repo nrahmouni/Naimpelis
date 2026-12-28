@@ -1,0 +1,52 @@
+{
+  "fps": 24,
+  "frames": 484,
+  "jobs": [
+    {
+      "title": "Forest to the shelf",
+      "start_frame": 0,
+      "frames_used": 394,
+      "anchor": "first.png",
+      "anchor_sha256": "a5907af2ba58c596f8e8a15ec9c980bed18e2a82db99cd8d22f37bc14dfe077f",
+      "seed": 311,
+      "steps": 20,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-2.00s] Live-action cinematic wildlife footage. A single small white rabbit with long pink ears bounds rapidly from the left across the dirt path to the dark round burrow beneath the ancient mossy tree. Its hind paws kick back in three bounding hops. It runs straight inside and disappears down the golden tunnel.\n[2.00s-3.75s] Camera pulls back. A full-size young adult man with short black hair, wearing an orange hooded hiking jacket, a small teal daypack, dark navy trousers and hiking boots, strides into view from the left. Seen from behind, he stops in front of the tiny hole under the tree, looking down into it.\n[3.75s-4.96s] Full-body rear view. A brief swirl of golden sparks wraps around the man. The entire standing man, orange jacket and teal backpack included, rapidly shrinks to one sixth his original height, feet planted on the path. The tree and den stay the same size. He is now rabbit sized.\n[4.96s-5.17s] A tiny adult man in an orange hiking jacket, teal backpack and navy trousers runs forward after the rabbit. Camera swoops low behind him and chases him into the round tunnel between enormous roots. He runs down the narrow earthen passage to a warm amber light at the far end."
+        },
+        {
+          "start_frame": 90,
+          "prompt": "[0.00s-1.21s] Full-body rear view. A brief swirl of golden sparks wraps around the man. The entire standing man, orange jacket and teal backpack included, rapidly shrinks to one sixth his original height, feet planted on the path. The tree and den stay the same size. He is now rabbit sized.\n[1.21s-3.38s] A tiny adult man in an orange hiking jacket, teal backpack and navy trousers runs forward after the rabbit. Camera swoops low behind him and chases him into the round tunnel between enormous roots. He runs down the narrow earthen passage to a warm amber light at the far end.\n[3.38s-5.17s] Tracking the tiny man in the orange jacket and teal backpack from behind into a warmly lit storybook rabbit home. The tunnel opens wide. Reveal a cozy underground kitchen with golden wood beams, glowing lamps, woven rugs, a round window, carrots in baskets, wooden table on left, and a closed mint green vintage refrigerator on the right with a silver handle. He slows to a stop looking at the fridge. Photoreal movie."
+        },
+        {
+          "start_frame": 180,
+          "prompt": "[0.00s-2.71s] The explorer in the orange jacket and teal backpack walks from the tunnel past the little dining table to the mint-green refrigerator in the rabbit’s cozy kitchen. Continuous live-action shot.\n[2.71s-3.25s] He takes hold of the chrome handle on the big lower door with his right hand. The separate upper freezer remains closed.\n[3.25s-4.12s] He pulls the lower door wide open toward the right on its right-hand hinge. Cold light comes on inside. It reveals a well-stocked refrigerator with several shelves full of colorful fresh groceries.\n[4.12s-4.58s] Inside the open refrigerator, neatly separated glass shelves hold bottles of milk, red tomatoes, leafy vegetables, a jar of jam, eggs and a large ripe mango half showing its golden flesh. Each item sits firmly on its shelf.\n[4.58s-5.17s] The man lets go of the handle and stands to the left. Hold the door wide open. Clear view of the assorted food in the fridge. The juicy yellow mango half, fresh vegetables, red tomatoes and the bottles all remain perfectly still."
+        },
+        {
+          "start_frame": 270,
+          "prompt": "[0.00s-1.67s] The man in his orange jacket and small teal backpack opens the big lower fridge door and lets go. It stays wide open. The large, halved mango with exposed juicy golden flesh is resting on the shelf directly above the crisper drawer, with red tomatoes to the left and eggs to the right. All the groceries stay on their shelves.\n[1.67s-2.79s] The explorer shrinks a second time. Brief golden sparks shimmer around him as he dwindles to a tiny speck on the floor in front of the tall fridge. The camera smoothly tilts down after him. The fridge and all its contents are motionless.\n[2.79s-3.25s] Small as a strawberry, the tiny man in orange sprints across the floor to the open fridge. Above him the large, halved mango with exposed juicy golden flesh stays on its shelf above the drawer.\n[3.25s-3.75s] He jumps high into the air, rising past the bottom drawer toward the shelf above the drawer. The camera travels upwards with him. Only the little man moves.\n[3.75s-4.29s] The tiny man in the orange jacket and teal backpack lands on both feet on the shelf above the drawer, just in front of the red tomatoes to the left of the stationary large, halved mango with exposed juicy golden flesh. Track him into the fridge.\n[4.29s-5.17s] Continuous macro tracking shot, same fridge. The tiny man steps toward the huge large, halved mango with exposed juicy golden flesh to his right. The tomatoes are still behind him. Close side view, man on the left facing the mango."
+        },
+        {
+          "start_frame": 360,
+          "prompt": "[0.00s-0.54s] The tiny man in the orange jacket and teal backpack lands on both feet on the shelf above the drawer, just in front of the red tomatoes to the left of the stationary large, halved mango with exposed juicy golden flesh. Track him into the fridge.\n[0.54s-1.42s] Continuous macro tracking shot, same fridge. The tiny man steps toward the huge large, halved mango with exposed juicy golden flesh to his right. The tomatoes are still behind him. Close side view, man on the left facing the mango.\n[1.42s-2.21s] The tiny young adult explorer with short black hair turns his face toward the mango, moves up close and braces his hands on it. The camera slowly pushes in on his face in profile.\n[2.21s-2.83s] He opens his mouth very wide, leans in and takes a huge bite straight out of the mango. His lips press against the near side of the fruit. It stays in place under his hands.\n[2.83s-3.50s] He pulls back, cheeks full, chewing hungrily. A deep bite mark exposes wet golden mango flesh. Tight live-action close-up, soft white refrigerator light.\n[3.50s-4.12s] He leans forward again, opens wide and bites off a second mouthful of juicy yellow pulp beside the first bite, leaving a larger hollow.\n[4.12s-5.17s] The explorer pulls away from the mango. He chews, swallows and smiles in delight at the camera. Same adult face, orange jacket, teal backpack and tiny scale. The bitten mango stays on the shelf."
+        }
+      ]
+    },
+    {
+      "title": "Mango continuation",
+      "start_frame": 393,
+      "frames_used": 90,
+      "seed": 391,
+      "steps": 20,
+      "shared_anchor_frame": 393,
+      "first_new_frame": 394,
+      "windows": [
+        {
+          "start_frame": 0,
+          "prompt": "[0.00s-0.71s] In a single uninterrupted live action dolly shot, the camera steadily zooms in as he steps right and bends toward the giant mango. Both hands grasp the nearest rim of the mango half, his face in profile, backpack visible.\n[0.71s-1.54s] His mouth opens wide. He presses his face deep into the yellow flesh at the edge of the mango and bites out a huge mouthful. His mouth stays in firm contact with the fruit.\n[1.54s-2.08s] He pulls back chewing with puffed cheeks, revealing a large scoop missing from the juicy flesh. Soft white refrigerator light. The camera gently continues closing in.\n[2.08s-2.83s] He eagerly leans in a second time, opens his mouth wide and sinks his teeth into the same spot on the mango. His mouth and nose touch the fruit. His hands stay low.\n[2.83s-3.79s] He pulls back chewing with full cheeks. The bite mark is now twice as big. He turns to the camera with a satisfied grin, orange hoodie and teal backpack bright against red tomatoes.\n[3.79s-5.17s] He chews happily beside the bitten mango, camera at rest."
+        }
+      ]
+    }
+  ]
+}

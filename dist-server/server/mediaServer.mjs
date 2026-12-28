@@ -24403,7 +24403,7 @@ function buildContentSecurityPolicy(options) {
   const extraFrameAncestors = options?.extraFrameAncestors ?? String(process.env.CSP_FRAME_ANCESTORS || "").trim();
   const allowUnsafeEval = options?.allowUnsafeEval ?? (!isProd || String(process.env.CSP_ALLOW_UNSAFE_EVAL || "").trim() === "1");
   const frameAncestors = ["'self'", publicBaseUrl || "", extraFrameAncestors].filter(Boolean).join(" ");
-  const scriptTokens = ["'self'", "https:", "'unsafe-inline'", ...allowUnsafeEval ? ["'unsafe-eval'"] : []];
+  const scriptTokens = ["'self'", "https:", "'unsafe-inline'", "'wasm-unsafe-eval'", ...allowUnsafeEval ? ["'unsafe-eval'"] : []];
   return [
     "default-src 'self' https:",
     `script-src ${scriptTokens.join(" ")}`,

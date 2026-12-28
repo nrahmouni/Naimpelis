@@ -1,0 +1,1123 @@
+{
+  "schema": "world.spec.v3",
+  "units": "m",
+  "up": "Y",
+  "handedness": "right",
+  "fixedDt": 0.008333333333333333,
+  "seed": 1,
+  "entities": [
+    {
+      "id": "asset-1",
+      "semantic": "张颌长尾骨架展品",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-1",
+      "tint": "#9b7e60",
+      "extraActions": [
+        {
+          "target": "asset-1",
+          "asset": "asset-1",
+          "verb": "climb",
+          "source": "user",
+          "anchors": {
+            "seat": [
+              0.1077450919151306,
+              0.45704838323593133,
+              0.2256490497589112
+            ],
+            "grip": [
+              -0.1312549080848694,
+              -0.18295161676406857,
+              -0.04535095024108893
+            ],
+            "approach": [
+              0.05774509191513061,
+              -0.6399516167640686,
+              -0.282350950241089
+            ]
+          },
+          "enter": "ascend",
+          "control": "climb",
+          "exit": "descend"
+        }
+      ]
+    },
+    {
+      "id": "asset-2",
+      "semantic": "中庭近顶开洞楼板",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-2",
+      "surfaceZone": "floor",
+      "tint": "#e5dfd3"
+    },
+    {
+      "id": "asset-3",
+      "semantic": "高梯弯曲梯板及踏步",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-3",
+      "surfaceZone": "floor",
+      "tint": "#e0dacd"
+    },
+    {
+      "id": "asset-4",
+      "semantic": "高梯弧形金属栏杆",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-4",
+      "tint": "#888784"
+    },
+    {
+      "id": "asset-5",
+      "semantic": "低梯贯通白梯板及踏步",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-5",
+      "surfaceZone": "floor",
+      "tint": "#e0dacd"
+    },
+    {
+      "id": "asset-6",
+      "semantic": "低梯金属栏杆总成",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-6",
+      "tint": "#888784"
+    },
+    {
+      "id": "asset-7",
+      "semantic": "底层带亮横档深隔墙",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-7",
+      "tint": "#454543"
+    },
+    {
+      "id": "entrance-left",
+      "semantic": "左入口左扇",
+      "mechanism": "articulated_revolute",
+      "role": "articulated",
+      "granularity": "fine",
+      "assetRef": "motion-entrance-left",
+      "position": [
+        -1.997948408126831,
+        1.6941726593971251,
+        -3.30481116771698
+      ],
+      "material": "铝框玻璃",
+      "affordance": "revolute",
+      "physics": {
+        "mass": 5.6,
+        "friction": 0.48,
+        "restitution": 0.06,
+        "linearDamping": 0.4,
+        "angularDamping": 1.1
+      },
+      "groupId": "entrance-leaves",
+      "support": "asset-8",
+      "gripOffset": [
+        0.010556459426879883,
+        -0.12308001518249512,
+        0.007145881652832031
+      ],
+      "colliderInset": 0.001,
+      "conditionInitial": false,
+      "joint": {
+        "id": "joint-entrance-left",
+        "parent": "asset-8",
+        "input": "joint1",
+        "parentAnchor": [
+          -0.6129999928474428,
+          -0.3740526881217958,
+          -0.09899995040893517
+        ],
+        "childAnchor": [
+          -0.2950515918731691,
+          -0.3781726593971253,
+          -0.017188832283019817
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "limits": [
+          0,
+          0.62
+        ],
+        "gain": 7,
+        "speed": 0.899,
+        "gravityCompensation": true
+      },
+      "tint": "#372e21"
+    },
+    {
+      "id": "entrance-right",
+      "semantic": "左入口右扇",
+      "mechanism": "articulated_revolute",
+      "role": "articulated",
+      "granularity": "fine",
+      "assetRef": "motion-entrance-right",
+      "position": [
+        -1.350283042880415,
+        1.7151726593971253,
+        -3.3507552964380816
+      ],
+      "material": "铝框玻璃",
+      "affordance": "revolute",
+      "physics": {
+        "mass": 5.6,
+        "friction": 0.48,
+        "restitution": 0.06,
+        "linearDamping": 0.4,
+        "angularDamping": 1.1
+      },
+      "groupId": "entrance-leaves",
+      "support": "asset-8",
+      "gripOffset": [
+        -0.010556399822235107,
+        -0.12308001518249512,
+        -0.007145881652832031
+      ],
+      "colliderInset": 0.001,
+      "conditionInitial": false,
+      "joint": {
+        "id": "joint-entrance-right",
+        "parent": "asset-8",
+        "input": "joint2",
+        "parentAnchor": [
+          0.6378499035764753,
+          0.02511997127532961,
+          -0.10502942625996115
+        ],
+        "childAnchor": [
+          0.3081329393043329,
+          0,
+          0.02272582058705606
+        ],
+        "axis": [
+          0,
+          -1,
+          0
+        ],
+        "limits": [
+          0,
+          0.28
+        ],
+        "gain": 7,
+        "speed": 0.406,
+        "gravityCompensation": true
+      },
+      "tint": "#372e21"
+    },
+    {
+      "id": "asset-8",
+      "semantic": "左入口浅边玻璃门框",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-8",
+      "tint": "#372e21"
+    },
+    {
+      "id": "right-bay-door",
+      "semantic": "右开间玻璃门",
+      "mechanism": "articulated_revolute",
+      "role": "articulated",
+      "granularity": "fine",
+      "assetRef": "motion-right-bay-door",
+      "position": [
+        1.8799999952316284,
+        1.7401726841926575,
+        -3.125000002861023
+      ],
+      "material": "铝框玻璃",
+      "affordance": "revolute",
+      "physics": {
+        "mass": 7.2,
+        "friction": 0.5,
+        "restitution": 0.05,
+        "linearDamping": 0.4,
+        "angularDamping": 1.1
+      },
+      "groupId": "right-bay-leaf",
+      "support": "asset-9",
+      "gripOffset": [
+        5.960464477539063e-08,
+        -0.17778003215789795,
+        0
+      ],
+      "colliderInset": 0.001,
+      "conditionInitial": false,
+      "joint": {
+        "id": "joint-right-bay-door",
+        "parent": "asset-9",
+        "input": "joint3",
+        "parentAnchor": [
+          -0.31000005483627313,
+          -0.43087759447097773,
+          0.06500000286102292
+        ],
+        "childAnchor": [
+          -0.30999999523162836,
+          -0.4321726841926574,
+          0.09300000286102295
+        ],
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "limits": [
+          0,
+          0.15167
+        ],
+        "gain": 7,
+        "speed": 0.35,
+        "gravityCompensation": true
+      },
+      "tint": "#3a3021"
+    },
+    {
+      "id": "asset-9",
+      "semantic": "右侧浅框玻璃开间",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-9",
+      "tint": "#3a3021"
+    },
+    {
+      "id": "asset-10",
+      "semantic": "中层平台白色短包边",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-10",
+      "surfaceZone": "floor",
+      "tint": "#e1dbcf"
+    },
+    {
+      "id": "asset-11",
+      "semantic": "中层暖窗格框和连续深灰上楣",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-11",
+      "tint": "#b2b5a0"
+    },
+    {
+      "id": "asset-12",
+      "semantic": "高层深色弧墙及横框",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-12",
+      "tint": "#454543"
+    },
+    {
+      "id": "asset-13",
+      "semantic": "高层分格墙下白色收边",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-13",
+      "tint": "#968d7f"
+    },
+    {
+      "id": "asset-14",
+      "semantic": "左侧可见低顶及折边",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-14",
+      "tint": "#927b5b"
+    },
+    {
+      "id": "asset-15",
+      "semantic": "右侧低顶返边及灯底板",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-15",
+      "tint": "#866f53"
+    },
+    {
+      "id": "asset-16",
+      "semantic": "右上弧梯内侧浅折面",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-16",
+      "tint": "#8d7d61"
+    },
+    {
+      "id": "asset-17",
+      "semantic": "底层门前地坪及下沉展区",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "asset-17",
+      "surfaceZone": "floor",
+      "tint": "#56534c"
+    },
+    {
+      "id": "asset-18",
+      "semantic": "近顶中央灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-18",
+      "tint": "#cdc9be"
+    },
+    {
+      "id": "asset-19",
+      "semantic": "近顶右侧灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-19",
+      "tint": "#cbbea9"
+    },
+    {
+      "id": "asset-20",
+      "semantic": "近顶左侧灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-20",
+      "tint": "#c6b7a2"
+    },
+    {
+      "id": "asset-21",
+      "semantic": "高梯底嵌灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-21",
+      "tint": "#d7cdbd"
+    },
+    {
+      "id": "asset-22",
+      "semantic": "左低顶水平灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-22",
+      "tint": "#cabdb2"
+    },
+    {
+      "id": "asset-23",
+      "semantic": "左低顶折面灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-23",
+      "tint": "#bca78b"
+    },
+    {
+      "id": "asset-24",
+      "semantic": "左低顶深处竖灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-24"
+    },
+    {
+      "id": "asset-25",
+      "semantic": "右低顶水平灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-25",
+      "tint": "#d7d7cc"
+    },
+    {
+      "id": "asset-26",
+      "semantic": "左截幅低顶灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-26",
+      "tint": "#c5b49a"
+    },
+    {
+      "id": "asset-27",
+      "semantic": "左低顶远侧横灯",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-27"
+    },
+    {
+      "id": "asset-28",
+      "semantic": "左门白色方贴",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-28"
+    },
+    {
+      "id": "orange-plinth",
+      "semantic": "橙色展座",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-orange-plinth",
+      "position": [
+        1.4985535144805908,
+        0.9568495154380798,
+        -2.813203811645508
+      ],
+      "material": "涂漆木质展座",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 11.5,
+        "friction": 0.68,
+        "restitution": 0.03,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "orange-plinth-group",
+      "support": "asset-17",
+      "gripOffset": [
+        -0.017720937728881836,
+        0,
+        0.08489048480987549
+      ],
+      "liftable": false,
+      "primaryAction": "push",
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#b1743c",
+      "groundedInit": true,
+      "quaternion": [
+        -9.488107366451004e-07,
+        -2.14726227909523e-08,
+        -1.2888764899798844e-07,
+        1
+      ]
+    },
+    {
+      "id": "small-display",
+      "semantic": "深色小展件",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-small-display",
+      "position": [
+        1.4658293724060059,
+        1.3192977905273438,
+        -2.810760021209717
+      ],
+      "material": "深色树脂展件",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 2.15,
+        "friction": 0.9,
+        "restitution": 0.02,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "small-display-group",
+      "support": "orange-plinth",
+      "gripOffset": [
+        0,
+        0,
+        0
+      ],
+      "disabledActions": [
+        "pick"
+      ],
+      "liftable": false,
+      "primaryAction": "push",
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#55483b",
+      "groundedInit": true,
+      "quaternion": [
+        -0.005173712503165007,
+        -0.0003855744726024568,
+        0.043065935373306274,
+        0.9990587830543518
+      ]
+    },
+    {
+      "id": "left-stanchion",
+      "semantic": "左隔离柱",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-left-stanchion",
+      "position": [
+        -1.1659147143363953,
+        0.8629999988079071,
+        -2.2440000772476196
+      ],
+      "material": "拉丝钢与加重底盘",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 0.95,
+        "friction": 0.67,
+        "restitution": 0.09,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "left-post-group",
+      "support": "asset-17",
+      "gripOffset": [
+        -0.003085315227508545,
+        -0.0010599792003631592,
+        0
+      ],
+      "liftable": true,
+      "primaryAction": "pick",
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#95928a",
+      "groundedInit": true
+    },
+    {
+      "id": "middle-stanchion",
+      "semantic": "中间隔离柱",
+      "mechanism": "free_rigid_body",
+      "role": "passive_rigid",
+      "granularity": "fine",
+      "assetRef": "motion-middle-stanchion",
+      "position": [
+        0.11465367128480733,
+        0.7880000081062317,
+        -1.9755224269927492
+      ],
+      "material": "拉丝钢与加重底盘",
+      "affordance": "dynamic_prop",
+      "physics": {
+        "mass": 0.54,
+        "friction": 0.67,
+        "restitution": 0.09,
+        "angularDamping": 1.1,
+        "linearDamping": 0.3
+      },
+      "groupId": "middle-post-group",
+      "support": "asset-17",
+      "gripOffset": [
+        1.862645149230957e-09,
+        -0.0012000203132629395,
+        5.960464477539063e-08
+      ],
+      "disabledActions": [
+        "pick"
+      ],
+      "liftable": false,
+      "primaryAction": "push",
+      "conditionInitial": true,
+      "canSleep": true,
+      "detectTip": true,
+      "tint": "#95928a",
+      "groundedInit": true
+    },
+    {
+      "id": "asset-33",
+      "semantic": "高层墙面细贴饰簇",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-33"
+    },
+    {
+      "id": "asset-34",
+      "semantic": "左门右侧彩色图板",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-34",
+      "tint": "#4f3f2e"
+    },
+    {
+      "id": "asset-35",
+      "semantic": "左低顶黑色短凸件",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-35"
+    },
+    {
+      "id": "asset-36",
+      "semantic": "高位洞缘细垂线",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-36"
+    },
+    {
+      "id": "asset-37",
+      "semantic": "左门上方横窗浅灰吊片",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-37"
+    },
+    {
+      "id": "asset-38",
+      "semantic": "橙座右侧独立细银杆",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-38"
+    },
+    {
+      "id": "asset-39",
+      "semantic": "左柱右侧蓝色斜带",
+      "mechanism": "none",
+      "role": "static_obstacle",
+      "granularity": "fine",
+      "assetRef": "asset-39"
+    },
+    {
+      "id": "support-extension-G017P02",
+      "semantic": "推断的支撑延伸",
+      "mechanism": "none",
+      "role": "static_support",
+      "granularity": "fine",
+      "assetRef": "support-extension-G017P02",
+      "tint": "#56534c"
+    },
+    {
+      "id": "embodied-subject",
+      "semantic": "孩子",
+      "mechanism": "locomoting_agent",
+      "role": "hero",
+      "granularity": "fine",
+      "size": [
+        0.1656,
+        0.72,
+        0.1656
+      ],
+      "position": [
+        -1.347,
+        0.899,
+        -2.716
+      ],
+      "yaw": -2.0021664507959627,
+      "motor": {
+        "speed": 0.85,
+        "acceleration": 7.199999999999999,
+        "jumpSpeed": 1.8973665961010275
+      },
+      "collider": {
+        "shape": "capsule",
+        "radius": 0.0828,
+        "halfHeight": 0.2772
+      },
+      "centerOffset": [
+        0,
+        0.36,
+        0
+      ],
+      "embodied": true,
+      "conditionInitial": false,
+      "color": "#0078E8",
+      "agentOrigin": "user",
+      "spawnSupport": "asset-5",
+      "behavior": "manual"
+    }
+  ],
+  "controls": {
+    "bindings": [
+      {
+        "axis": "moveZ",
+        "value": -1,
+        "key": "KeyW",
+        "label": "前进"
+      },
+      {
+        "axis": "moveZ",
+        "value": 1,
+        "key": "KeyS",
+        "label": "后退"
+      },
+      {
+        "axis": "moveX",
+        "value": -1,
+        "key": "KeyA",
+        "label": "左移"
+      },
+      {
+        "axis": "moveX",
+        "value": 1,
+        "key": "KeyD",
+        "label": "右移"
+      },
+      {
+        "axis": "moveX",
+        "value": -1,
+        "key": "ArrowLeft",
+        "label": "移动"
+      },
+      {
+        "axis": "moveX",
+        "value": 1,
+        "key": "ArrowRight",
+        "label": "移动"
+      },
+      {
+        "axis": "moveZ",
+        "value": -1,
+        "key": "ArrowUp",
+        "label": "移动"
+      },
+      {
+        "axis": "moveZ",
+        "value": 1,
+        "key": "ArrowDown",
+        "label": "移动"
+      }
+    ],
+    "pointer": {
+      "targets": [
+        "orange-plinth",
+        "small-display",
+        "left-stanchion",
+        "middle-stanchion"
+      ]
+    },
+    "embodied": {
+      "entity": "embodied-subject",
+      "floor": [
+        "asset-1",
+        "asset-2",
+        "asset-3",
+        "asset-5",
+        "asset-10",
+        "asset-17",
+        "support-extension-G017P02"
+      ],
+      "targets": [
+        "entrance-left",
+        "entrance-right",
+        "right-bay-door",
+        "orange-plinth",
+        "small-display",
+        "left-stanchion",
+        "middle-stanchion"
+      ],
+      "bounds": {
+        "minX": -3.046999931335449,
+        "maxX": 2.8529999256134033,
+        "minZ": -3.9600000381469727,
+        "maxZ": -0.3199999928474426
+      }
+    },
+    "subjects": [
+      "embodied-subject"
+    ]
+  },
+  "cameras": {
+    "default": "follow",
+    "target": "embodied-subject",
+    "near": 0.02,
+    "modes": [
+      "follow",
+      "first_person",
+      "free",
+      "reference"
+    ],
+    "position": [
+      4.840000033378601,
+      4.83950001001358,
+      3.699999988079071
+    ],
+    "lookAt": [
+      -0.15999996662139893,
+      1.8395000100135803,
+      -2.300000011920929
+    ],
+    "distance": 1.512,
+    "height": 1.0512,
+    "eyeHeight": 0.6552,
+    "firstOffset": -0.09,
+    "firstFov": 80,
+    "embodied": true
+  },
+  "route": null,
+  "agentic": true,
+  "measurePenetration": true,
+  "media": {
+    "duration": 4,
+    "rate": "30/1",
+    "fps": 30,
+    "width": 1008,
+    "height": 768,
+    "frames": 120
+  },
+  "duration": 4,
+  "solver": {
+    "iterations": 8,
+    "ccdSubsteps": 4,
+    "lengthUnit": 1,
+    "contactFrequency": 480,
+    "internalPgsIterations": 4,
+    "allowedLinearError": 0.00015
+  },
+  "settling": {
+    "margin": 0.0004,
+    "maxSettleReach": 0.04,
+    "maxRounds": 60,
+    "startSupportedAsleep": true
+  },
+  "cavities": [],
+  "affordanceGroups": [
+    {
+      "asset": "asset-8",
+      "id": "entrance-leaves",
+      "members": [
+        "G008P09",
+        "G008P11"
+      ]
+    },
+    {
+      "asset": "asset-9",
+      "id": "right-bay-leaf",
+      "members": [
+        "G009P08"
+      ]
+    },
+    {
+      "asset": "asset-29",
+      "id": "orange-plinth-group",
+      "members": [
+        "G029P01"
+      ]
+    },
+    {
+      "asset": "asset-30",
+      "id": "small-display-group",
+      "members": [
+        "G030P01"
+      ]
+    },
+    {
+      "asset": "asset-31",
+      "id": "left-post-group",
+      "members": [
+        "G031P01"
+      ]
+    },
+    {
+      "asset": "asset-32",
+      "id": "middle-post-group",
+      "members": [
+        "G032P01"
+      ]
+    }
+  ],
+  "surfaceZones": [
+    {
+      "assets": [
+        "asset-17"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.18,
+      "driveScale": 1,
+      "gripScale": 0.94,
+      "kind": "floor"
+    },
+    {
+      "assets": [
+        "asset-5",
+        "asset-3"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.34,
+      "driveScale": 0.68,
+      "gripScale": 0.86,
+      "kind": "floor"
+    },
+    {
+      "assets": [
+        "asset-2",
+        "asset-10"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.21,
+      "driveScale": 0.92,
+      "gripScale": 0.91,
+      "kind": "floor"
+    },
+    {
+      "assets": [
+        "asset-29"
+      ],
+      "boostAllowed": false,
+      "dragLinear": 0.2,
+      "driveScale": 0.9,
+      "gripScale": 0.95,
+      "kind": "tabletop"
+    }
+  ],
+  "abilities": {
+    "boost_resource": [],
+    "handbrake_drift": [],
+    "object_manipulation": [
+      "toggle",
+      "push",
+      "lift_drop",
+      "carry"
+    ],
+    "recover_to_course": false,
+    "vehicle_impact_feedback": []
+  },
+  "interactionIsolation": [
+    {
+      "actor": "entrance-left",
+      "against": "asset-7"
+    },
+    {
+      "actor": "entrance-left",
+      "against": "asset-8"
+    },
+    {
+      "actor": "entrance-right",
+      "against": "asset-8"
+    },
+    {
+      "actor": "right-bay-door",
+      "against": "asset-9"
+    },
+    {
+      "actor": "right-bay-door",
+      "against": "asset-7"
+    },
+    {
+      "actor": "right-bay-door",
+      "against": "asset-15"
+    }
+  ],
+  "preservedContacts": [
+    {
+      "actor": "entrance-left",
+      "against": "asset-17",
+      "reason": "Contact with a moving or supporting body must remain enabled"
+    },
+    {
+      "actor": "entrance-right",
+      "against": "asset-17",
+      "reason": "Contact with a moving or supporting body must remain enabled"
+    },
+    {
+      "actor": "right-bay-door",
+      "against": "asset-17",
+      "reason": "Contact with a moving or supporting body must remain enabled"
+    }
+  ],
+  "userInteractions": {
+    "version": 1,
+    "participants": [
+      "embodied-subject"
+    ],
+    "features": [
+      {
+        "target": "asset-1",
+        "asset": "asset-1",
+        "verb": "climb",
+        "source": "user",
+        "anchors": {
+          "seat": [
+            0.1077450919151306,
+            0.45704838323593133,
+            0.2256490497589112
+          ],
+          "grip": [
+            -0.1312549080848694,
+            -0.18295161676406857,
+            -0.04535095024108893
+          ],
+          "approach": [
+            0.05774509191513061,
+            -0.6399516167640686,
+            -0.282350950241089
+          ]
+        },
+        "enter": "ascend",
+        "control": "climb",
+        "exit": "descend"
+      }
+    ],
+    "skills": [],
+    "missing": []
+  },
+  "avatarProxy": "fixed-skeleton-v1",
+  "activatedPoolItems": [
+    {
+      "dimension": "geometry_topology",
+      "item": "pose",
+      "reason": "Initial transforms"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "size",
+      "reason": "Body dimensions"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "support_graph",
+      "reason": "Load-bearing surfaces"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "surface_zones",
+      "reason": "Traversable ground regions"
+    },
+    {
+      "dimension": "geometry_topology",
+      "item": "clearance_limit",
+      "reason": "Joint travel bounds"
+    },
+    {
+      "dimension": "kinematics_joints",
+      "item": "revolute_side",
+      "reason": "Hinge motion"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "mass",
+      "reason": "Rigid-body inertia"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "friction",
+      "reason": "Tangential contact response"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "restitution",
+      "reason": "Normal contact response"
+    },
+    {
+      "dimension": "contact_physics",
+      "item": "surface_zone_physics",
+      "reason": "Ground-dependent motion"
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "object_manipulation",
+      "reason": "Contact with movable objects"
+    },
+    {
+      "dimension": "functional_abilities",
+      "item": "action_program",
+      "reason": "Contextual controls"
+    }
+  ]
+}
