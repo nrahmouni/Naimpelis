@@ -34,38 +34,56 @@ export function scoreGrayFrame(pixels: Buffer, width: number, height: number): {
   localScore: number;
 } {
   const n = width * height;
-  if (!n || pixels.length < n) {
+  if (!n || pixels.length < n * 3) {
     return { brightness: 0, contrast: 0, sharpness: 0, letterboxPenalty: 1, localScore: 0 };
   }
+  // Convertir RGB24 a luminancia por píxel (array de gris lógico, 1 valor por píxel)
+  const lum = new Float64Array(n);
   let sum = 0;
   let sumSq = 0;
-  for (let i = 0; i < n; i++) {
-    const value = pixels[i];
+  for (let i = 0, p = 0; i < n; i++, p += 3) {
+    const r = pixels[p];
+    const g = pixels[p + 1];
+    const b = pixels[p + 2];
+    const value = 0.299 * r + 0.587 * g + 0.114 * b;
+    lum[i] = value;
     sum += value;
     sumSq += value * value;
   }
   const brightness = sum / n;
   const contrast = Math.sqrt(Math.max(0, sumSq / n - brightness * brightness));
 
+  // Detección de bordes sobre la luminancia (índice correcto: 1 valor por píxel)
   let edge = 0;
   let edgeCount = 0;
   for (let y = 1; y < height - 1; y++) {
+    const row0 = (y - 1) * width;
+    const row1 = y * width;
+    const row2 = (y + 1) * width;
     for (let x = 1; x < width - 1; x++) {
-      const i = y * width + x;
-      const lap = Math.abs(4 * pixels[i] - pixels[i - 1] - pixels[i + 1] - pixels[i - width] - pixels[i + width]);
+      const i = row1 + x;
+      const lap =
+        Math.abs(
+          4 * lum[i] -
+            lum[i - 1] -
+            lum[i + 1] -
+            lum[row0 + x] -
+            lum[row2 + x]
+        );
       edge += lap;
       edgeCount += 1;
     }
   }
   const sharpness = edgeCount ? edge / edgeCount : 0;
 
+  // Penalidad de letterbox sobre bordes superior e inferior (luminancia correcta)
   const band = Math.max(1, Math.round(height * 0.08));
   let top = 0;
   let bottom = 0;
   for (let y = 0; y < band; y++) {
     for (let x = 0; x < width; x++) {
-      top += pixels[y * width + x];
-      bottom += pixels[(height - 1 - y) * width + x];
+      top += lum[y * width + x];
+      bottom += lum[(height - 1 - y) * width + x];
     }
   }
   const topMean = top / (band * width);
@@ -81,11 +99,11 @@ export function scoreGrayFrame(pixels: Buffer, width: number, height: number): {
 }
 
 async function decodeGray(path: string, signal?: AbortSignal): Promise<{ pixels: Buffer; width: number; height: number }> {
-  const width = 96;
-  const height = 170;
-  const rawPath = path + '.gray';
+  const width = 240;
+  const height = 426;
+  const rawPath = path + '.rgb';
   await ffmpeg(
-    ['-v', 'error', '-i', path, '-vf', `scale=${width}:${height},format=gray`, '-frames:v', '1', '-f', 'rawvideo', rawPath],
+    ['-v', 'error', '-i', path, '-vf', `scale=${width}:${height},format=rgb24`, '-frames:v', '1', '-f', 'rawvideo', rawPath],
     signal,
   );
   const pixels = await readFile(rawPath);

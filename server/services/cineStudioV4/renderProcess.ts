@@ -36,7 +36,7 @@ export function ffmpeg(args: string[], signal?: AbortSignal, cwd?: string) {
       '-filter_threads',
       '2',
       '-threads',
-      '1',
+      '0',
       ...args,
     ],
     signal,

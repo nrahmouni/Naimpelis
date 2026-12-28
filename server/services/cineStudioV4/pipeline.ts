@@ -378,7 +378,7 @@ export async function produce(
           framing: options.framing,
           musicPath,
         });
-        if (!(report.durationMs >= minMs && report.durationMs <= minMs + (part ? 8100 : 10100))) {
+        if (!(report.durationMs >= minMs && report.durationMs <= minMs + 2000)) {
           throw new Error('El MP4 no respeta la duración seleccionada.');
         }
         if (!report.ok) throw new Error('Control técnico: ' + report.errors.join(', '));

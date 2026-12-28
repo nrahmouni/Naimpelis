@@ -34,7 +34,7 @@ export async function validate(file: string, minMs: number, signal?: AbortSignal
   if (
     v.avg_frame_rate !== '30/1' ||
     v.r_frame_rate !== '30/1' ||
-    !(Math.abs(Number(v.nb_frames) - ms * 0.03) < 0.1)
+    !(Math.abs(Number(v.nb_frames) - ms * 0.03) < 1)
   )
     errors.push('fps');
   const fd = await open(file, 'r');

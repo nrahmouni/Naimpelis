@@ -8,7 +8,6 @@ import { groupWords, captions } from './renderCaptions.ts';
 import { validate, measurements, loudness } from './qa.ts';
 import { selectCoverFrame } from './coverSelect.ts';
 
-const frame = (ms: number) => Math.round(ms * 0.03);
 const encode = ['-c:v', 'libx264', '-threads', '2', '-pix_fmt', 'yuv420p'];
 const sec = (ms: number) => String(ms / 1000);
 
@@ -24,11 +23,11 @@ async function assemble(input: RenderInput, dir: string) {
           signal,
         )
       : [];
-  let scale = 'scale=1080:810:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos';
+  let scale = 'scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos';
   if (zooms.some(Boolean)) {
     const { video } = await inspect(source.path, signal);
     if (video?.height && video.width) {
-      const ratio = Math.min(1080 / video.width, 810 / video.height);
+      const ratio = Math.min(1080 / video.width, 1920 / video.height);
       scale =
         'scale=' +
         2 * Math.round((ratio * video.width) / 2) +
@@ -39,7 +38,6 @@ async function assemble(input: RenderInput, dir: string) {
   }
   let shotIndex = 0;
   let cursor = 0;
-  let frames = 0;
   for (const [k, segment] of segments.entries()) {
     const { shots, voice } = segment;
     const start = cursor;
@@ -54,10 +52,6 @@ async function assemble(input: RenderInput, dir: string) {
       )
         throw new Error('Toma fuera de rango o demasiado breve');
       cursor += shot.durationMs;
-      const endFrame =
-        k === segments.length - 1 && i === shots.length - 1 ? Math.ceil(cursor * 0.03) : frame(cursor);
-      const n = endFrame - frames;
-      frames = endFrame;
       shotInputs.push(
         '-threads',
         '1',
@@ -69,7 +63,7 @@ async function assemble(input: RenderInput, dir: string) {
         source.path,
       );
       filters.push(
-        `[${i}:v:0]fps=30,trim=end_frame=${n},setpts=PTS-STARTPTS,${zooms[shotIndex++] ?? ''}${scale},setsar=1[v${i}]`,
+        `[${i}:v:0]trim=duration=${sec(shot.durationMs)},setpts=PTS-STARTPTS,${zooms[shotIndex++] ?? ''}${scale},setsar=1[v${i}]`,
       );
       visuals.push(`[v${i}]`);
       if (!voice) {
@@ -129,7 +123,7 @@ async function assemble(input: RenderInput, dir: string) {
         '-ac',
         '2',
         '-c:a',
-        'pcm_s16le',
+        'aac',
         join(dir, name),
       ],
       signal,
@@ -209,7 +203,7 @@ export async function render(input: RenderInput): Promise<QualityReport> {
     const videoGraph = [
       '[0:v]settb=1/30,setpts=N,split[fg][bg]',
       '[bg]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,gblur=sigma=14,eq=brightness=-0.16:saturation=0.7,scale=1080:1920,setsar=1[blur]',
-      '[blur][fg]overlay=(W-w)/2:864-h/2,ass=titles.ass,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[out]',
+      '[blur][fg]overlay=(W-w)/2:(H-h)/2,ass=titles.ass,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[out]',
     ].join(';');
 
     const renderArgs = resolvedMusicPath
