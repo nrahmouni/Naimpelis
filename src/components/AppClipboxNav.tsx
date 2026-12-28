@@ -46,6 +46,7 @@ export type ClipboxTabKey =
   | 'juegos'
   | 'cinestudio'
   | 'reelsstudio'
+  | 'moneyprinter'
   | 'aichat'
   | 'servidores'
   | 'mi_lista'
@@ -67,6 +68,7 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'juegos') return 'juegos';
   if (activeWorld === 'cinestudio') return 'cinestudio';
   if (activeWorld === 'reelsstudio') return 'reelsstudio';
+  if (activeWorld === 'moneyprinter') return 'moneyprinter';
   if (activeWorld === 'aichat') return 'aichat';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
@@ -509,6 +511,12 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             Icon: Clapperboard,
           },
           {
+            world: 'moneyprinter' as const,
+            label: 'MoneyPrinter Turbo',
+            subtitle: pickLang(lang, { es: 'Vídeos cortos automáticos gratis', ca: 'Vídeos curts automàtics gratuïts', en: 'Automatic free short videos' }),
+            Icon: Clapperboard,
+          },
+          {
             world: 'aichat' as const,
             label: 'AICHAT',
             subtitle: pickLang(lang, { es: 'Chat con todas tus IAs gratuitas', ca: 'Xat amb totes les teves IAs gratuïtes', en: 'Chat with every free AI model' }),
@@ -781,6 +789,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   const isMoreSectionActive =
     moreOpen ||
     activeTab === 'reelsstudio' ||
+    activeTab === 'moneyprinter' ||
     activeTab === 'aichat' ||
     (isOwner && activeTab === 'music') ||
     activeTab === 'trailers' ||
@@ -812,6 +821,16 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               es: 'Crea y edita reels verticales 9:16',
               ca: 'Crea i edita reels verticals 9:16',
               en: 'Create and edit vertical 9:16 reels',
+            }),
+            Icon: Clapperboard,
+          },
+          {
+            id: 'moneyprinter' as const,
+            label: 'MoneyPrinter Turbo',
+            subtitle: pickLang(lang, {
+              es: 'Guion IA + stock + voz → MP4',
+              ca: 'Guió IA + stock + veu → MP4',
+              en: 'AI script + stock + voice → MP4',
             }),
             Icon: Clapperboard,
           },

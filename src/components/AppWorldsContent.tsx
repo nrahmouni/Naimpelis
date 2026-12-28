@@ -81,6 +81,11 @@ const ReelsStudioWorldView = lazyWithRetry(() =>
     default: m.ReelsStudioWorldView,
   }))
 );
+const MoneyPrinterWorldView = lazyWithRetry(() =>
+  import('./moneyprinter/MoneyPrinterWorldView').then((m) => ({
+    default: m.MoneyPrinterWorldView,
+  }))
+);
 const AiChatWorldView = lazyWithRetry(() =>
   import('./aichat/AiChatWorldView').then((m) => ({
     default: m.AiChatWorldView,
@@ -340,6 +345,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'reelsstudio') {
       target = { kind: 'world', world: 'reelsstudio' };
       title = 'RiffanTV · ReelsStudio';
+    } else if (activeWorld === 'moneyprinter') {
+      target = { kind: 'world', world: 'moneyprinter' };
+      title = 'RiffanTV · MoneyPrinter Turbo';
     } else if (activeWorld === 'aichat') {
       target = { kind: 'world', world: 'aichat' };
       title = 'RiffanTV · AICHAT';
@@ -353,6 +361,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     activeWorld === 'juegos' ||
     activeWorld === 'cinestudio' ||
     activeWorld === 'reelsstudio' ||
+    activeWorld === 'moneyprinter' ||
     activeWorld === 'aichat' ||
     activeWorld === 'drive' ||
     activeWorld === 'server' ||
@@ -1157,6 +1166,28 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <ReelsStudioWorldView lang={lang} />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'moneyprinter') {
+    return (
+      <WorldShell
+        world="moneyprinter"
+        title="MoneyPrinter Turbo"
+        hideHeader
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <MoneyPrinterWorldView lang={lang} />
       </WorldShell>
     );
   }

@@ -70,6 +70,7 @@ import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { registerGoalVaultRoutes } from './server/routes/goalVaultRoutes.ts';
 import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
 import { registerReelsStudioRoutes } from './server/routes/reelsStudioRoutes.ts';
+import { registerMoneyPrinterRoutes } from './server/routes/moneyPrinterRoutes.ts';
 import { cleanupOrphanCineStudioTempDirs } from './server/services/cineStudioProjectService.ts';
 import { registerMarketingRoutes } from './server/routes/marketingRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
@@ -489,7 +490,9 @@ registerPushRoutes(app);
 registerClipsRoutes(app);
 registerGoalVaultRoutes(app);
 registerCineStudioRoutes(app);
-registerReelsStudioRoutes(app); registerAiChatRoutes(app);
+registerReelsStudioRoutes(app);
+registerMoneyPrinterRoutes(app);
+registerAiChatRoutes(app);
 registerMarketingRoutes(app);
 registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {

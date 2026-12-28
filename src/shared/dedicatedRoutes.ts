@@ -757,6 +757,7 @@ export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'mi-drive',
   'cinestudio',
   'reelsstudio',
+  'moneyprinter',
   'aichat',
   'resumen-pro',
   'especial-partido',
@@ -789,6 +790,7 @@ export const VALID_APP_ROUTE_PATTERNS = [
   '/drive',
   '/cinestudio',
   '/reelsstudio',
+  '/moneyprinter',
   '/aichat',
   '/especial-partido',
   '/mi-lista',
@@ -960,6 +962,7 @@ export type DedicatedWorldId =
   | 'drive'
   | 'cinestudio'
   | 'reelsstudio'
+  | 'moneyprinter'
   | 'aichat'
   | 'especial'
   | 'mi_lista'
@@ -1398,6 +1401,9 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'reelsstudio' || seg0 === 'reels-studio') {
     return { kind: 'world', world: 'reelsstudio', roomId: queryRoomId };
   }
+  if (seg0 === 'moneyprinter' || seg0 === 'money-printer') {
+    return { kind: 'world', world: 'moneyprinter', roomId: queryRoomId };
+  }
   if (seg0 === 'aichat' || seg0 === 'ai-chat') {
     return { kind: 'world', world: 'aichat', roomId: queryRoomId };
   }
@@ -1524,6 +1530,8 @@ export function buildCanonicalRoute(
         basePath = '/cinestudio';
       } else if (input.world === 'reelsstudio') {
         basePath = '/reelsstudio';
+      } else if (input.world === 'moneyprinter') {
+        basePath = '/moneyprinter';
       } else if (input.world === 'aichat') {
         basePath = '/aichat';
       } else if (input.world === 'especial') {
