@@ -7,7 +7,6 @@ import {
   Users,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Search,
 } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, MediaRichDetails } from '../types';
@@ -69,15 +68,18 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [aiQuery, setAiQuery] = useState('');
-  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
-  const [aiSources, setAiSources] = useState<Array<{ title: string; uri: string }>>([]);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiProviderLabel, setAiProviderLabel] = useState<string | null>(null);
+  const [spoilerSafe, setSpoilerSafe] = useState(true);
+  const [aiTurns, setAiTurns] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
   const [subtitlesOpen, setSubtitlesOpen] = useState(false);
 
   useEffect(() => {
     setSubtitlesOpen(false);
-    setAiAnswer((prev) => (prev === null ? prev : null));
-    setAiSources((prev) => (prev.length === 0 ? prev : []));
+    setAiTurns((prev) => (prev.length === 0 ? prev : []));
+    setAiError(null);
+    setAiProviderLabel(null);
     setAiQuery((prev) => (prev === '' ? prev : ''));
     const cleanTitle = (movie.title || '')
       .replace(/\s*\(\s*(?:19|20)\d{2}\s*\)\s*/g, ' ')
@@ -136,61 +138,66 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
     .map((item) => ({ ...item, title: decodeUiHtmlEntities(item.title) }))
     .filter((item) => item.title && item.title !== title);
 
-  const askMovieAi = async (question: string) => {
+  const askMovieAi = async (question: string, mode = 'chat') => {
     const q = question.trim();
     if (!q || aiBusy) return;
+    if (mode === 'ending' && spoilerSafe) {
+      setAiError(
+        pickLang(lang, {
+          es: 'La explicación del final contiene spoilers. Desactiva “Sin spoilers” para continuar.',
+          ca: 'L’explicació del final conté espòilers. Desactiva “Sense espòilers” per continuar.',
+          en: 'The ending explanation contains spoilers. Turn off spoiler-safe mode to continue.',
+        })
+      );
+      return;
+    }
     setAiBusy(true);
+    setAiError(null);
+    const nextTurns = [...aiTurns, { role: 'user' as const, text: q }].slice(-10);
+    setAiTurns(nextTurns);
+    setAiQuery('');
     try {
       const data = await studioFetch<{
         ok: boolean;
         reply: string;
-        sources?: Array<{ kind: 'web' | 'maps'; title: string; uri: string }>;
+        providerLabel?: string;
+        provider?: string;
       }>('/api/ai/chat', {
         method: 'POST',
         body: JSON.stringify({
-          model: 'gemini-4-hydrogen',
-          grounding: 'search',
           lang,
-          messages: [
-            {
-              role: 'user',
-              text: `Sobre la ${isSeriesDock ? 'serie' : 'película'} "${title}"${year ? ` (${year})` : ''}: ${q}. Responde breve y directo (sin spoilers graves salvo que te lo pida).`,
-            },
-          ],
+          movieMode: mode,
+          spoilerSafe: mode === 'ending' ? false : spoilerSafe,
+          movieContext: {
+            title,
+            year,
+            mediaType: isSeriesDock ? 'tv' : 'movie',
+            overview,
+            genres,
+            cast: cast.map((member) => member.name).filter(Boolean),
+            rating,
+            runtime,
+            director: details?.directorOrCreator,
+            similarTitles: similarMovies.map((item) => item.title).filter(Boolean).slice(0, 8),
+          },
+          messages: nextTurns.map((turn) => ({
+            role: turn.role === 'assistant' ? 'assistant' : 'user',
+            text: turn.text,
+          })),
         }),
       });
-      setAiAnswer(data.reply);
-      setAiSources(
-        Array.isArray(data.sources)
-          ? data.sources.slice(0, 4).map((s) => ({ title: s.title, uri: s.uri }))
-          : []
-      );
+      const reply = String(data.reply || '').trim();
+      if (!reply) throw new Error('empty');
+      setAiTurns((prev) => [...prev, { role: 'assistant' as const, text: reply }].slice(-12));
+      setAiProviderLabel(data.providerLabel || data.provider || null);
     } catch {
-      const castNames = cast.slice(0, 4).map((c) => c.name).filter(Boolean).join(', ');
-      const genreNames = genres.slice(0, 3).join(', ');
-      const metaParts = [
-        year ? `${year}` : '',
-        runtime || '',
-        rating ? `★ ${rating}` : '',
-        genreNames,
-      ].filter(Boolean);
-      const localReply = [
-        `${title}${metaParts.length ? ` (${metaParts.join(' · ')})` : ''}`,
-        overview ? overview : '',
-        castNames ? `${pickLang(lang, { es: 'Reparto principal', ca: 'Repartiment principal', en: 'Main cast' })}: ${castNames}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
-
-      setAiAnswer(
-        localReply ||
-          pickLang(lang, {
-            es: 'Consulta la ficha técnica y reparto completo justo debajo.',
-            ca: 'Consulta la fitxa tècnica i el repartiment complet just a sota.',
-            en: 'Full synopsis and cast details are available below.',
-          })
+      setAiError(
+        pickLang(lang, {
+          es: 'No pude obtener una respuesta ahora. Prueba de nuevo en unos segundos.',
+          ca: 'No he pogut obtenir una resposta ara. Torna-ho a provar d’aquí uns segons.',
+          en: 'I could not get an answer right now. Try again in a few seconds.',
+        })
       );
-      setAiSources([]);
     } finally {
       setAiBusy(false);
     }
@@ -381,60 +388,127 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
           </details>
 
           {/* RiffanAI In-Player Movie Copilot */}
-          <div className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--brand-glow)]">
-                <Sparkles className="w-3.5 h-3.5 text-[#8B5CF6]" />
-                <span>
+          <div className="rounded-xl bg-[var(--bg-obsidian)] border border-white/[0.08] p-3.5 sm:p-4 space-y-3 overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--brand-glow)]">
+                  <Sparkles className="w-3.5 h-3.5 text-[#8B5CF6]" />
+                  <span>
+                    {pickLang(lang, {
+                      es: isSeriesDock ? 'Asistente IA de esta serie' : 'Asistente IA de esta película',
+                      ca: isSeriesDock ? 'Assistent IA d’aquesta sèrie' : 'Assistent IA d’aquesta pel·lícula',
+                      en: isSeriesDock ? 'Series AI Copilot' : 'Movie AI Copilot',
+                    })}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-zinc-500">
                   {pickLang(lang, {
-                    es: 'Asistente IA de esta película',
-                    ca: 'Assistent IA d’aquesta pel·lícula',
-                    en: 'Movie AI Copilot',
+                    es: 'Respuestas gratuitas, con la ficha de RiffanTV y seguimiento en el mismo panel.',
+                    ca: 'Respostes gratuïtes, amb la fitxa de RiffanTV i seguiment al mateix panell.',
+                    en: 'Free answers grounded in the RiffanTV title card, with follow-ups in this panel.',
                   })}
-                </span>
+                </p>
               </div>
-              {aiBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--brand-glow)]" />}
+              {aiBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--brand-glow)] shrink-0" />}
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onClick={() => setSpoilerSafe((value) => !value)}
+                className={`min-h-11 px-3 rounded-full border text-[11px] font-semibold cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)] ${
+                  spoilerSafe
+                    ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
+                    : 'bg-amber-500/10 border-amber-400/30 text-amber-100'
+                }`}
+              >
+                {spoilerSafe
+                  ? pickLang(lang, { es: 'Sin spoilers', ca: 'Sense espòilers', en: 'Spoiler-safe' })
+                  : pickLang(lang, { es: 'Spoilers permitidos', ca: 'Espòilers permesos', en: 'Spoilers allowed' })}
+              </button>
+              <div className="flex items-center gap-2 min-w-0">
+                {aiProviderLabel && (
+                  <span className="text-[10px] uppercase tracking-wide text-zinc-500 truncate">
+                    {pickLang(lang, { es: 'IA libre', ca: 'IA lliure', en: 'Free AI' })} · {aiProviderLabel}
+                  </span>
+                )}
+                {aiTurns.length > 0 && (
+                  <button
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => {
+                      setAiTurns([]);
+                      setAiError(null);
+                      setAiProviderLabel(null);
+                    }}
+                    className="min-h-11 px-3 rounded-full border border-white/[0.08] text-[11px] font-semibold text-zinc-300 hover:bg-white/[0.08] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)]"
+                  >
+                    {pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Clear' })}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {[
-                pickLang(lang, {
-                  es: '¿Tiene escena post-créditos?',
-                  ca: 'Té escena postcrèdits?',
-                  en: 'Does it have a post-credits scene?',
-                }),
-                pickLang(lang, {
-                  es: 'Curiosidades del rodaje',
-                  ca: 'Curiositats del rodatge',
-                  en: 'Behind-the-scenes trivia',
-                }),
-                pickLang(lang, {
-                  es: '¿Vale la pena y crítica?',
-                  ca: 'Val la pena i crítica?',
-                  en: 'Reviews & audience reception',
-                }),
+                { mode: 'synopsis', label: pickLang(lang, { es: 'Sinopsis sin spoilers', ca: 'Sinopsi sense espòilers', en: 'Spoiler-free synopsis' }) },
+                { mode: 'postcredits', label: pickLang(lang, { es: '¿Tiene post-créditos?', ca: 'Té postcrèdits?', en: 'Post-credits scene?' }) },
+                { mode: 'trivia', label: pickLang(lang, { es: 'Curiosidades del rodaje', ca: 'Curiositats del rodatge', en: 'Behind-the-scenes trivia' }) },
+                { mode: 'review', label: pickLang(lang, { es: '¿Vale la pena y crítica?', ca: 'Val la pena i crítica?', en: 'Reviews & reception' }) },
+                { mode: 'ending', label: pickLang(lang, { es: 'Explicación del final', ca: 'Explicació del final', en: 'Ending explained' }) },
+                { mode: 'similar', label: pickLang(lang, { es: isSeriesDock ? 'Series parecidas' : 'Películas parecidas', ca: isSeriesDock ? 'Sèries semblants' : 'Pel·lícules semblants', en: 'Similar titles' }) },
+                { mode: 'cast', label: pickLang(lang, { es: 'Reparto y trayectoria', ca: 'Repartiment i trajectòria', en: 'Cast & careers' }) },
               ].map((preset) => (
                 <button
-                  key={preset}
+                  key={preset.mode}
                   type="button"
+                  data-tv-focusable="true"
                   disabled={aiBusy}
-                  onClick={() => void askMovieAi(preset)}
-                  className="min-h-9 px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-[11px] font-semibold text-zinc-200 cursor-pointer active:scale-95 transition-all"
+                  onClick={() => void askMovieAi(preset.label, preset.mode)}
+                  className="min-h-11 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-[11px] font-semibold text-zinc-200 cursor-pointer active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)] disabled:opacity-50"
                 >
-                  {preset}
+                  {preset.label}
                 </button>
               ))}
             </div>
 
+            {aiTurns.length > 0 && (
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1" aria-live="polite">
+                {aiTurns.map((turn, index) => (
+                  <div
+                    key={`${turn.role}-${index}`}
+                    className={`rounded-xl border p-3 text-xs leading-relaxed whitespace-pre-wrap ${
+                      turn.role === 'user'
+                        ? 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
+                        : 'bg-[var(--bg-surface)] border-white/[0.08] text-zinc-100'
+                    }`}
+                  >
+                    {turn.text}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {aiBusy && (
+              <p className="text-[11px] text-zinc-400">
+                {pickLang(lang, { es: 'Pensando con la IA gratuita…', ca: 'Pensant amb la IA gratuïta…', en: 'Thinking with free AI…' })}
+              </p>
+            )}
+            {aiError && (
+              <p className="text-[11px] text-amber-200" role="alert">{aiError}</p>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void askMovieAi(aiQuery);
+                void askMovieAi(aiQuery, 'chat');
               }}
-              className="flex items-center gap-2"
+              className="flex items-center gap-2 w-full min-w-0"
             >
               <input
                 type="text"
+                data-tv-focusable="true"
                 value={aiQuery}
                 onChange={(e) => setAiQuery(e.target.value)}
                 placeholder={pickLang(lang, {
@@ -442,39 +516,18 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
                   ca: `Pregunta sobre "${title}"...`,
                   en: `Ask about "${title}"...`,
                 })}
-                className="flex-1 min-h-10 px-4 rounded-full bg-white/[0.04] border border-white/[0.09] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
+                className="flex-1 min-w-0 min-h-11 px-4 rounded-full bg-white/[0.04] border border-white/[0.09] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30 focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)]"
               />
               <button
                 type="submit"
+                data-tv-focusable="true"
                 disabled={aiBusy || !aiQuery.trim()}
-                className="min-h-10 px-4 rounded-full rtv-cta-primary disabled:opacity-45 text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+                className="shrink-0 min-h-11 px-3 sm:px-4 rounded-full rtv-cta-primary disabled:opacity-45 text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)]"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span>{pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Ask' })}</span>
               </button>
             </form>
-
-            {aiAnswer && (
-              <div className="rounded-xl bg-[var(--bg-surface)] border border-white/[0.08] p-3 space-y-2 text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">
-                <p>{aiAnswer}</p>
-                {aiSources.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {aiSources.map((s, idx) => (
-                      <a
-                        key={idx}
-                        href={s.uri}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2 py-1 rounded-lg bg-white/[0.05] text-[11px] text-[var(--brand-glow)] inline-flex items-center gap-1"
-                      >
-                        <span className="break-words">{s.title}</span>
-                        <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Similar / Suggested Movies */}

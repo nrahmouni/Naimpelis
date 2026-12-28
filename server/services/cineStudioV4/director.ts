@@ -135,7 +135,7 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
     const canTryAmd = !preferGeminiOnly && hasAmdTokenLab();
     const canTryGemini = !preferAmdOnly && (Boolean(options.geminiCall) || hasGeminiKey());
     const vision = encodedFrames.length > 0;
-    const canTryFree = !preferGeminiOnly && !vision && hasCineStudioFallbackAi();
+    const canTryFree = !preferGeminiOnly && !preferAmdOnly && !vision && hasCineStudioFallbackAi();
     const canTryNvidiaVision = vision && !preferGeminiOnly && nvidiaVisionConfigured();
 
     if (!canTryAmd && !canTryGemini && !canTryFree && !canTryNvidiaVision) {
@@ -143,9 +143,9 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
     }
 
     const providerOrder: Array<LlmProvider | 'nvidia'> = [];
-    if (canTryAmd) providerOrder.push('amd');
-    if (canTryNvidiaVision) providerOrder.push('nvidia');
     if (canTryFree) providerOrder.push('free');
+    if (canTryNvidiaVision) providerOrder.push('nvidia');
+    if (canTryAmd && (preferAmdOnly || vision || !canTryFree)) providerOrder.push('amd');
     if (canTryGemini) providerOrder.push('gemini');
 
     let lastError: unknown;
@@ -186,7 +186,7 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
             rawText = text;
           } else if (provider === 'free') {
             const response = await cineStudioFreeCascadeChat({
-              skipAmd: true,
+              skipAmd: false,
               signal,
               timeoutMs: 35_000,
               maxTokens: 2000,

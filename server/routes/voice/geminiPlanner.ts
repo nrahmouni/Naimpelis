@@ -8,6 +8,7 @@ import { parseGeminiJson } from '../aiStudio/shared.ts';
 import type { ParsedVoiceIntent, VoiceChatHistoryTurn } from './types.ts';
 import { parseSeriesSeasonAndEpisode } from './parsers.ts';
 import { buildFallbackVoicePlan } from './fallbackPlanner.ts';
+import { cineStudioFreeCascadeChat, hasAnyFreeCascadeProvider } from '../../services/cineStudioFallbackAi.ts';
 
 export function getGeminiClient(): GoogleGenAI | null {
   return createGeminiClientSafe();
@@ -22,9 +23,6 @@ export async function parseIntentWithGemini(
   requestId?: string
 ): Promise<ParsedVoiceIntent> {
   const ai = getGeminiClient();
-  if (!ai) {
-    return buildFallbackVoicePlan(query, lang);
-  }
 
   const targetLangName =
     lang === 'ca'
@@ -104,6 +102,69 @@ DEVUELVE SIEMPRE SOLO JSON ESTRUCTURADO según las reglas:
   const userPrompt = trimmedHistory
     ? `Historial reciente de la conversación:\n${trimmedHistory}\n\nÚltimo mensaje del usuario: "${query}"`
     : `Mensaje del usuario: "${query}"`;
+
+  const normalizePlan = (rawText: string): ParsedVoiceIntent | null => {
+    const parsed = parseGeminiJson<Partial<ParsedVoiceIntent>>(rawText, {});
+    if (!parsed || typeof parsed !== 'object' || !parsed.intent) return null;
+    const epFallback = parseSeriesSeasonAndEpisode(query);
+    const targetSeason = parsed.targetSeason || (epFallback.hasEpisodeRequest ? epFallback.season : undefined);
+    const targetEpisode = parsed.targetEpisode || (epFallback.hasEpisodeRequest ? epFallback.episode : undefined);
+    const cleanIntent =
+      epFallback.hasEpisodeRequest && parsed.intent === 'chat'
+        ? 'play_series'
+        : parsed.intent || (epFallback.hasEpisodeRequest ? 'play_series' : 'chat');
+    const isMediaNonChannel =
+      cleanIntent === 'play_movie' ||
+      cleanIntent === 'play_series' ||
+      cleanIntent === 'recommend_movies' ||
+      cleanIntent === 'recommend_series';
+    return {
+      spokenReply: parsed.spokenReply || buildFallbackVoicePlan(query, lang).spokenReply,
+      intent: cleanIntent,
+      autoPlay: false,
+      action: parsed.action,
+      channelKeywords: isMediaNonChannel
+        ? []
+        : Array.isArray(parsed.channelKeywords)
+        ? parsed.channelKeywords
+        : [],
+      categoryHint: isMediaNonChannel ? '' : String(parsed.categoryHint || ''),
+      matchKeywords: Array.isArray(parsed.matchKeywords) ? parsed.matchKeywords : [],
+      targetSeason,
+      targetEpisode,
+      tmdbQuery: {
+        mediaType: parsed.tmdbQuery?.mediaType || (epFallback.hasEpisodeRequest ? 'tv' : 'multi'),
+        genreId: parsed.tmdbQuery?.genreId,
+        timeframe: parsed.tmdbQuery?.timeframe || 'trending',
+        sortBy: parsed.tmdbQuery?.sortBy || 'popular',
+        limit: Math.max(1, Math.min(8, Number(parsed.tmdbQuery?.limit) || (parsed.tmdbQuery?.personSearch ? 8 : 4))),
+        titleSearch: parsed.tmdbQuery?.titleSearch || epFallback.cleanTitle || '',
+        personSearch: parsed.tmdbQuery?.personSearch ? String(parsed.tmdbQuery.personSearch).trim() : undefined,
+        personRole: parsed.tmdbQuery?.personRole || 'any',
+      },
+    };
+  };
+
+  if (hasAnyFreeCascadeProvider()) {
+    try {
+      const free = await cineStudioFreeCascadeChat({
+        messages: [
+          { role: 'system', content: systemInstruction + '\nResponde únicamente un objeto JSON válido, sin markdown.' },
+          { role: 'user', content: userPrompt },
+        ],
+        maxTokens: 700,
+        timeoutMs: 18_000,
+      });
+      const plan = normalizePlan(free.text);
+      if (plan) return plan;
+    } catch (err) {
+      logger.info({ reason: (err as Error)?.message?.slice(0, 140), query }, 'voice_assistant_free_cascade_fallback');
+    }
+  }
+
+  if (!ai) {
+    return buildFallbackVoicePlan(query, lang);
+  }
 
   try {
     const response = await ai.models.generateContent({
@@ -185,48 +246,9 @@ DEVUELVE SIEMPRE SOLO JSON ESTRUCTURADO según las reglas:
 
     const rawText = response.text;
     if (rawText) {
-      const parsed = parseGeminiJson<Partial<ParsedVoiceIntent>>(rawText, {});
-      if (!parsed || typeof parsed !== 'object' || !parsed.intent) {
-        return buildFallbackVoicePlan(query, lang);
-      }
-      const epFallback = parseSeriesSeasonAndEpisode(query);
-      const targetSeason = parsed.targetSeason || (epFallback.hasEpisodeRequest ? epFallback.season : undefined);
-      const targetEpisode = parsed.targetEpisode || (epFallback.hasEpisodeRequest ? epFallback.episode : undefined);
-      const cleanIntent =
-        epFallback.hasEpisodeRequest && parsed.intent === 'chat'
-          ? 'play_series'
-          : parsed.intent || (epFallback.hasEpisodeRequest ? 'play_series' : 'chat');
-      const isMediaNonChannel =
-        cleanIntent === 'play_movie' ||
-        cleanIntent === 'play_series' ||
-        cleanIntent === 'recommend_movies' ||
-        cleanIntent === 'recommend_series';
-
-      return {
-        spokenReply: parsed.spokenReply || buildFallbackVoicePlan(query, lang).spokenReply,
-        intent: cleanIntent,
-        autoPlay: false,
-        action: parsed.action,
-        channelKeywords: isMediaNonChannel
-          ? []
-          : Array.isArray(parsed.channelKeywords)
-          ? parsed.channelKeywords
-          : [],
-        categoryHint: isMediaNonChannel ? '' : String(parsed.categoryHint || ''),
-        matchKeywords: Array.isArray(parsed.matchKeywords) ? parsed.matchKeywords : [],
-        targetSeason,
-        targetEpisode,
-        tmdbQuery: {
-          mediaType: parsed.tmdbQuery?.mediaType || (epFallback.hasEpisodeRequest ? 'tv' : 'multi'),
-          genreId: parsed.tmdbQuery?.genreId,
-          timeframe: parsed.tmdbQuery?.timeframe || 'trending',
-          sortBy: parsed.tmdbQuery?.sortBy || 'popular',
-          limit: Math.max(1, Math.min(8, Number(parsed.tmdbQuery?.limit) || (parsed.tmdbQuery?.personSearch ? 8 : 4))),
-          titleSearch: parsed.tmdbQuery?.titleSearch || epFallback.cleanTitle || '',
-          personSearch: parsed.tmdbQuery?.personSearch ? String(parsed.tmdbQuery.personSearch).trim() : undefined,
-          personRole: parsed.tmdbQuery?.personRole || 'any',
-        },
-      };
+      const plan = normalizePlan(rawText);
+      if (plan) return plan;
+      return buildFallbackVoicePlan(query, lang);
     }
   } catch (err) {
     if (!markGeminiKeyUnavailableIfAuthError(err, 'voice_planner')) {

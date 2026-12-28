@@ -51,6 +51,10 @@ const CASCADE_KEYS = [
   'CINESTUDIO_FALLBACK_AI_MODEL',
   'SPEECHIFY_API_KEY',
   'DEEPGRAM_API_KEY',
+  'KAGGLE_TPU_BASE_URL',
+  'KAGGLE_TPU_API_KEY',
+  'KAGGLE_TPU_MODEL',
+  'SAMBANOVA_FREE_ENABLED',
 ];
 
 function clearEnv() {
@@ -75,17 +79,39 @@ it('lists the expanded free cascade in the required order and skips missing keys
   vi.stubEnv('VAAYA_API_KEY', 'vy');
   vi.stubEnv('OVHCLOUD_ANON_ENABLED', 'true');
   expect(listFreeCascadeAttempts().map((attempt) => attempt.provider)).toEqual([
+    'groq',
+    'cloudflare',
     'amd',
     'amd',
     'requesty',
-    'cloudflare',
     'openrouter',
     'openrouter',
-    'groq',
     'kilo',
     'vaaya',
     'ovhcloud',
   ]);
+});
+
+it('puts Kaggle TPU first, then NVIDIA, Groq, Cloudflare and AMD, and skips SambaNova by default', () => {
+  clearEnv();
+  vi.stubEnv('KAGGLE_TPU_BASE_URL', 'http://kaggle-tpu-bridge:8080/v1');
+  vi.stubEnv('NVIDIA_NIM_API_KEY', 'nv');
+  vi.stubEnv('GROQ_API_KEY', 'gq');
+  vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'acct');
+  vi.stubEnv('CLOUDFLARE_API_TOKEN', 'cf');
+  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd');
+  vi.stubEnv('SAMBANOVA_API_KEY', 'samba');
+  expect(listFreeCascadeAttempts().map((attempt) => attempt.provider)).toEqual([
+    'kaggle-tpu',
+    'nvidia',
+    'groq',
+    'cloudflare',
+    'amd',
+    'amd',
+  ]);
+  expect(listFreeCascadeAttempts()[0]?.model).toBe('glm-5.3-flash');
+  expect(listFreeCascadeAttempts().find((attempt) => attempt.provider === 'cloudflare')?.model)
+    .toBe('@cf/meta/llama-3.3-70b-instruct-fp8-fast');
 });
 
 it('enforces Requesty, Kilo and Vaaya free-only model guards', () => {
