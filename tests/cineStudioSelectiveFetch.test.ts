@@ -13,6 +13,9 @@ import {
   rankMirrorsBySeekability,
   remapSrtToLocalTimeline,
   shouldUseSelectiveFetch,
+  budgetWindowsFromSrt,
+  sourceWindowBudgetMs,
+  windowsCoverage,
   windowsFromSrt,
 } from '../server/services/cineStudioV4/selectiveFetch.ts';
 
@@ -40,6 +43,26 @@ describe('CineStudio SRT selective fetch', () => {
     expect(merged[1].startMs).toBeGreaterThan(30_000);
     expect(shouldUseSelectiveFetch(merged, 120_000)).toBe(true);
     expect(shouldUseSelectiveFetch(merged, 20_000)).toBe(false);
+  });
+
+  it('keeps a feature-length SRT inside a selective download budget', () => {
+    const cues = Array.from({ length: 900 }, (_, i) => {
+      const start = i * 8;
+      const stamp = (sec: number) => {
+        const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+        const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+        const s = String(sec % 60).padStart(2, '0');
+        return `${h}:${m}:${s},000`;
+      };
+      return `${i + 1}\n${stamp(start)} --> ${stamp(start + 3)}\nlinea ${i}\n`;
+    }).join('\n');
+    const durationMs = 120 * 60_000;
+    const budget = sourceWindowBudgetMs({ partCount: 5, partDurationSec: 55, clipCount: 0, clipDurationSec: 40 }, durationMs);
+    const windows = budgetWindowsFromSrt(cues, durationMs, budget);
+    expect(windows.length).toBeGreaterThan(4);
+    expect(windowsCoverage(windows, durationMs)).toBeLessThan(0.35);
+    expect(windows[0].startMs).toBeLessThan(durationMs * 0.2);
+    expect(windows.at(-1)!.endMs).toBeGreaterThan(durationMs * 0.8);
   });
 
   it('detects Accept-Ranges / 206 and discards sequential-only mirrors when a seekable one exists', () => {

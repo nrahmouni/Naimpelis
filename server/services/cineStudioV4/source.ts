@@ -14,10 +14,9 @@ import { ffmpeg, inspect } from './renderProcess.ts';
 import type { Input, SourceManifest } from './types.ts';
 import {
   downloadSelectiveWindows,
-  mergeNearbyWindows,
   probeSeekCapability,
-  shouldUseSelectiveFetch,
-  windowsFromSrt,
+  budgetWindowsFromSrt,
+  sourceWindowBudgetMs,
 } from './selectiveFetch.ts';
 
 const run = promisify(execFile);
@@ -203,10 +202,19 @@ export async function prepareSource(
     try {
       const durationMsFull = Math.round(seconds * 1000);
       const srt = input.timedSubtitlesText?.trim() || '';
+      const longSource = durationMsFull >= 60_000;
+      if (longSource && !seekable) {
+        failures.push(provider + ' sin seek/range');
+        return null;
+      }
+      if (longSource && !srt) {
+        failures.push('falta SRT para descarga selectiva');
+        return null;
+      }
       const windows = srt
-        ? mergeNearbyWindows(windowsFromSrt(srt, durationMsFull))
+        ? budgetWindowsFromSrt(srt, durationMsFull, sourceWindowBudgetMs(input, durationMsFull))
         : [];
-      const selective = Boolean(seekable && srt && shouldUseSelectiveFetch(windows, durationMsFull));
+      const selective = Boolean(longSource && seekable && srt && windows.length);
       if (selective) {
         step = 'descarga selectiva';
         report(provider + ' · SRT sincronizado · ' + windows.length + ' ventanas', 4);
@@ -351,7 +359,8 @@ export async function prepareSource(
         continue;
       const { bavail, bsize } = await statfs(dir);
       const allowance = Math.floor(bavail * bsize - Math.max(bavail * bsize * 0.2, 256 * 1024 ** 2));
-      if (allowance < (seconds * (Number(format.bit_rate) || 2_000_000)) / 8) {
+      const neededSec = seconds >= 60 ? sourceWindowBudgetMs(input, Math.round(seconds * 1000)) / 1000 : seconds;
+      if (allowance < (neededSec * (Number(format.bit_rate) || 2_000_000)) / 8) {
         lowDisk = true;
         continue;
       }
@@ -385,11 +394,7 @@ export async function prepareSource(
     }
   }
   if (sequentialFallback.length) {
-    report('Ningún espejo seekable; usando lectura secuencial como último recurso', 4);
-    for (const probed of sequentialFallback) {
-      const ready = await materialize({ ...probed, seekable: false });
-      if (ready) return ready;
-    }
+    failures.push('ningún espejo permite seek/range; no se descarga la película entera');
   }
   throw new Error(
     lowDisk

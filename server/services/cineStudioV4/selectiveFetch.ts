@@ -66,6 +66,34 @@ export function shouldUseSelectiveFetch(windows: TimeWindow[], durationMs: numbe
   return coverage > 0.04 && coverage <= SELECTIVE_COVERAGE_MAX;
 }
 
+export function sourceWindowBudgetMs(
+  plan: { partCount: number; partDurationSec: number; clipCount: number; clipDurationSec: number },
+  durationMs: number,
+): number {
+  const outputMs = (plan.partCount * plan.partDurationSec + plan.clipCount * plan.clipDurationSec) * 1000;
+  return Math.min(Math.round(durationMs * 0.28), Math.max(outputMs * 3, 8 * 60_000));
+}
+
+export function budgetWindowsFromSrt(srt: string, durationMs: number, budgetMs: number): TimeWindow[] {
+  const merged = mergeNearbyWindows(windowsFromSrt(srt, durationMs, 400), 800);
+  if (!merged.length) return [];
+  const covered = merged.reduce((sum, window) => sum + (window.endMs - window.startMs), 0);
+  if (covered <= budgetMs) return merged;
+  const slots = 16;
+  const picked: TimeWindow[] = [];
+  for (let slot = 0; slot < slots; slot++) {
+    const slotStart = Math.round((durationMs * slot) / slots);
+    const slotEnd = Math.round((durationMs * (slot + 1)) / slots);
+    const candidates = merged.filter((window) => window.endMs > slotStart && window.startMs < slotEnd);
+    if (!candidates.length) continue;
+    const best = candidates.sort((a, b) => b.endMs - b.startMs - (a.endMs - a.startMs))[0];
+    const span = Math.min(best.endMs - best.startMs, Math.max(12_000, Math.round(budgetMs / slots)));
+    const startMs = Math.max(best.startMs, Math.min(best.endMs - span, Math.round((best.startMs + best.endMs - span) / 2)));
+    picked.push({ startMs, endMs: Math.min(durationMs, startMs + span) });
+  }
+  return mergeNearbyWindows(picked, 1500);
+}
+
 export function buildTimeMap(windows: TimeWindow[]): TimeMapEntry[] {
   let local = 0;
   return windows.map((window) => {
