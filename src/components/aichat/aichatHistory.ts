@@ -65,10 +65,13 @@ export function saveThreads(threads: AiChatThread[]): void {
   }
 }
 
-export function exportThreadMarkdown(thread: AiChatThread): string {
-  const lines = [`# ${thread.title}`, '', `_Exportado desde RiffanTV AICHAT_`, ''];
+export function exportThreadMarkdown(
+  thread: AiChatThread,
+  labels = { exported: 'Exportado desde RiffanTV AICHAT', you: 'Tú' },
+): string {
+  const lines = [`# ${thread.title}`, '', `_${labels.exported}_`, ''];
   for (const message of thread.messages) {
-    lines.push(message.role === 'user' ? '## Tú' : '## AICHAT');
+    lines.push(message.role === 'user' ? `## ${labels.you}` : '## AICHAT');
     if (message.providerUsed || message.modelUsed) {
       lines.push(`_${[message.providerUsed, message.modelUsed, message.latencyMs != null ? `${message.latencyMs} ms` : ''].filter(Boolean).join(' · ')}_`);
     }

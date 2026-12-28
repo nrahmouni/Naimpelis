@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bot,
+  ChevronDown,
   Columns3,
   Copy,
   Download,
@@ -10,19 +10,20 @@ import {
   Power,
   RefreshCw,
   Send,
-  Settings2,
+  Settings,
   Sparkles,
   Square,
   Trash2,
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
-import type { AiChatLiveStatus, AiChatProviderHealth, AiChatPublicModel } from '../../../shared/aichat';
+import { AICHAT_AUTO_CASCADE, type AiChatLiveStatus, type AiChatProviderHealth, type AiChatPublicModel } from '../../../shared/aichat';
 import { createSseParser, extractDeltaContent } from '../../../shared/aichatSse';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { BottomSheet } from '../ui/DesignSystem';
 import { AiChatMarkdown } from './AiChatMarkdown';
-import { AICHAT_PRESETS } from './aichatPresets';
+import { AICHAT_PRESETS, presetSystemPrompt } from './aichatPresets';
+import { catalogLabel, localizeAiChatMessage, statusLabel } from './aichatI18n';
 import { compressImageFile, formatBytes } from './aichatImage';
 import {
   createThread,
@@ -54,15 +55,14 @@ function historyForApi(messages: AiChatStoredMessage[]): Array<{ role: 'user' | 
     .map((message) => ({ role: message.role, content: message.content }));
 }
 
-function kaggleStatusLabel(live: AiChatLiveStatus | undefined): string {
-  if (live === 'online') return 'TPU lista';
-  if (live === 'idle' || live === 'stopped') return 'En espera · Encender';
-  if (live === 'queued' || live === 'starting') return 'En cola / iniciando (6–22 min)';
-  if (live === 'offline' || live === 'error') return 'TPU no disponible';
-  return 'TPU';
-}
-
 export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
+  const t = (es: string, ca: string, en: string) => pickLang(lang, { es, ca, en });
+  const lm = (message: string) => localizeAiChatMessage(lang, message);
+  const newChatLabel = t('Nuevo chat', 'Nou xat', 'New chat');
+  const threadTitle = (thread: AiChatThread) =>
+    thread.messages.length === 0 && ['Nuevo chat', 'Nou xat', 'New chat'].includes(thread.title)
+      ? newChatLabel
+      : thread.title;
   const [threads, setThreads] = useState<AiChatThread[]>(() => loadThreads());
   const [activeId, setActiveId] = useState<string>(() => loadThreads()[0]?.id);
   const [models, setModels] = useState<AiChatPublicModel[]>([]);
@@ -70,7 +70,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   const [provider, setProvider] = useState('auto');
   const [model, setModel] = useState('');
   const [presetId, setPresetId] = useState('general');
-  const [systemPrompt, setSystemPrompt] = useState(AICHAT_PRESETS[0].systemPrompt);
+  const [systemPrompt, setSystemPrompt] = useState(() => presetSystemPrompt(AICHAT_PRESETS[0], lang));
   const [temperature, setTemperature] = useState(0.6);
   const [includeCatalog, setIncludeCatalog] = useState(false);
   const [deepReasoning, setDeepReasoning] = useState(false);
@@ -89,6 +89,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   const [toast, setToast] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [streamingText, setStreamingText] = useState('');
+  const [tpuBusy, setTpuBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -101,15 +102,17 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   }, []);
 
   const refreshModels = useCallback(async () => {
+    const fallback = pickLang(lang, { es: 'No se pudieron cargar los modelos', ca: 'No s’han pogut carregar els models', en: 'Could not load the models' });
     const res = await fetch('/api/aichat/models', { credentials: 'include', cache: 'no-store' });
     const data = (await res.json().catch(() => null)) as ModelsPayload | null;
     if (!res.ok || !data?.ok) {
-      setErrorBanner(data && 'error' in data ? String((data as { error?: string }).error || 'No se pudieron cargar los modelos') : 'No se pudieron cargar los modelos');
+      const detail = data && 'error' in data ? String((data as { error?: string }).error || '') : '';
+      setErrorBanner(detail ? localizeAiChatMessage(lang, detail) : fallback);
       return;
     }
     setModels(data.models || []);
     setProviders(data.providers || []);
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     void refreshModels();
@@ -127,6 +130,14 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    if (presetId === 'custom') return;
+    const preset = AICHAT_PRESETS.find((item) => item.id === presetId);
+    if (preset) setSystemPrompt(presetSystemPrompt(preset, lang));
+    // Only changing the language should rewrite the current preset's instructions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lang]);
+
   const groupedModels = useMemo(() => {
     const groups = new Map<string, AiChatPublicModel[]>();
     for (const item of models) {
@@ -141,11 +152,17 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   const visibleProviders = providers.filter((item) => item.configured || !item.optional);
   const optionalUnconfigured = providers.filter((item) => item.optional && !item.configured);
   const kaggle = providers.find((item) => item.providerId === 'kaggle');
+  const kagglePending = kaggle?.live === 'queued' || kaggle?.live === 'starting';
+  useEffect(() => {
+    if (!kagglePending) return;
+    const timer = window.setInterval(() => void refreshModels().catch(() => undefined), 10_000);
+    return () => window.clearInterval(timer);
+  }, [kagglePending, refreshModels]);
 
   const applyPreset = (id: string) => {
     const preset = AICHAT_PRESETS.find((item) => item.id === id) || AICHAT_PRESETS[0];
     setPresetId(preset.id);
-    if (preset.id !== 'custom') setSystemPrompt(preset.systemPrompt);
+    if (preset.id !== 'custom') setSystemPrompt(presetSystemPrompt(preset, lang));
     setIncludeCatalog(preset.includeCatalogContext);
     if (preset.preferVision) {
       setProvider('auto');
@@ -163,7 +180,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
       setModel('');
       setErrorBanner(null);
     } catch (error) {
-      setErrorBanner(error instanceof Error ? error.message : 'No se pudo adjuntar la imagen.');
+      setErrorBanner(error instanceof Error ? lm(error.message) : t('No se pudo adjuntar la imagen.', 'No s’ha pogut adjuntar la imatge.', 'Could not attach the image.'));
     }
   };
 
@@ -174,6 +191,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
   };
 
   const controlTpu = async (action: 'start' | 'stop', confirmRestart = false) => {
+    setTpuBusy(true);
     try {
       const selectedKaggle = provider === 'kaggle' ? model : models.find((item) => item.providerId === 'kaggle')?.modelId;
       const res = await fetch(`/api/aichat/kaggle/${action}`, {
@@ -182,20 +200,32 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: selectedKaggle, confirmRestart }),
       });
-      const data = await res.json().catch(() => null) as { ok?: boolean; error?: string; needsConfirmation?: boolean; detail?: string } | null;
+      const data = await res.json().catch(() => null) as { ok?: boolean; live?: AiChatLiveStatus; error?: string; needsConfirmation?: boolean; detail?: string } | null;
       if (res.status === 409 && data?.needsConfirmation) {
-        const ok = window.confirm(data.detail || data.error || 'La TPU está usando otro modelo. ¿Reiniciar?');
+        const detail = data.detail || data.error;
+        const ok = window.confirm(detail ? lm(detail) : t('La TPU está usando otro modelo. ¿Reiniciar?', 'La TPU està utilitzant un altre model. Vols reiniciar-la?', 'The TPU is using another model. Restart it?'));
         if (ok) await controlTpu(action, true);
         return;
       }
       if (!res.ok || data?.ok === false) {
-        setToast(data?.error || data?.detail || `No se pudo ${action === 'start' ? 'encender' : 'apagar'} la TPU.`);
+        const detail = data?.error || data?.detail;
+        setToast(detail ? lm(detail) : action === 'start'
+          ? t('No se pudo encender la TPU.', 'No s’ha pogut encendre la TPU.', 'Could not turn on the TPU.')
+          : t('No se pudo apagar la TPU.', 'No s’ha pogut apagar la TPU.', 'Could not turn off the TPU.'));
         return;
       }
-      setToast(action === 'start' ? 'Encendiendo TPU… puede tardar 6–22 min.' : 'TPU detenida.');
+      const nextLive: AiChatLiveStatus = action === 'stop'
+        ? 'stopped'
+        : data?.live && ['online', 'queued', 'starting'].includes(data.live) ? data.live : 'starting';
+      setProviders((prev) => prev.map((item) => item.providerId === 'kaggle' ? { ...item, live: nextLive } : item));
+      setToast(action === 'start'
+        ? t('Encendiendo TPU… puede tardar 6–22 min.', 'Encenent la TPU… pot trigar 6–22 min.', 'Turning on TPU… this may take 6–22 min.')
+        : t('TPU detenida.', 'TPU aturada.', 'TPU stopped.'));
       await refreshModels();
     } catch (error) {
-      setToast(error instanceof Error ? error.message : 'Error al controlar la TPU.');
+      setToast(error instanceof Error ? lm(error.message) : t('Error al controlar la TPU.', 'Error en controlar la TPU.', 'Error controlling the TPU.'));
+    } finally {
+      setTpuBusy(false);
     }
   };
 
@@ -216,7 +246,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
     const userMessage: AiChatStoredMessage = {
       id: `m_${Date.now()}`,
       role: 'user',
-      content: text || 'Analiza esta imagen.',
+      content: text || t('Analiza esta imagen.', 'Analitza aquesta imatge.', 'Analyze this image.'),
       createdAt: Date.now(),
       imageDataUrl: imageDataUrl || undefined,
     };
@@ -266,7 +296,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
           }),
         });
         const data = await res.json();
-        if (!res.ok || !data?.ok) throw new Error(data?.error || 'Arena falló');
+        if (!res.ok || !data?.ok) throw new Error(data?.error || t('La comparación falló.', 'La comparació ha fallat.', 'Comparison failed.'));
         setArenaResults(data.results || []);
         const winner = (data.results || []).find((item: { ok: boolean }) => item.ok);
         if (winner) {
@@ -312,7 +342,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         const contentType = String(res.headers.get('content-type') || '');
         if (!res.ok || !contentType.includes('text/event-stream') || !res.body) {
           const data = await res.json().catch(() => null) as { error?: string; retryWithAuto?: boolean } | null;
-          const message = data?.error || 'El modelo no pudo responder.';
+          const message = lm(data?.error || t('El modelo no pudo responder.', 'El model no ha pogut respondre.', 'The model could not respond.'));
           const assistant: AiChatStoredMessage = {
             id: `m_${Date.now()}_err`,
             role: 'assistant',
@@ -327,7 +357,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               thread.id === active.id ? { ...thread, messages: [...history, assistant] } : thread,
             ),
           );
-          setErrorBanner(`${message} Puedes reintentar con Auto.`);
+          setErrorBanner(`${message} ${t('Puedes reintentar con Auto.', 'Pots tornar-ho a provar amb Auto.', 'You can retry with Auto.')}`);
           return;
         }
 
@@ -354,9 +384,9 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
             if (event.event === 'error') {
               try {
                 const payload = JSON.parse(event.data) as { error?: string };
-                streamError = payload.error || event.data;
+                streamError = lm(payload.error || event.data);
               } catch {
-                streamError = event.data || 'El stream se interrumpió.';
+                streamError = lm(event.data || t('El stream se interrumpió.', 'La resposta s’ha interromput.', 'The response was interrupted.'));
               }
               continue;
             }
@@ -376,7 +406,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         }
         consume(decoder.decode());
         for (const event of parser.flush()) {
-          if (event.event === 'error') streamError = event.data;
+          if (event.event === 'error') streamError = lm(event.data);
           else reply += extractDeltaContent(event.data);
         }
 
@@ -395,14 +425,14 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               thread.id === active.id ? { ...thread, messages: [...history, assistant] } : thread,
             ),
           );
-          setErrorBanner(`${streamError} Puedes reintentar con Auto.`);
+          setErrorBanner(`${streamError} ${t('Puedes reintentar con Auto.', 'Pots tornar-ho a provar amb Auto.', 'You can retry with Auto.')}`);
           return;
         }
 
         const assistant: AiChatStoredMessage = {
           id: `m_${Date.now()}_a`,
           role: 'assistant',
-          content: reply.trim() || streamError || 'Sin respuesta.',
+          content: reply.trim() || streamError || t('Sin respuesta.', 'Sense resposta.', 'No response.'),
           createdAt: Date.now(),
           providerUsed,
           modelUsed,
@@ -417,11 +447,11 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               : thread,
           ),
         );
-        if (!reply.trim()) setErrorBanner('El modelo no devolvió texto visible. Puedes reintentar con Auto.');
+        if (!reply.trim()) setErrorBanner(t('El modelo no devolvió texto visible. Puedes reintentar con Auto.', 'El model no ha retornat text visible. Pots tornar-ho a provar amb Auto.', 'The model returned no visible text. You can retry with Auto.'));
       }
     } catch (error) {
       if ((error as { name?: string }).name !== 'AbortError') {
-        setErrorBanner(error instanceof Error ? error.message : 'Error de red');
+        setErrorBanner(error instanceof Error ? lm(error.message) : t('Error de red', 'Error de xarxa', 'Network error'));
       }
     } finally {
       setBusy(false);
@@ -431,6 +461,30 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
     }
   };
 
+  const startNewChat = () => {
+    const thread = createThread(newChatLabel);
+    persist([thread, ...threads]);
+    setActiveId(thread.id);
+    setHistoryOpen(false);
+    setArenaResults([]);
+    setErrorBanner(null);
+  };
+
+  const selectedProvider = providers.find((item) => item.providerId === provider);
+  const autoProviders = providers.filter((item) => item.configured && AICHAT_AUTO_CASCADE.includes(item.providerId));
+  const activeStatus: AiChatLiveStatus = provider === 'auto'
+    ? autoProviders.some((item) => item.live === 'online')
+      ? 'online'
+      : autoProviders.some((item) => ['degraded', 'unknown', 'queued', 'starting'].includes(item.live))
+        ? 'degraded'
+        : autoProviders.length ? 'offline' : 'unknown'
+    : selectedModel
+      ? selectedModel.configured ? selectedModel.live : 'unconfigured'
+      : selectedProvider?.live || 'unknown';
+  const headerModelLabel = provider === 'auto'
+    ? 'Auto'
+    : selectedModel?.label || model || provider;
+
   const sidebar = (
     <div className="flex flex-col h-full min-h-0">
       <div className="p-3 flex items-center gap-2">
@@ -439,10 +493,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
           data-tv-focusable="true"
           className="flex-1 min-h-11 rounded-xl bg-[var(--brand-primary,#9146FF)] text-white font-semibold text-sm inline-flex items-center justify-center gap-2 tv-focus-ring"
           onClick={() => {
-            const thread = createThread(pickLang(lang, { es: 'Nuevo chat', ca: 'Nou xat', en: 'New chat' }));
-            persist([thread, ...threads]);
-            setActiveId(thread.id);
-            setHistoryOpen(false);
+            startNewChat();
           }}
         >
           <Plus className="w-4 h-4" />
@@ -461,8 +512,8 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 setHistoryOpen(false);
               }}
             >
-              <p className="text-sm font-semibold text-white truncate">{thread.title}</p>
-              <p className="text-[11px] text-zinc-500">{new Date(thread.updatedAt).toLocaleString()}</p>
+              <p className="text-sm font-semibold text-white truncate">{threadTitle(thread)}</p>
+              <p className="text-[11px] text-zinc-500">{new Date(thread.updatedAt).toLocaleString(lang === 'es' ? 'es-ES' : lang === 'ca' ? 'ca-ES' : lang === 'zh' ? 'zh-CN' : 'en-US')}</p>
             </button>
             <div className="flex gap-1 px-2 pb-2">
               <button
@@ -483,8 +534,8 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 className="min-h-8 px-2 rounded-lg text-[11px] text-rose-300 hover:bg-white/10 tv-focus-ring"
                 onClick={() => {
                   const next = threads.filter((item) => item.id !== thread.id);
-                  persist(next.length ? next : [createThread()]);
-                  if (activeId === thread.id) setActiveId((next[0] || createThread()).id);
+                  persist(next.length ? next : [createThread(newChatLabel)]);
+                  if (activeId === thread.id) setActiveId((next[0] || createThread(newChatLabel)).id);
                 }}
               >
                 {pickLang(lang, { es: 'Borrar', ca: 'Esborrar', en: 'Delete' })}
@@ -496,55 +547,244 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
     </div>
   );
 
+  const toggle = (label: string, checked: boolean, onChange: (value: boolean) => void, hint?: string) => (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      data-tv-focusable="true"
+      className="aichat-switch-row tv-focus-ring"
+      onClick={() => onChange(!checked)}
+    >
+      <span className="min-w-0 text-left">
+        <span className="block text-sm text-zinc-100">{label}</span>
+        {hint ? <span className="block text-xs text-zinc-400 mt-0.5">{hint}</span> : null}
+      </span>
+      <span className={`aichat-switch ${checked ? 'on' : ''}`} aria-hidden="true"><span /></span>
+    </button>
+  );
+
+  const toggleArena = (enabled: boolean) => {
+    setArena(enabled);
+    if (enabled && arenaPicks.length < 2) {
+      setArenaPicks(models.filter((item) => item.configured)
+        .sort((a, b) => Number(b.live === 'online') - Number(a.live === 'online'))
+        .slice(0, 2).map((item) => item.id));
+    }
+  };
+
+  const tpuStarting = kaggle?.live === 'queued' || kaggle?.live === 'starting';
+  const tpuAction: 'start' | 'stop' =
+    kaggle?.live === 'online' || kaggle?.live === 'degraded' || tpuStarting ? 'stop' : 'start';
+  const tpuButtonLabel = tpuStarting
+    ? t('Iniciando… (Detener)', 'Iniciant… (Atura)', 'Starting… (Stop)')
+    : tpuAction === 'stop'
+      ? t('Apagar TPU', 'Apagar TPU', 'Turn off TPU')
+      : t('Encender TPU', 'Encendre TPU', 'Turn on TPU');
+  const currentPreset = AICHAT_PRESETS.find((item) => item.id === presetId) || AICHAT_PRESETS[0];
+
   const settings = (
-    <div className="space-y-4 p-1">
-      <label className="block text-xs text-zinc-400">
-        {pickLang(lang, { es: 'System prompt', ca: 'System prompt', en: 'System prompt' })}
-        <textarea
-          value={systemPrompt}
-          onChange={(e) => {
-            setPresetId('custom');
-            setSystemPrompt(e.target.value);
-          }}
-          className="aichat-input mt-1 min-h-[110px]"
-        />
-      </label>
-      <label className="block text-xs text-zinc-400">
-        Temperature {temperature.toFixed(2)}
-        <input
-          type="range"
-          min={0}
-          max={1.4}
-          step={0.05}
-          value={temperature}
-          onChange={(e) => setTemperature(Number(e.target.value))}
-          className="w-full mt-2"
-        />
-      </label>
-      <label className="flex items-center gap-2 text-sm text-zinc-200">
-        <input type="checkbox" checked={includeCatalog} onChange={(e) => setIncludeCatalog(e.target.checked)} />
-        {pickLang(lang, { es: 'Usar catálogo RiffanTV', ca: 'Usar catàleg RiffanTV', en: 'Use RiffanTV catalog' })}
-      </label>
-      <label className="flex items-center gap-2 text-sm text-zinc-200">
-        <input type="checkbox" checked={deepReasoning} onChange={(e) => setDeepReasoning(e.target.checked)} />
-        {pickLang(lang, { es: 'Razonamiento profundo', ca: 'Raonament profund', en: 'Deep reasoning' })}
-      </label>
-      <label className="flex items-center gap-2 text-sm text-zinc-200">
-        <input type="checkbox" checked={autoFallback} onChange={(e) => setAutoFallback(e.target.checked)} />
-        {pickLang(lang, { es: 'Si falla el modelo, pasar a Auto', ca: 'Si falla el model, passar a Auto', en: 'Fallback to Auto on failure' })}
-      </label>
-      {optionalUnconfigured.length ? (
-        <details className="aichat-optional">
-          <summary className="cursor-pointer text-sm text-zinc-200">Proveedores opcionales (sin configurar)</summary>
-          <ul className="mt-2 space-y-1 text-xs text-zinc-400">
-            {optionalUnconfigured.map((item) => (
-              <li key={item.providerId}>
-                {item.label}: configura <code>{item.envHint || item.providerId}</code>
+    <div className="aichat-settings">
+      {toast ? <div role="status" className="aichat-settings-toast">{toast}</div> : null}
+
+      <section className="aichat-settings-section">
+        <h4>{t('Conversación', 'Conversa', 'Conversation')}</h4>
+        <div className="aichat-settings-group">
+          {toggle(
+            t('Modo Comparar', 'Mode Comparar', 'Compare mode'),
+            arena,
+            toggleArena,
+            t('Compara las respuestas de 2 o 3 modelos.', 'Compara les respostes de 2 o 3 models.', 'Compare answers from 2 or 3 models.'),
+          )}
+          {arena ? (
+            <div className="aichat-compare-options">
+              <p className="text-xs text-zinc-400">
+                {t('Elige entre 2 y 3 modelos', 'Tria entre 2 i 3 models', 'Choose 2 or 3 models')} ({arenaPicks.length}/3)
+              </p>
+              <div className="aichat-compare-list">
+                {models.filter((item) => item.configured).map((item) => {
+                  const checked = arenaPicks.includes(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-tv-focusable="true"
+                      aria-pressed={checked}
+                      disabled={!checked && arenaPicks.length >= 3}
+                      onClick={() =>
+                        setArenaPicks((prev) =>
+                          prev.includes(item.id) ? prev.filter((id) => id !== item.id) : prev.length >= 3 ? prev : [...prev, item.id],
+                        )
+                      }
+                      className={`aichat-chip tv-focus-ring ${checked ? 'active' : ''}`}
+                    >
+                      {catalogLabel(lang, item.providerLabel)} · {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+          {toggle(
+            t('Razonamiento profundo', 'Raonament profund', 'Deep reasoning'),
+            deepReasoning,
+            setDeepReasoning,
+            t('Más detalle, pero puede tardar más.', 'Més detall, però pot trigar més.', 'More detail, but may take longer.'),
+          )}
+          {toggle(
+            t('Usar catálogo RiffanTV', 'Usar catàleg RiffanTV', 'Use RiffanTV catalog'),
+            includeCatalog,
+            setIncludeCatalog,
+          )}
+          {toggle(
+            t('Si falla el modelo, pasar a Auto', 'Si falla el model, passar a Auto', 'Switch to Auto if the model fails'),
+            autoFallback,
+            setAutoFallback,
+          )}
+        </div>
+      </section>
+
+      <section className="aichat-settings-section">
+        <h4>{t('TPU de Kaggle', 'TPU de Kaggle', 'Kaggle TPU')}</h4>
+        <div className="aichat-settings-group aichat-tpu-row">
+          <span className="aichat-status-badge">
+            <span className={`aichat-dot ${kaggle?.configured ? kaggle.live : 'unconfigured'}`} />
+            {statusLabel(lang, kaggle?.configured ? kaggle.live : 'unconfigured')}
+          </span>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            className={`aichat-tpu-btn tv-focus-ring ${tpuAction === 'start' ? 'start' : ''}`}
+            disabled={!kaggle?.configured || tpuBusy}
+            onClick={() => void controlTpu(tpuAction)}
+          >
+            <Power className="w-4 h-4" aria-hidden="true" />
+            {tpuButtonLabel}
+          </button>
+        </div>
+        {tpuStarting ? (
+          <p className="text-xs text-zinc-400">{t('El inicio puede tardar entre 6 y 22 minutos.', 'L’inici pot trigar entre 6 i 22 minuts.', 'Startup can take 6 to 22 minutes.')}</p>
+        ) : null}
+      </section>
+
+      <section className="aichat-settings-section">
+        <div className="aichat-section-heading">
+          <h4>{t('Estado de proveedores', 'Estat dels proveïdors', 'Provider status')}</h4>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            className="aichat-refresh tv-focus-ring"
+            aria-label={t('Actualizar estado de proveedores', 'Actualitzar estat dels proveïdors', 'Refresh provider status')}
+            title={t('Actualizar', 'Actualitzar', 'Refresh')}
+            onClick={() => void refreshModels().catch(() => setErrorBanner(t('No se pudieron cargar los modelos', 'No s’han pogut carregar els models', 'Could not load the models')))}
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+        <ul className="aichat-settings-group aichat-provider-list">
+          {visibleProviders.map((item) => {
+            const live = item.configured ? item.live : 'unconfigured';
+            return (
+              <li key={item.providerId} title={localizeAiChatMessage(lang, item.detail || '')}>
+                <span className={`aichat-dot ${live}`} aria-hidden="true" />
+                <span className="aichat-provider-name">{catalogLabel(lang, item.label)}</span>
+                <span className="aichat-provider-status">
+                  {statusLabel(lang, live)}
+                  {item.configured && item.latencyMs != null ? ` · ${item.latencyMs} ms` : ''}
+                </span>
               </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+            );
+          })}
+          {!visibleProviders.length ? (
+            <li className="text-xs text-zinc-400">{t('No hay información de proveedores.', 'No hi ha informació dels proveïdors.', 'No provider information available.')}</li>
+          ) : null}
+        </ul>
+        <div className="aichat-settings-meta">
+          <span>{t('Todos los modelos son 100% gratuitos', 'Tots els models són 100% gratuïts', 'All models are 100% free')}</span>
+          {lastLatency != null ? <span>{t('Última respuesta', 'Última resposta', 'Last response')} · {lastLatency} ms</span> : null}
+        </div>
+        {optionalUnconfigured.length ? (
+          <details className="aichat-optional">
+            <summary className="cursor-pointer text-sm text-zinc-200">
+              {t('Proveedores opcionales (sin configurar)', 'Proveïdors opcionals (sense configurar)', 'Optional providers (not configured)')}
+            </summary>
+            <ul className="mt-2 space-y-2 text-xs text-zinc-400">
+              {optionalUnconfigured.map((item) => (
+                <li key={item.providerId} className="flex items-start gap-2">
+                  <span className="aichat-dot unconfigured mt-1" aria-hidden="true" />
+                  <span className="min-w-0 break-words">
+                    {catalogLabel(lang, item.label)}: {t('configura', 'configura', 'set')}{' '}
+                    <code>{(item.envHint || item.providerId).replace(' o ', ` ${t('o', 'o', 'or')} `)}</code>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </section>
+
+      <section className="aichat-settings-section">
+        <h4>{t('Personalización', 'Personalització', 'Personalization')}</h4>
+        <div className="aichat-settings-group aichat-settings-fields">
+          <label className="aichat-field">
+            {t('Perfil del asistente', 'Perfil de l’assistent', 'Assistant preset')}
+            <select
+              data-tv-focusable="true"
+              className="aichat-settings-select tv-focus-ring"
+              value={presetId}
+              onChange={(e) => applyPreset(e.target.value)}
+            >
+              {AICHAT_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>{pickLang(lang, preset.label)}</option>
+              ))}
+            </select>
+            <span className="text-xs text-zinc-500">{pickLang(lang, currentPreset.hint)}</span>
+          </label>
+          <label className="aichat-field">
+            {t('Instrucciones del sistema', 'Instruccions del sistema', 'System prompt')}
+            <textarea
+              value={systemPrompt}
+              onChange={(e) => {
+                setPresetId('custom');
+                setSystemPrompt(e.target.value);
+              }}
+              className="aichat-input min-h-[110px]"
+            />
+          </label>
+          <label className="aichat-field">
+            <span className="flex justify-between">
+              <span>{t('Temperatura', 'Temperatura', 'Temperature')}</span>
+              <span className="text-zinc-200">{temperature.toFixed(2)}</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={1.4}
+              step={0.05}
+              value={temperature}
+              onChange={(e) => setTemperature(Number(e.target.value))}
+              className="w-full mt-2"
+            />
+          </label>
+        </div>
+      </section>
+
+      <button
+        type="button"
+        data-tv-focusable="true"
+        className="aichat-export tv-focus-ring"
+        disabled={!active}
+        onClick={() => active && downloadMarkdown(
+          `${threadTitle(active) || 'aichat'}.md`,
+          exportThreadMarkdown({ ...active, title: threadTitle(active) }, {
+            exported: t('Exportado desde RiffanTV AICHAT', 'Exportat des de RiffanTV AICHAT', 'Exported from RiffanTV AICHAT'),
+            you: t('Tú', 'Tu', 'You'),
+          }),
+        )}
+      >
+        <Download className="w-4 h-4" aria-hidden="true" />
+        {t('Exportar chat (Markdown)', 'Exportar xat (Markdown)', 'Export chat (Markdown)')}
+      </button>
     </div>
   );
 
@@ -564,175 +804,109 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         void attachImage(file);
       }}
     >
-      <div className="aichat-health" aria-label="Estado de IAs gratuitas">
-        <span className="aichat-health-pill">
-          <Sparkles className="w-3.5 h-3.5 text-[#C4B5FD]" />
-          AICHAT · 100% free
-        </span>
-        {visibleProviders.map((item) => (
-          <span key={item.providerId} className="aichat-health-pill" title={item.detail}>
-            <span className={`aichat-dot ${item.live}`} />
-            {item.label}
-            {item.providerId === 'kaggle' ? ` · ${kaggleStatusLabel(item.live)}` : ''}
-            {item.configured ? (item.latencyMs != null ? ` · ${item.latencyMs}ms` : '') : ' · off'}
-          </span>
-        ))}
-        {lastLatency != null ? <span className="aichat-health-pill">Última · {lastLatency} ms</span> : null}
-      </div>
-
       <div className="aichat-shell">
         <aside className="aichat-sidebar">{sidebar}</aside>
         <section className="aichat-main">
-          <div className="aichat-toolbar">
-            <button
-              type="button"
-              data-tv-focusable="true"
-              aria-label={pickLang(lang, { es: 'Historial de chats', ca: 'Historial de xats', en: 'Chat history' })}
-              className="aichat-mobile-only min-h-10 min-w-10 px-3 rounded-xl bg-white/5 border border-white/10 items-center justify-center tv-focus-ring"
-              onClick={() => setHistoryOpen(true)}
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-[#9146FF]/20 border border-[#9146FF]/35 flex items-center justify-center">
-                <Bot className="w-4 h-4 text-[#C4B5FD]" />
-              </span>
-              <div className="min-w-0">
-                <p className="font-display font-bold text-sm text-white">AICHAT</p>
-                <p className="text-[11px] text-zinc-400 truncate">
-                  {provider === 'auto' ? 'Auto (Mejor disponible)' : selectedModel?.label || model || provider}
-                </p>
-              </div>
-            </div>
-            <select
-              data-tv-focusable="true"
-              className="min-h-10 rounded-xl bg-[#0e1016] border border-white/10 text-sm px-2 max-w-[220px] tv-focus-ring"
-              value={provider === 'auto' ? 'auto' : `${provider}:${model}`}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (value === 'auto') {
-                  setProvider('auto');
-                  setModel('');
-                  return;
-                }
-                const found = models.find((item) => item.id === value);
-                if (!found) return;
-                setProvider(found.providerId);
-                setModel(found.modelId);
-              }}
-            >
-              <option value="auto">Auto (Mejor disponible)</option>
-              {groupedModels.map(([label, items]) => (
-                <optgroup key={label} label={label}>
-                  {items.map((item) => (
-                    <option key={item.id} value={item.id} disabled={!item.configured}>
-                      {item.label} · {item.configured ? item.live : 'sin configurar'} {item.tags.slice(0, 2).join(' · ')}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            {kaggle?.configured ? (
-              <>
-                <button
-                  type="button"
-                  className="aichat-tpu-btn bg-slate-500/15 text-slate-100"
-                  onClick={() => void controlTpu('start')}
-                >
-                  <Power className="w-3.5 h-3.5 inline mr-1" />
-                  Encender TPU
-                </button>
-                <button
-                  type="button"
-                  className="aichat-tpu-btn bg-white/5 text-zinc-200"
-                  onClick={() => void controlTpu('stop')}
-                >
-                  Apagar TPU
-                </button>
-              </>
-            ) : null}
-            <label className="flex items-center gap-1 text-[11px] text-zinc-300 whitespace-nowrap">
-              <input type="checkbox" checked={deepReasoning} onChange={(e) => setDeepReasoning(e.target.checked)} />
-              Razonamiento profundo
-            </label>
-            <button
-              type="button"
-              data-tv-focusable="true"
-              className={`min-h-10 px-3 rounded-xl border text-sm tv-focus-ring ${arena ? 'bg-[#9146FF]/20 border-[#9146FF]/50' : 'bg-white/5 border-white/10'}`}
-              onClick={() => setArena((value) => !value)}
-            >
-              <Columns3 className="w-4 h-4 inline mr-1" />
-              {pickLang(lang, { es: 'Comparar', ca: 'Comparar', en: 'Compare' })}
-            </button>
-            <button
-              type="button"
-              data-tv-focusable="true"
-              aria-label={pickLang(lang, { es: 'Ajustes de AICHAT', ca: 'Ajustos d\'AICHAT', en: 'AICHAT settings' })}
-              className="min-h-10 px-3 rounded-xl bg-white/5 border border-white/10 tv-focus-ring"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              data-tv-focusable="true"
-              aria-label={pickLang(lang, { es: 'Exportar chat', ca: 'Exportar xat', en: 'Export chat' })}
-              className="min-h-10 px-3 rounded-xl bg-white/5 border border-white/10 tv-focus-ring"
-              onClick={() => active && downloadMarkdown(`${active.title || 'aichat'}.md`, exportThreadMarkdown(active))}
-            >
-              <Download className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="aichat-presets">
-            {AICHAT_PRESETS.map((preset) => (
+          <header className="aichat-toolbar">
+            <div className="aichat-toolbar-left">
               <button
-                key={preset.id}
                 type="button"
                 data-tv-focusable="true"
-                onClick={() => applyPreset(preset.id)}
-                className={`min-h-9 px-3 rounded-full text-xs whitespace-nowrap border tv-focus-ring ${
-                  presetId === preset.id ? 'bg-white text-zinc-950 border-white' : 'bg-white/5 border-white/10 text-zinc-300'
-                }`}
+                aria-label={t('Historial de chats', 'Historial de xats', 'Chat history')}
+                title={t('Historial de chats', 'Historial de xats', 'Chat history')}
+                aria-haspopup="dialog"
+                aria-expanded={historyOpen}
+                className="aichat-icon-btn tv-focus-ring"
+                onClick={() => setHistoryOpen(true)}
               >
-                {pickLang(lang, preset.label)}
+                <Menu className="w-5 h-5" aria-hidden="true" />
               </button>
-            ))}
-          </div>
+            </div>
+            <div className="aichat-toolbar-center">
+              <div className="aichat-model-pill">
+                <span className={`aichat-dot ${activeStatus}`} aria-hidden="true" />
+                <span className="aichat-model-name" aria-hidden="true">{headerModelLabel}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0 text-zinc-400" aria-hidden="true" />
+                <select
+                  data-tv-focusable="true"
+                  className="aichat-model-select"
+                  aria-label={`${t('Seleccionar modelo', 'Seleccionar model', 'Select model')}: ${headerModelLabel} (${statusLabel(lang, activeStatus)})`}
+                  title={`${headerModelLabel} · ${statusLabel(lang, activeStatus)}`}
+                  value={provider === 'auto' ? 'auto' : `${provider}:${model}`}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === 'auto') {
+                      setProvider('auto');
+                      setModel('');
+                      return;
+                    }
+                    const found = models.find((item) => item.id === value);
+                    if (!found) return;
+                    setProvider(found.providerId);
+                    setModel(found.modelId);
+                  }}
+                >
+                  <option value="auto">{t('Auto (Mejor disponible)', 'Auto (Millor disponible)', 'Auto (Best available)')}</option>
+                  {Array.from(new Set(models.map((item) => item.providerLabel))).map((label) => (
+                    <optgroup key={label} label={catalogLabel(lang, label)}>
+                      {(groupedModels.find(([group]) => group === label)?.[1] || []).map((item) => (
+                        <option key={item.id} value={item.id} disabled={!item.configured}>
+                          {item.label} · {statusLabel(lang, item.configured ? item.live : 'unconfigured')}
+                          {item.tags.length ? ` · ${item.tags.slice(0, 2).map((tag) => catalogLabel(lang, tag)).join(' · ')}` : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="aichat-toolbar-right">
+              <button
+                type="button"
+                data-tv-focusable="true"
+                className="aichat-icon-btn tv-focus-ring"
+                aria-label={newChatLabel}
+                title={newChatLabel}
+                onClick={startNewChat}
+              >
+                <Plus className="w-5 h-5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                data-tv-focusable="true"
+                aria-label={t('Ajustes de AICHAT', 'Ajustos d’AICHAT', 'AICHAT settings')}
+                title={t('Ajustes', 'Ajustos', 'Settings')}
+                aria-haspopup="dialog"
+                aria-expanded={settingsOpen}
+                className="aichat-icon-btn tv-focus-ring"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+          </header>
 
           {arena ? (
-            <div className="px-3 pt-2 flex flex-wrap gap-2">
-              {models.filter((item) => item.configured).slice(0, 12).map((item) => {
-                const checked = arenaPicks.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      setArenaPicks((prev) =>
-                        checked ? prev.filter((id) => id !== item.id) : prev.length >= 3 ? prev : [...prev, item.id],
-                      )
-                    }
-                    className={`min-h-8 px-2.5 rounded-full text-[11px] border ${checked ? 'border-[#9146FF] bg-[#9146FF]/20' : 'border-white/10 bg-white/5'}`}
-                  >
-                    {item.providerLabel} · {item.label}
-                  </button>
-                );
-              })}
-            </div>
+            <button type="button" data-tv-focusable="true" className="aichat-compare-summary tv-focus-ring" onClick={() => setSettingsOpen(true)}>
+              <Columns3 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {t('Modo Comparar', 'Mode Comparar', 'Compare mode')} · {arenaPicks.length} {t('modelos', 'models', 'models')}
+              </span>
+              <span className="underline">{t('Cambiar', 'Canviar', 'Change')}</span>
+            </button>
           ) : null}
 
-          {toast ? (
-            <div className="mx-3 mt-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-sm text-sky-100">
+          {toast && !settingsOpen ? (
+            <div role="status" className="mx-3 mt-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-sm text-sky-100">
               {toast}
             </div>
           ) : null}
 
           {errorBanner ? (
-            <div className="mx-3 mt-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100 flex items-center justify-between gap-2">
+            <div role="alert" className="mx-3 mt-2 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100 flex items-center justify-between gap-2">
               <span>{errorBanner}</span>
               <button type="button" className="text-xs underline" onClick={() => void sendChat({ retryProvider: 'auto' })}>
-                Reintentar con Auto
+                {t('Reintentar con Auto', 'Tornar-ho a provar amb Auto', 'Retry with Auto')}
               </button>
             </div>
           ) : null}
@@ -751,6 +925,26 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                     en: 'Test every free model: Auto, Kaggle TPU, NVIDIA Vision, Groq, Cloudflare, AMD, Kilo and OVHcloud.',
                   })}
                 </p>
+                {active?.messages.length === 0 ? (
+                  <div className="aichat-presets" role="group" aria-label={t('Perfiles del asistente', 'Perfils de l’assistent', 'Assistant presets')}>
+                    {AICHAT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-tv-focusable="true"
+                        aria-pressed={presetId === preset.id}
+                        title={pickLang(lang, preset.hint)}
+                        onClick={() => {
+                          applyPreset(preset.id);
+                          if (preset.id === 'custom') setSettingsOpen(true);
+                        }}
+                        className={`aichat-chip tv-focus-ring ${presetId === preset.id ? 'active' : ''}`}
+                      >
+                        {pickLang(lang, preset.label)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
@@ -759,22 +953,22 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 {message.imageDataUrl ? (
                   <img src={message.imageDataUrl} alt="" className="max-h-48 rounded-xl mb-2 border border-white/10" />
                 ) : null}
-                {message.role === 'assistant' ? <AiChatMarkdown content={message.content} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.content}</p>}
+                {message.role === 'assistant' ? <AiChatMarkdown lang={lang} content={message.error ? lm(message.content) : message.content} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed">{message.content}</p>}
                 <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-zinc-400">
-                  {message.providerUsed ? <span>Respondió: {message.providerUsed}</span> : null}
+                  {message.providerUsed ? <span>{t('Respondió', 'Ha respost', 'Answered by')}: {catalogLabel(lang, message.providerUsed)}</span> : null}
                   {message.modelUsed ? <span>{message.modelUsed}</span> : null}
                   {message.latencyMs != null ? <span>{message.latencyMs} ms</span> : null}
                   {message.role === 'assistant' ? (
                     <>
                       <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => void navigator.clipboard.writeText(message.content)}>
-                        <Copy className="w-3 h-3" /> Copiar
+                        <Copy className="w-3 h-3" /> {t('Copiar', 'Copiar', 'Copy')}
                       </button>
                       <button type="button" className="inline-flex items-center gap-1 hover:text-white" onClick={() => void sendChat({ regenerate: true })}>
-                        <RefreshCw className="w-3 h-3" /> Regenerar
+                        <RefreshCw className="w-3 h-3" /> {t('Regenerar', 'Regenerar', 'Regenerate')}
                       </button>
                       {message.error ? (
                         <button type="button" className="hover:text-white" onClick={() => void sendChat({ regenerate: true, retryProvider: 'auto' })}>
-                          Reintentar con Auto
+                          {t('Reintentar con Auto', 'Tornar-ho a provar amb Auto', 'Retry with Auto')}
                         </button>
                       ) : null}
                     </>
@@ -785,7 +979,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
 
             {busy && streamingText ? (
               <article className="aichat-bubble assistant">
-                <AiChatMarkdown content={streamingText} />
+                <AiChatMarkdown lang={lang} content={streamingText} />
               </article>
             ) : null}
 
@@ -797,13 +991,13 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                   return (
                   <div key={`${result.providerUsed}:${result.modelUsed}`} className={`rounded-2xl border p-3 ${isWinner ? 'border-emerald-400/50 bg-emerald-500/10' : 'border-white/10 bg-[#0e1016]'}`}>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <p className="text-xs font-semibold text-white truncate">{result.providerUsed} · {result.modelUsed}{isWinner ? ' · Winner' : ''}</p>
+                      <p className="text-xs font-semibold text-white truncate">{result.providerUsed} · {result.modelUsed}{isWinner ? ' · ' + t('Ganador', 'Guanyador', 'Winner') : ''}</p>
                       <span className="text-[11px] text-zinc-400">{result.latencyMs} ms</span>
                     </div>
-                    {result.ok ? <AiChatMarkdown content={result.reply} /> : <p className="text-sm text-rose-300">{result.error}</p>}
+                    {result.ok ? <AiChatMarkdown lang={lang} content={result.reply} /> : <p className="text-sm text-rose-300">{lm(result.error || '')}</p>}
                     {result.ok ? (
                       <button type="button" className="mt-2 text-[11px] text-[#C4B5FD]" onClick={() => void navigator.clipboard.writeText(result.reply)}>
-                        Copiar
+                        {t('Copiar', 'Copiar', 'Copy')}
                       </button>
                     ) : null}
                   </div>
@@ -812,16 +1006,16 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
               </div>
             ) : null}
 
-            {busy && !streamingText ? <p className="text-xs text-zinc-400 px-1">Pensando…</p> : null}
+            {busy && !streamingText ? <p className="text-xs text-zinc-400 px-1">{t('Pensando…', 'Pensant…', 'Thinking…')}</p> : null}
           </div>
 
           <div className="aichat-composer">
             {imageDataUrl ? (
               <div className="flex items-center gap-2 mb-2">
-                <img src={imageDataUrl} alt="Vista previa" className="h-14 w-14 object-cover rounded-lg border border-white/10" />
+                <img src={imageDataUrl} alt={t('Vista previa', 'Vista prèvia', 'Preview')} className="h-14 w-14 object-cover rounded-lg border border-white/10" />
                 <div className="text-xs text-zinc-300">
-                  Imagen lista · {formatBytes(imageBytes)}
-                  <div className="text-[11px] text-zinc-500">Se enviará por Auto Vision (NVIDIA VL u OVHcloud Qwen3 VL).</div>
+                  {t('Imagen lista', 'Imatge preparada', 'Image ready')} · {formatBytes(imageBytes)}
+                  <div className="text-[11px] text-zinc-500">{t('Se enviará a un modelo gratuito de análisis de imágenes.', 'S’enviarà a un model gratuït d’anàlisi d’imatges.', 'It will be sent to a free image analysis model.')}</div>
                 </div>
                 <button
                   type="button"
@@ -831,18 +1025,19 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                     setImageBytes(0);
                   }}
                 >
-                  Quitar imagen
+                  {t('Quitar imagen', 'Treure imatge', 'Remove image')}
                 </button>
               </div>
             ) : null}
             <div className="flex items-end gap-2">
-              <label className="aichat-attach min-h-12 min-w-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center tv-focus-ring" aria-label="Adjuntar imagen">
+              <label className="aichat-attach min-h-12 min-w-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center tv-focus-ring" aria-label={t('Adjuntar imagen', 'Adjuntar imatge', 'Attach image')}>
                 <ImagePlus className="w-4 h-4 pointer-events-none" />
                 <input
                   ref={fileRef}
                   type="file"
                   accept={FILE_ACCEPT}
                   className="aichat-file-input"
+                  aria-label={t('Adjuntar imagen', 'Adjuntar imatge', 'Attach image')}
                   onChange={onFilePicked}
                 />
               </label>
@@ -850,6 +1045,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 data-tv-focusable="true"
                 className="aichat-input tv-focus-ring"
                 rows={1}
+                aria-label={t('Mensaje', 'Missatge', 'Message')}
                 value={draft}
                 placeholder={pickLang(lang, { es: 'Escribe o pega una imagen…', ca: 'Escriu o enganxa una imatge…', en: 'Write or paste an image…' })}
                 onChange={(e) => setDraft(e.target.value)}
@@ -868,7 +1064,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                 }}
               />
               {busy ? (
-                <button type="button" className="min-h-12 min-w-12 rounded-xl bg-white/10 flex items-center justify-center" onClick={() => abortRef.current?.abort()}>
+                <button type="button" className="min-h-12 min-w-12 rounded-xl bg-white/10 flex items-center justify-center" aria-label={t('Detener respuesta', 'Aturar resposta', 'Stop response')} onClick={() => abortRef.current?.abort()}>
                   <Square className="w-4 h-4" />
                 </button>
               ) : (
@@ -877,7 +1073,7 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
                   data-tv-focusable="true"
                   className="min-h-12 min-w-12 rounded-xl bg-[#9146FF] text-white flex items-center justify-center tv-focus-ring"
                   onClick={() => void sendChat()}
-                  aria-label="Enviar"
+                  aria-label={t('Enviar', 'Enviar', 'Send')}
                 >
                   <Send className="w-4 h-4" />
                 </button>
@@ -887,10 +1083,10 @@ export const AiChatWorldView: React.FC<AiChatWorldViewProps> = ({ lang }) => {
         </section>
       </div>
 
-      <BottomSheet isOpen={historyOpen} onClose={() => setHistoryOpen(false)} title="Chats" lang={lang}>
+      <BottomSheet isOpen={historyOpen} onClose={() => setHistoryOpen(false)} title={t('Historial de chats', 'Historial de xats', 'Chat history')} lang={lang}>
         {sidebar}
       </BottomSheet>
-      <BottomSheet isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} title={pickLang(lang, { es: 'Ajustes AICHAT', ca: 'Ajustos AICHAT', en: 'AICHAT settings' })} lang={lang}>
+      <BottomSheet isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} title={t('Ajustes', 'Ajustos', 'Settings')} lang={lang}>
         {settings}
       </BottomSheet>
     </div>
