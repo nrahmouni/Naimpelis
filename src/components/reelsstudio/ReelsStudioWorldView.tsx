@@ -603,8 +603,8 @@ export function ReelsStudioWorldView({ lang = 'es' }: ReelsStudioWorldViewProps 
               </h2>
               <p className="mt-1 text-xs text-white/65">
                 {t(
-                  'Solo necesitas un prompt o el modo automático. No hace falta subir Videos/, Referencias/ ni configurar estilo.md.',
-                  'You only need a prompt or auto mode. Uploading Videos/, Referencias/, or configuring estilo.md is optional.'
+                  'Escribe un tema. El estudio busca clips de stock gratuitos, pone voz, subtítulos y música, y exporta un MP4 9:16.',
+                  'Write a topic. The studio finds free stock clips, adds voice, captions, and music, then exports a 9:16 MP4.'
                 )}
               </p>
             </div>

@@ -39,6 +39,7 @@ import {
   parseReelScriptJson,
   pickAutoTopic,
   rebalanceSceneDurations,
+  stockFootageSearchQuery,
   type ReelAiCaptionCue,
   type ReelAiCaptionWord,
   type ReelAiLanguage,
@@ -78,6 +79,7 @@ export interface AiReelCapabilities {
 
 export interface ComposeAiReelInput {
   sceneImagePaths: string[];
+  sceneVideoPaths?: Array<string | undefined>;
   sceneDurationsSec: number[];
   voicePath: string;
   sfxPath?: string;
@@ -269,6 +271,149 @@ async function generateCloudflareSceneImage(prompt: string, outPath: string): Pr
   return false;
 }
 
+const UNSAFE_STOCK_RE =
+  /(ejaculat|porn|xxx|nude|naked|erotic|sexual|\bsex\b|penis|vagina|rape|gore|corpse|suicide|nsfw)/i;
+
+export function isSafeStockHit(title: string, url: string): boolean {
+  return !UNSAFE_STOCK_RE.test(`${title} ${url}`);
+}
+
+async function searchWikimediaVideosOnce(query: string): Promise<Array<{ url: string; mime: string; size: number }>> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const qs = new URLSearchParams({
+        action: 'query',
+        generator: 'search',
+        gsrsearch: `filetype:video ${query}`.trim(),
+        gsrnamespace: '6',
+        gsrlimit: '10',
+        prop: 'imageinfo',
+        iiprop: 'url|mime|size',
+        format: 'json',
+        origin: '*',
+      });
+      const response = await fetch(`https://commons.wikimedia.org/w/api.php?${qs.toString()}`, {
+        headers: { 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) continue;
+      const json = (await response.json()) as {
+        query?: {
+          pages?: Record<string, { title?: string; imageinfo?: Array<{ url?: string; mime?: string; size?: number }> }>;
+        };
+      };
+      const queryWords = query
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((word) => word.length > 3);
+      const hits = Object.values(json.query?.pages || [])
+        .flatMap((page) => {
+          const info = page.imageinfo?.[0];
+          const mime = String(info?.mime || '');
+          const url = String(info?.url || '').split('?')[0];
+          const size = Number(info?.size || 0);
+          const title = String(page.title || '');
+          if (!url || !mime.startsWith('video/')) return [];
+          if (size > 28_000_000) return [];
+          if (!isSafeStockHit(title, url)) return [];
+          const haystack = `${title} ${url}`.toLowerCase();
+          const score = queryWords.filter((word) => haystack.includes(word)).length;
+          if (queryWords.length > 0 && score === 0) return [];
+          return [{ url, mime, size, score }];
+        })
+        .sort((a, b) => b.score - a.score)
+        .map(({ url, mime, size }) => ({ url, mime, size }));
+      if (hits.length > 0) return hits;
+    } catch {
+      // retry once
+    }
+  }
+  return [];
+}
+
+export async function searchWikimediaVideos(query: string): Promise<Array<{ url: string; mime: string; size: number }>> {
+  const words = query.split(/\s+/).filter(Boolean);
+  const attempts = [query, words.slice(0, 2).join(' '), words[0] || ''].filter(
+    (value, index, all) => value && all.indexOf(value) === index
+  );
+  for (const attempt of attempts) {
+    const hits = await searchWikimediaVideosOnce(attempt);
+    if (hits.length > 0) return hits;
+  }
+  return [];
+}
+
+async function searchPexelsVideos(query: string): Promise<string[]> {
+  const key = env('PEXELS_API_KEY');
+  if (!key) return [];
+  try {
+    const qs = new URLSearchParams({ query, orientation: 'portrait', per_page: '5' });
+    const response = await fetch(`https://api.pexels.com/videos/search?${qs.toString()}`, {
+      headers: { Authorization: key, 'User-Agent': USER_AGENT },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return [];
+    const json = (await response.json()) as {
+      videos?: Array<{ video_files?: Array<{ link?: string; width?: number; height?: number }> }>;
+    };
+    return (json.videos || []).flatMap((video) => {
+      const files = [...(video.video_files || [])].sort(
+        (a, b) => Number(b.height || 0) - Number(a.height || 0)
+      );
+      const best = files.find((file) => file.link && Number(file.height || 0) >= 720) || files[0];
+      return best?.link ? [best.link] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function downloadStockSceneVideo(query: string, outPath: string): Promise<boolean> {
+  if (process.env.VITEST) return false;
+  const pexels = await searchPexelsVideos(query);
+  const pixabay = await searchPixabayMedia({ query, kind: 'video' }).catch(() => []);
+  const commons = await searchWikimediaVideos(query);
+  const candidates = [...pexels, ...pixabay.map((hit) => hit.url), ...commons.map((hit) => hit.url)].filter((url) =>
+    isSafeStockHit('', url)
+  );
+  for (const url of candidates) {
+    try {
+      let response: Response | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        response = await fetch(url, {
+          headers: { 'User-Agent': USER_AGENT, Accept: 'video/*,*/*' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(20_000),
+        });
+        if (response.status !== 429) break;
+        await response.body?.cancel().catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+      }
+      if (!response?.ok) {
+        await response?.body?.cancel().catch(() => {});
+        continue;
+      }
+      const length = Number(response.headers.get('content-length') || 0);
+      if (length > 28_000_000) {
+        await response.body?.cancel().catch(() => {});
+        continue;
+      }
+      const buf = Buffer.from(await response.arrayBuffer());
+      if (buf.length < 400_000 || buf.length > 28_000_000) continue;
+      await fsp.writeFile(outPath, buf);
+      const meta = await probeAiReelMedia(outPath);
+      if (!meta?.hasVideo || meta.durationSec < 1.4 || meta.width < 480 || meta.height < 480) {
+        await fsp.rm(outPath, { force: true }).catch(() => {});
+        continue;
+      }
+      return true;
+    } catch {
+      // try next candidate
+    }
+  }
+  return false;
+}
+
 async function searchWikimediaImage(query: string): Promise<string | null> {
   try {
     const qs = new URLSearchParams({
@@ -410,6 +555,36 @@ function kenBurnsFilter(durationSec: number, variant: number): string {
     'eq=contrast=1.06:saturation=1.08',
     'format=yuv420p',
   ].join(',');
+}
+
+async function renderStockVideoClip(opts: {
+  ffmpegBin: string;
+  videoPath: string;
+  outPath: string;
+  durationSec: number;
+}): Promise<void> {
+  const fadeOutStart = Math.max(0.05, opts.durationSec - 0.12);
+  await runFfmpeg(opts.ffmpegBin, [
+    '-y',
+    '-stream_loop',
+    '-1',
+    '-i',
+    opts.videoPath,
+    '-t',
+    opts.durationSec.toFixed(2),
+    '-vf',
+    `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},fps=${FPS},setsar=1,eq=contrast=1.05:saturation=1.08,fade=t=in:st=0:d=0.08,fade=t=out:st=${fadeOutStart.toFixed(2)}:d=0.10,format=yuv420p`,
+    '-an',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '20',
+    '-pix_fmt',
+    'yuv420p',
+    opts.outPath,
+  ]);
 }
 
 async function renderKenBurnsClip(opts: {
@@ -554,6 +729,19 @@ async function transcribeVoiceover(opts: {
   return { cues: buildProportionalCaptionCues(opts.scriptText, opts.durationSec), source: 'script_proportional' };
 }
 
+async function generateAmbientBed(ffmpegBin: string, workDir: string, durationSec: number): Promise<string> {
+  const outPath = path.join(workDir, 'ambient_bed.wav');
+  await runFfmpeg(ffmpegBin, [
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    `aevalsrc=0.035*sin(2*PI*110*t)+0.025*sin(2*PI*164.81*t)+0.018*sin(2*PI*220*t):s=48000:d=${Math.max(4, durationSec).toFixed(2)}`,
+    outPath,
+  ]);
+  return outPath;
+}
+
 async function maybeDownloadAmbience(workDir: string): Promise<string | undefined> {
   if (process.env.VITEST) return undefined;
   const outPath = path.join(workDir, 'ambience.mp3');
@@ -572,6 +760,21 @@ export async function composeAiReelMp4(input: ComposeAiReelInput): Promise<void>
   const clipPaths: string[] = [];
   for (let i = 0; i < input.sceneImagePaths.length; i++) {
     const clipPath = path.join(input.workDir, `scene_${String(i + 1).padStart(2, '0')}.mp4`);
+    const videoPath = input.sceneVideoPaths?.[i];
+    if (videoPath && fs.existsSync(videoPath)) {
+      try {
+        await renderStockVideoClip({
+          ffmpegBin,
+          videoPath,
+          outPath: clipPath,
+          durationSec: Math.max(1.2, input.sceneDurationsSec[i] || 3),
+        });
+        clipPaths.push(clipPath);
+        continue;
+      } catch {
+        // Fall back to the still image if the stock clip cannot be decoded.
+      }
+    }
     await renderKenBurnsClip({
       ffmpegBin,
       imagePath: input.sceneImagePaths[i],
@@ -778,19 +981,27 @@ async function materializeSceneImages(opts: {
   script: ReelAiScript;
   workDir: string;
   log: (line: string) => void;
-}): Promise<{ paths: string[]; sources: string[] }> {
+}): Promise<{ paths: string[]; videoPaths: Array<string | undefined>; sources: string[] }> {
   const paths: string[] = [];
+  const videoPaths: Array<string | undefined> = [];
   const sources: string[] = [];
   for (const scene of opts.script.scenes) {
     const rawPath = path.join(opts.workDir, `scene_${scene.id}_raw`);
     const normPath = path.join(opts.workDir, `scene_${scene.id}.png`);
+    const videoPath = path.join(opts.workDir, `scene_${scene.id}_stock.mp4`);
+    const footageQuery = stockFootageSearchQuery(scene.visualPrompt, opts.script.topic);
     let source = 'procedural';
     let wrote = false;
+    let stockVideo: string | undefined;
+    if (await downloadStockSceneVideo(footageQuery, videoPath)) {
+      stockVideo = videoPath;
+      source = 'stock_video';
+    }
     const cfPath = `${rawPath}.png`;
-    if (await generateCloudflareSceneImage(scene.visualPrompt, cfPath)) {
+    if (!stockVideo && (await generateCloudflareSceneImage(scene.visualPrompt, cfPath))) {
       wrote = true;
       source = 'cloudflare_flux';
-    } else if (await downloadStockSceneImage(scene.visualPrompt || opts.script.topic, `${rawPath}.jpg`)) {
+    } else if (!stockVideo && (await downloadStockSceneImage(scene.visualPrompt || opts.script.topic, `${rawPath}.jpg`))) {
       wrote = true;
       source = 'free_stock';
     }
@@ -813,13 +1024,14 @@ async function materializeSceneImages(opts: {
         title: scene.onScreenText || opts.script.title,
         sceneIndex: scene.id,
       });
-      source = 'procedural';
+      if (!stockVideo) source = 'procedural';
     }
     paths.push(normPath);
+    videoPaths.push(stockVideo);
     sources.push(source);
-    opts.log(`Escena ${scene.id}: visual ${source}.`);
+    opts.log(`Escena ${scene.id}: visual ${source}${stockVideo ? ` (${footageQuery})` : ''}.`);
   }
-  return { paths, sources };
+  return { paths, videoPaths, sources };
 }
 
 function scaleScenesToAudio(scenes: ReelAiScene[], audioDurationSec: number): ReelAiScene[] {
@@ -876,7 +1088,7 @@ export async function startAiReelCreateJob(input: StartAiReelInput): Promise<Ree
         scriptText: script.narration,
       });
 
-      log('2/7 · Generando visuales de cada escena…', { progress: 24, stage: '2/7 · Visuales de escena' });
+      log('2/7 · Buscando clips de stock y preparando escenas…', { progress: 24, stage: '2/7 · Footage de stock' });
       const visuals = await materializeSceneImages({
         ffmpegBin,
         script,
@@ -907,14 +1119,16 @@ export async function startAiReelCreateJob(input: StartAiReelInput): Promise<Ree
       log(`Subtítulos: ${captions.cues.length} bloques (${captions.source}).`);
 
       log('5/7 · Buscando ambiente / SFX gratuitos…', { progress: 70, stage: '5/7 · Audio de ambiente' });
-      const sfxPath = await maybeDownloadAmbience(workDir);
-      log(sfxPath ? 'Ambiente Freesound mezclado bajo la voz.' : 'Sin SFX remoto: mezcla solo con voz normalizada.');
+      const remoteSfx = await maybeDownloadAmbience(workDir);
+      const sfxPath = remoteSfx || (await generateAmbientBed(ffmpegBin, workDir, audioDurationSec));
+      log(remoteSfx ? 'Ambiente Freesound mezclado bajo la voz.' : 'Cama musical local mezclada bajo la voz.');
 
-      log('6/7 · Montando Ken Burns, mezcla y subtítulos…', { progress: 78, stage: '6/7 · Render FFmpeg 9:16' });
+      log('6/7 · Montando footage, mezcla y subtítulos…', { progress: 78, stage: '6/7 · Render FFmpeg 9:16' });
       const outputFileName = await allocateNextReelExportFilename();
       const outputFullPath = resolveSafeFileInFolder('Exportar', outputFileName);
       await composeAiReelMp4({
         sceneImagePaths: visuals.paths,
+        sceneVideoPaths: visuals.videoPaths,
         sceneDurationsSec: timedScenes.map((scene) => scene.durationSec),
         voicePath,
         sfxPath,
