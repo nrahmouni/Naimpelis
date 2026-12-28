@@ -28,6 +28,7 @@ import {
 import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
 import { SkipToContentLink } from './components/ui/A11yUtilities';
 import { AppFooter } from './components/ui/AppFooter';
+import { shouldShowAppFooter } from './hooks/appControllerHelpers';
 import { AppPartySidebarBridge } from './components/party/AppPartySidebarBridge';
 import { useAppBootWarmup } from './hooks/useAppBootWarmup';
 import { runViewTransition } from './utils/viewTransition';
@@ -102,6 +103,13 @@ export function App() {
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
+  const showAppFooter = shouldShowAppFooter({
+    activeWorld,
+    isInActiveGame: roomState.isInActiveGame,
+    isPlayerFullscreenStage,
+    isPlayerActive,
+    isDockedMini,
+  });
   const canPlayRiffi = RIFFI_ENABLED && !isTvMode && !isPlayerActive && !isPlayerFullscreenStage && !roomState.isInActiveGame && !isAutoImmersiveLandscape;
   useEffect(()=>{if(!canPlayRiffi)setRiffiOpen(false);},[canPlayRiffi]);
   const openRiffi = useCallback(()=>setRiffiOpen(true),[]);
@@ -445,7 +453,7 @@ export function App() {
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rtv-reels-scroll-root'
                   : lockMainWorkspaceScroll
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
-                  : 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-clip touch-pan-y smooth-scroll-area'
+                  : 'flex-1 min-h-0 min-w-0 flex flex-col overflow-y-auto overflow-x-clip touch-pan-y smooth-scroll-area'
               }
             >
               <SectionErrorBoundary
@@ -640,25 +648,31 @@ export function App() {
               {hideBrowseBelowPlayer ? null : (
                 <div
                   className={
-                    activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
-                      ? 'rtv-trailer-workspace rtv-reels-workspace'
-                      : hasActiveMusicBar && activeWorld !== 'music'
-                      ? 'pb-32 md:pb-24'
-                      : !isMobileChatWithKeyboard &&
+                    [
+                      'flex flex-col flex-1 min-h-full min-w-0',
+                      activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
+                        ? 'rtv-trailer-workspace rtv-reels-workspace'
+                        : '',
+                      hasActiveMusicBar && activeWorld !== 'music' ? 'pb-32 md:pb-24' : '',
+                      !isMobileChatWithKeyboard &&
                         !isAutoImmersiveLandscape &&
                         !isPlayerFullscreenStage &&
                         !roomState.isInActiveGame &&
-                        !(isPlayerActive && !isDockedMini)
-                      ? 'rtv-nav-content-padding md:pb-6'
-                      : ''
+                        !(isPlayerActive && !isDockedMini) &&
+                        !showAppFooter
+                          ? 'rtv-nav-content-padding md:pb-6'
+                          : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')
                   }
                 >
                   <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
-                    <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                    <div className="flex-1 min-w-0">
+                      <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                    </div>
                   </SectionErrorBoundary>
-                  {!roomState.isInActiveGame && !isPlayerFullscreenStage && activeWorld !== 'sala' && activeWorld !== 'trailers' && (
-                    <AppFooter lang={lang} />
-                  )}
+                  {showAppFooter ? <AppFooter lang={lang} /> : null}
                 </div>
               )}
             </div>

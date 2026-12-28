@@ -256,6 +256,35 @@ export function deriveAppControllerLayoutFlags(params: {
   };
 }
 
+const FOOTER_HIDDEN_WORLDS = new Set<WorldId>([
+  'sala',
+  'trailers',
+  'aichat',
+  'cinestudio',
+  'reelsstudio',
+]);
+
+/** Marketing footer: hidden on studios, players, and full-screen tool worlds. */
+export function shouldShowAppFooter(params: {
+  activeWorld: WorldId;
+  isInActiveGame: boolean;
+  isPlayerFullscreenStage: boolean;
+  isPlayerActive: boolean;
+  isDockedMini: boolean;
+}): boolean {
+  const {
+    activeWorld,
+    isInActiveGame,
+    isPlayerFullscreenStage,
+    isPlayerActive,
+    isDockedMini,
+  } = params;
+  if (isInActiveGame || isPlayerFullscreenStage) return false;
+  if (FOOTER_HIDDEN_WORLDS.has(activeWorld)) return false;
+  if (isPlayerActive && !isDockedMini) return false;
+  return true;
+}
+
 export function shouldShowSeriesEpisodesDock(params: {
   videoState: Pick<VideoState, 'mode' | 'seriesMeta' | 'isLive'>;
   isExtracting: boolean;
