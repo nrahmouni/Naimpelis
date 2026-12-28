@@ -228,6 +228,27 @@ export async function prepareSource(
           signal,
           report,
           provider,
+          refreshInputArgs: async () => {
+            const refreshed = eligibleCandidates((await resolve(true)).candidates, input);
+            const next =
+              refreshed.find((item) => item.label === c.label && item.resolvedLang === c.resolvedLang) ??
+              refreshed.find((item) => priority(item) === priority(c)) ??
+              refreshed[0];
+            if (!next) return args;
+            const nextUrl = new URL(next.streamUrl);
+            const local =
+              nextUrl.origin === new URL(getLocalOrigin()).origin && nextUrl.pathname.startsWith('/api/');
+            if (!local && !(await validateSafeOutboundUrl(nextUrl.href)).safe) return args;
+            return [
+              '-protocol_whitelist',
+              'http,https,tcp,tls,crypto',
+              '-rw_timeout',
+              '15000000',
+              ...next.headersArgs,
+              '-i',
+              nextUrl.href,
+            ];
+          },
         });
         step = 'verificación';
         report(provider + ' · Verificando la copia selectiva', 9);

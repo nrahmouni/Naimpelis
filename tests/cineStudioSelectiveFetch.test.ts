@@ -168,4 +168,57 @@ describe('CineStudio SRT selective fetch', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it('refreshes the source URL when a selective window fails', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cine-selective-refresh-'));
+    const movie = join(dir, 'movie.mp4');
+    const output = join(dir, 'selective.mkv');
+    try {
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=size=160x90:rate=8:duration=6',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:sample_rate=48000:duration=6',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-shortest',
+          movie,
+        ],
+        { timeout: 30_000 },
+      );
+      let refreshes = 0;
+      const extracted = await downloadSelectiveWindows({
+        inputArgs: ['-i', join(dir, 'missing.mp4')],
+        windows: [{ startMs: 500, endMs: 2500 }],
+        videoIndex: 0,
+        audioIndex: 1,
+        workDir: join(dir, 'wins'),
+        outputPath: output,
+        signal: new AbortController().signal,
+        refreshInputArgs: async () => {
+          refreshes += 1;
+          return ['-i', movie];
+        },
+      });
+      expect(refreshes).toBeGreaterThan(0);
+      expect(extracted.durationMs).toBe(2000);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

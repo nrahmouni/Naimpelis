@@ -216,6 +216,22 @@ export function discardNonSeekableMirrors<T extends { seekable: boolean }>(mirro
   return seekable.length ? seekable : mirrors;
 }
 
+function withHttpReconnect(args: string[]): string[] {
+  if (!args.some((arg) => /^https?:\/\//i.test(arg)) || args.includes('-reconnect')) return args;
+  const inputAt = args.lastIndexOf('-i');
+  if (inputAt < 0) return args;
+  return [
+    ...args.slice(0, inputAt),
+    '-reconnect',
+    '1',
+    '-reconnect_streamed',
+    '1',
+    '-reconnect_delay_max',
+    '4',
+    ...args.slice(inputAt),
+  ];
+}
+
 export async function downloadSelectiveWindows(options: {
   inputArgs: string[];
   windows: TimeWindow[];
@@ -226,11 +242,13 @@ export async function downloadSelectiveWindows(options: {
   signal: AbortSignal;
   report?: (message: string, progress: number) => void;
   provider?: string;
+  refreshInputArgs?: () => Promise<string[]>;
 }): Promise<{ durationMs: number; timeMap: TimeMapEntry[] }> {
   const { mkdir, writeFile, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   await mkdir(options.workDir, { recursive: true });
   const parts: string[] = [];
+  let inputArgs = withHttpReconnect(options.inputArgs);
   try {
     for (const [index, window] of options.windows.entries()) {
       options.signal.throwIfAborted();
@@ -243,31 +261,48 @@ export async function downloadSelectiveWindows(options: {
           options.windows.length,
         4 + Math.floor((4 * index) / Math.max(1, options.windows.length)),
       );
-      await ffmpeg(
-        [
-          '-v',
-          'error',
-          '-ss',
-          String(window.startMs / 1000),
-          ...options.inputArgs,
-          '-t',
-          String((window.endMs - window.startMs) / 1000),
-          '-map',
-          '0:' + options.videoIndex,
-          '-map',
-          '0:' + options.audioIndex,
-          '-c:v',
-          'libx264',
-          '-preset',
-          'ultrafast',
-          '-c:a',
-          'aac',
-          '-avoid_negative_ts',
-          'make_zero',
-          part,
-        ],
-        options.signal,
-      );
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        options.signal.throwIfAborted();
+        try {
+          await ffmpeg(
+            [
+              '-v',
+              'error',
+              '-ss',
+              String(window.startMs / 1000),
+              ...inputArgs,
+              '-t',
+              String((window.endMs - window.startMs) / 1000),
+              '-map',
+              '0:' + options.videoIndex,
+              '-map',
+              '0:' + options.audioIndex,
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-c:a',
+              'aac',
+              '-avoid_negative_ts',
+              'make_zero',
+              part,
+            ],
+            options.signal,
+          );
+          lastError = undefined;
+          break;
+        } catch (error) {
+          options.signal.throwIfAborted();
+          lastError = error;
+          await rm(part, { force: true }).catch(() => {});
+          if (attempt === 3) break;
+          if (options.refreshInputArgs) {
+            inputArgs = withHttpReconnect(await options.refreshInputArgs());
+          }
+        }
+      }
+      if (lastError) throw lastError;
       parts.push(part);
     }
     const listPath = join(options.workDir, 'concat.txt');
