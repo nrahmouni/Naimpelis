@@ -155,6 +155,17 @@ describe('Riffan Discovery parser', () => {
     expect(latino.audio).toBe('latino');
   });
 
+  it('maps pelis/peliculas to movies and drops filler tokens from leftoverQuery', () => {
+    const pelis = parseDiscoveryQuery('pelis de terror cortas');
+    expect(pelis.mediaType).toBe('movie');
+    expect(pelis.genres).toContain('Horror');
+    expect(pelis.leftoverQuery).not.toMatch(/\b(pelis|peliculas|tipo)\b/);
+
+    const tipo = parseDiscoveryQuery('tipo peliculas de accion');
+    expect(tipo.mediaType).toBe('movie');
+    expect(tipo.leftoverQuery).not.toMatch(/\b(pelis|peliculas|tipo)\b/);
+  });
+
   it('matches audio variants without mixing exclusive tracks', () => {
     expect(audioMatchesVariant('castellano', ['Castellano'], ['es-ES']).exact).toBe(true);
     expect(audioMatchesVariant('castellano', ['Latino'], ['es-419']).match).toBe(false);
@@ -225,10 +236,11 @@ describe('Riffan Discovery cache, rate limit and free cascade', () => {
     resetDiscoveryRateLimitForTests();
     process.env.RIFFAN_DISCOVERY_AI_ENABLED = 'true';
     process.env.RIFFAN_DISCOVERY_AI_RPM = '4';
+    process.env.GROQ_API_KEY = 'test-groq';
+    process.env.CLOUDFLARE_API_TOKEN = 'test-cf';
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'acct-test';
     process.env.NVIDIA_NIM_API_KEY = 'test-nvidia';
     process.env.SAMBANOVA_API_KEY = 'test-samba';
-    delete process.env.GROQ_API_KEY;
-    delete process.env.CLOUDFLARE_API_TOKEN;
   });
 
   afterEach(() => {
@@ -236,6 +248,9 @@ describe('Riffan Discovery cache, rate limit and free cascade', () => {
     setDiscoveryFetchForTests(null);
     resetDiscoveryRateLimitForTests();
     process.env.RIFFAN_DISCOVERY_AI_ENABLED = 'false';
+    delete process.env.GROQ_API_KEY;
+    delete process.env.CLOUDFLARE_API_TOKEN;
+    delete process.env.CLOUDFLARE_ACCOUNT_ID;
     delete process.env.NVIDIA_NIM_API_KEY;
     delete process.env.SAMBANOVA_API_KEY;
   });
@@ -264,11 +279,11 @@ describe('Riffan Discovery cache, rate limit and free cascade', () => {
     expect(allowDiscoveryProviderRequest('nvidia')).toBe(false);
   });
 
-  it('uses at most 2 AI attempts and falls from NVIDIA to SambaNova', async () => {
+  it('uses at most 2 AI attempts, tries Groq before Cloudflare/NVIDIA, and skips SambaNova', async () => {
     expect(discoveryAiMaxAttempts()).toBe(2);
-    expect(listDiscoveryAiAttempts().map((attempt) => attempt.provider).slice(0, 2)).toEqual(['nvidia', 'sambanova']);
+    expect(listDiscoveryAiAttempts().map((attempt) => attempt.provider)).toEqual(['groq', 'cloudflare', 'nvidia']);
     const fetchMock = vi.fn(async (url: string) => {
-      if (String(url).includes('nvidia.com')) {
+      if (String(url).includes('groq.com')) {
         return new Response('rate', { status: 429 });
       }
       return new Response(
@@ -282,8 +297,68 @@ describe('Riffan Discovery cache, rate limit and free cascade', () => {
     const base = parseDiscoveryQuery('algo inquietante');
     const enriched = await enrichDiscoveryIntentWithAi('algo inquietante de noche', base);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(enriched.provider).toBe('sambanova');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('groq.com');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('cloudflare.com');
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('sambanova'))).toBe(false);
+    expect(enriched.provider).toBe('cloudflare');
     expect(enriched.intent.genres).toContain('Horror');
     expect(enriched.intent.audio).toBe('castellano');
+  });
+
+  it('asks NVIDIA for 1200 max_tokens and can parse JSON from reasoning text', async () => {
+    delete process.env.GROQ_API_KEY;
+    delete process.env.CLOUDFLARE_API_TOKEN;
+    delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body || '{}')) as { max_tokens?: number };
+      expect(body.max_tokens).toBe(1200);
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: '',
+                reasoning_content: 'Need JSON. {"genres":["Horror"],"mediaType":"movie"}',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    setDiscoveryFetchForTests(fetchMock as unknown as typeof fetch);
+    clearDiscoveryMemoryCache();
+    const base = parseDiscoveryQuery('consulta nvidia reasoning');
+    const enriched = await enrichDiscoveryIntentWithAi('consulta nvidia reasoning de noche', base);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('nvidia.com');
+    expect(enriched.provider).toBe('nvidia');
+    expect(enriched.intent.genres).toContain('Horror');
+    expect(enriched.intent.mediaType).toBe('movie');
+  });
+
+  it('does not cache failed AI enrichment for 24h or reuse a failed search result', async () => {
+    setDiscoveryCacheBackendForTests(null, true);
+    setDiscoveryDependenciesForTests({}, catalog);
+    const fetchMock = vi.fn(async () => new Response('unavailable', { status: 503 }));
+    setDiscoveryFetchForTests(fetchMock as unknown as typeof fetch);
+
+    const first = await executeDiscoverySearch({
+      query: 'terror cortas de los 90 en español',
+      excludeWatched: false,
+    });
+    expect(first.aiProvider).toBeNull();
+    expect(first.cache).toBe('miss');
+    await expect(discoveryCacheGet('riffan:discovery:intent:' + first.intent.normalized)).resolves.toBeNull();
+
+    const callsAfterFirst = fetchMock.mock.calls.length;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+    const second = await executeDiscoverySearch({
+      query: 'terror cortas de los 90 en español',
+      excludeWatched: false,
+    });
+    expect(second.cache).toBe('miss');
+    expect(second.aiProvider).toBeNull();
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(callsAfterFirst);
+    setDiscoveryDependenciesForTests(null);
   });
 });

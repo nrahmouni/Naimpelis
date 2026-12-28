@@ -2,11 +2,17 @@ import { readFile } from 'node:fs/promises';
 import { logger } from '../../utils/logger.ts';
 
 const NVIDIA_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const ERROR_SNIPPET_MAX = 180;
 
 export interface NvidiaVisionScore {
   index: number;
   score: number;
   reason: string;
+}
+
+export interface NvidiaVisionAttempt {
+  scores: NvidiaVisionScore[] | null;
+  reason: string | null;
 }
 
 let fetchImpl: typeof fetch = fetch;
@@ -47,14 +53,44 @@ export function buildNvidiaVisionPayload(options: {
   };
 }
 
-export async function scoreFramesWithNvidiaVision(options: {
+export function sanitizeNvidiaVisionSnippet(raw: string): string {
+  return String(raw || '')
+    .replace(/Bearer\s+[A-Za-z0-9._\-]+/gi, 'Bearer [redacted]')
+    .replace(/nvapi-[A-Za-z0-9_\-]+/gi, '[redacted]')
+    .replace(/api[_-]?key["']?\s*[:=]\s*["']?[^"'&\s]+/gi, 'api_key=[redacted]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, ERROR_SNIPPET_MAX);
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const name = String((error as { name?: string }).name || '');
+  const message = String((error as { message?: string }).message || '');
+  return name === 'TimeoutError' || name === 'AbortError' || /timeout|aborted/i.test(message);
+}
+
+function warnNvidiaVisionFailure(reason: string, extra: Record<string, unknown> = {}): void {
+  console.warn('[cinestudio] nvidia vision fallback', { reason, ...extra });
+}
+
+async function readErrorSnippet(response: Response): Promise<string> {
+  try {
+    return sanitizeNvidiaVisionSnippet(await response.text());
+  } catch {
+    return '';
+  }
+}
+
+async function nvidiaVisionRequest(options: {
   prompt: string;
   files: string[];
   timeoutMs?: number;
   signal?: AbortSignal;
-}): Promise<NvidiaVisionScore[] | null> {
+}): Promise<{ text: string | null; reason: string | null }> {
   const apiKey = process.env.NVIDIA_NIM_API_KEY?.trim();
-  if (!apiKey || !options.files.length) return null;
+  if (!apiKey) return { text: null, reason: 'nvidia_unconfigured' };
+  if (!options.files.length) return { text: null, reason: 'local_heuristic' };
   try {
     const images = await Promise.all(
       options.files.map(async (file) => ({
@@ -78,19 +114,57 @@ export async function scoreFramesWithNvidiaVision(options: {
       ),
       signal,
     });
-    if (response.status === 429) return null;
-    if (!response.ok) return null;
+    if (!response.ok) {
+      const snippet = await readErrorSnippet(response);
+      const reason = 'nvidia_http_' + response.status;
+      warnNvidiaVisionFailure(reason, { status: response.status, snippet });
+      logger.info({ status: response.status, reason, snippet }, 'cinestudio_nvidia_vision_fallback');
+      return { text: null, reason };
+    }
     const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const text = data.choices?.[0]?.message?.content?.trim() || '';
-    return parseVisionScores(text, options.files.length);
+    if (!text) {
+      warnNvidiaVisionFailure('nvidia_empty');
+      return { text: null, reason: 'nvidia_empty' };
+    }
+    return { text, reason: null };
   } catch (error) {
     options.signal?.throwIfAborted();
+    const reason = isTimeoutError(error) ? 'nvidia_timeout' : 'nvidia_error';
+    warnNvidiaVisionFailure(reason, {
+      detail: sanitizeNvidiaVisionSnippet(error instanceof Error ? error.message : 'nvidia_vision_failed'),
+    });
     logger.info(
       { reason: error instanceof Error ? error.message : 'nvidia_vision_failed' },
       'cinestudio_nvidia_vision_fallback',
     );
-    return null;
+    return { text: null, reason };
   }
+}
+
+export async function attemptNvidiaVisionScores(options: {
+  prompt: string;
+  files: string[];
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<NvidiaVisionAttempt> {
+  const result = await nvidiaVisionRequest(options);
+  if (!result.text) return { scores: null, reason: result.reason };
+  const scores = parseVisionScores(result.text, options.files.length);
+  if (!scores) {
+    warnNvidiaVisionFailure('nvidia_unparsed');
+    return { scores: null, reason: 'nvidia_unparsed' };
+  }
+  return { scores, reason: null };
+}
+
+export async function scoreFramesWithNvidiaVision(options: {
+  prompt: string;
+  files: string[];
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<NvidiaVisionScore[] | null> {
+  return (await attemptNvidiaVisionScores(options)).scores;
 }
 
 export function parseVisionScores(text: string, count: number): NvidiaVisionScore[] | null {
@@ -125,37 +199,7 @@ export async function nvidiaVisionChat(options: {
   timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<string | null> {
-  const apiKey = process.env.NVIDIA_NIM_API_KEY?.trim();
-  if (!apiKey || !options.files.length) return null;
-  try {
-    const images = await Promise.all(
-      options.files.map(async (file) => ({
-        mime: file.endsWith('.png') ? ('image/png' as const) : ('image/jpeg' as const),
-        base64: (await readFile(file)).toString('base64'),
-      })),
-    );
-    const timeout = AbortSignal.timeout(options.timeoutMs ?? 18_000);
-    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-    const response = await fetchImpl(NVIDIA_CHAT_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + apiKey,
-      },
-      body: JSON.stringify(buildNvidiaVisionPayload({ prompt: options.prompt, images })),
-      signal,
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return data.choices?.[0]?.message?.content?.trim() || null;
-  } catch (error) {
-    options.signal?.throwIfAborted();
-    logger.info(
-      { reason: error instanceof Error ? error.message : 'nvidia_vision_failed' },
-      'cinestudio_nvidia_vision_fallback',
-    );
-    return null;
-  }
+  return (await nvidiaVisionRequest(options)).text;
 }
 
 export async function reviewClipWithNvidiaVision(options: {
