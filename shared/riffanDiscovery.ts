@@ -114,13 +114,13 @@ function parseAudio(normalized: string): DiscoveryAudioVariant | null {
 
 function parseMediaType(normalized: string): 'movie' | 'tv' | 'all' {
   if (/\b(serie|series|temporada|capitulo|show)\b/.test(normalized)) return 'tv';
-  if (/\b(pelicula|peliculas|movie|movies|film|cine)\b/.test(normalized)) return 'movie';
+  if (/\b(pelicula|peliculas|peli|pelis|movie|movies|film|cine)\b/.test(normalized)) return 'movie';
   return 'all';
 }
 
 const STOPWORDS = new Set([
   'de', 'del', 'la', 'las', 'el', 'los', 'un', 'una', 'en', 'con', 'y', 'o', 'the', 'a', 'an', 'of', 'in',
-  'on', 'for', 'to', 'and', 'or', 'pelicula', 'peliculas', 'movie', 'movies', 'serie', 'series', 'quiero',
+  'on', 'for', 'to', 'and', 'or', 'pelicula', 'peliculas', 'peli', 'pelis', 'tipo', 'movie', 'movies', 'serie', 'series', 'quiero',
   'ver', 'busca', 'buscar', 'find', 'show', 'me', 'algo', 'some', 'menos', 'mas', 'under', 'over',
   'minutos', 'minutes', 'mins', 'min', 'anos', 'years', 'espanol', 'spanish',
 ]);
@@ -143,7 +143,7 @@ export function parseDiscoveryQuery(raw: string): DiscoveryIntent {
   leftover = leftover
     .replace(/\b(?:los|las|anos|years?|decade)?\s*(?:ochenta|noventa|80s?|90s?|2000s?)\b/g, ' ')
     .replace(/\b(?:menos de|under|menos|max(?:imo)?|hasta|mas de|over|min(?:imo)?|al menos)\s*\d{2,3}\s*(?:minutos|mins?|minutes)?\b/g, ' ')
-    .replace(/\b(castellano|latino(?:americano)?|latinoamerica|vose|subtitulad[oa]s?|ingles|english|espanol|spanish|cortas?|psicologic[oa]s?|giro final|plot twist|thrillers?)\b/g, ' ')
+    .replace(/\b(castellano|latino(?:americano)?|latinoamerica|vose|subtitulad[oa]s?|ingles|english|espanol|spanish|cortas?|psicologic[oa]s?|giro final|plot twist|thrillers?|pelis?|peliculas?|tipo)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 

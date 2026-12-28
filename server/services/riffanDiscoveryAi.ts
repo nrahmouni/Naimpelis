@@ -18,10 +18,11 @@ export interface DiscoveryAiAttempt {
 }
 
 const NVIDIA_BASE = 'https://integrate.api.nvidia.com/v1';
-const SAMBANOVA_BASE = 'https://api.sambanova.ai/v1';
 const GROQ_BASE = 'https://api.groq.com/openai/v1';
 const KILO_BASE = 'https://ai-gateway.kilo.ai/api/v1';
 const OVH_BASE = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
+const DISCOVERY_CHAT_MAX_TOKENS = 400;
+const NVIDIA_DISCOVERY_MAX_TOKENS = 1200;
 
 const providerHits = new Map<DiscoveryAiProviderId, number[]>();
 
@@ -55,24 +56,6 @@ function env(name: string): string {
 
 export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
   const attempts: DiscoveryAiAttempt[] = [];
-  const nvidia = env('NVIDIA_NIM_API_KEY');
-  if (nvidia) {
-    attempts.push({
-      provider: 'nvidia',
-      baseUrl: NVIDIA_BASE,
-      apiKey: nvidia,
-      model: env('NVIDIA_NIM_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
-    });
-  }
-  const samba = env('SAMBANOVA_API_KEY');
-  if (samba) {
-    attempts.push({
-      provider: 'sambanova',
-      baseUrl: SAMBANOVA_BASE,
-      apiKey: samba,
-      model: env('SAMBANOVA_AI_MODEL') || 'gemma-4-31B-it',
-    });
-  }
   const groq = env('GROQ_API_KEY');
   if (groq) {
     attempts.push({
@@ -90,6 +73,15 @@ export function listDiscoveryAiAttempts(): DiscoveryAiAttempt[] {
       baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccount)}/ai/v1`,
       apiKey: cfToken,
       model: env('CLOUDFLARE_AI_MODEL') || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    });
+  }
+  const nvidia = env('NVIDIA_NIM_API_KEY');
+  if (nvidia) {
+    attempts.push({
+      provider: 'nvidia',
+      baseUrl: NVIDIA_BASE,
+      apiKey: nvidia,
+      model: env('NVIDIA_NIM_MODEL') || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     });
   }
   const kiloKey = env('KILO_API_KEY');
@@ -142,32 +134,90 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function asText(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
+          return (part as { text: string }).text;
+        }
+        return '';
+      })
+      .join('\n')
+      .trim();
+  }
+  return '';
+}
+
+export function extractDiscoveryChatText(data: unknown): string {
+  if (!data || typeof data !== 'object') return '';
+  const choice = (data as { choices?: Array<Record<string, unknown>> }).choices?.[0];
+  if (!choice) return '';
+  const message = (choice.message && typeof choice.message === 'object' ? choice.message : {}) as Record<string, unknown>;
+  const candidates = [
+    asText(message.content),
+    asText(message.reasoning_content),
+    asText(message.reasoning),
+    asText(choice.reasoning_content),
+    asText(choice.reasoning),
+    asText((data as { reasoning_content?: unknown }).reasoning_content),
+  ];
+  for (const text of candidates) {
+    if (text && parseJsonObject(text)) return text;
+  }
+  return candidates.find(Boolean) || '';
+}
+
+function discoveryMaxTokens(provider: DiscoveryAiProviderId): number {
+  return provider === 'nvidia' ? NVIDIA_DISCOVERY_MAX_TOKENS : DISCOVERY_CHAT_MAX_TOKENS;
+}
+
+function discoveryChatBody(attempt: DiscoveryAiAttempt, prompt: string, suppressThinking: boolean): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    model: attempt.model,
+    temperature: 0.1,
+    max_tokens: discoveryMaxTokens(attempt.provider),
+    messages: [
+      {
+        role: 'system',
+        content:
+          'Parse a movie/series discovery query into compact JSON. Keys: genres (English TMDB names), moods, yearFrom, yearTo, maxRuntimeMin, minRuntimeMin, audio (castellano|latino|spanish|vose|english|null), mediaType (movie|tv|all), keywords. No markdown.',
+      },
+      { role: 'user', content: prompt },
+    ],
+  };
+  if (attempt.provider === 'nvidia' && suppressThinking) {
+    body.chat_template_kwargs = { enable_thinking: false };
+    body.reasoning_effort = 'low';
+  }
+  return body;
+}
+
 async function chat(attempt: DiscoveryAiAttempt, prompt: string, signal?: AbortSignal): Promise<string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (!attempt.anonymous && attempt.apiKey) headers.Authorization = 'Bearer ' + attempt.apiKey;
-  const response = await fetchImpl(attempt.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: attempt.model,
-      temperature: 0.1,
-      max_tokens: 400,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'Parse a movie/series discovery query into compact JSON. Keys: genres (English TMDB names), moods, yearFrom, yearTo, maxRuntimeMin, minRuntimeMin, audio (castellano|latino|spanish|vose|english|null), mediaType (movie|tv|all), keywords. No markdown.',
-        },
-        { role: 'user', content: prompt },
-      ],
-    }),
-    signal: signal ?? AbortSignal.timeout(12_000),
-  });
+  const url = attempt.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+  const requestSignal = signal ?? AbortSignal.timeout(12_000);
+  const post = (suppressThinking: boolean) =>
+    fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(discoveryChatBody(attempt, prompt, suppressThinking)),
+      signal: requestSignal,
+    });
+
+  let response = await post(attempt.provider === 'nvidia');
+  if (attempt.provider === 'nvidia' && response.status === 400) {
+    await response.body?.cancel().catch(() => {});
+    response = await post(false);
+  }
   if (!response.ok) {
     throw new Error('discovery_ai_' + response.status);
   }
-  const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const text = data.choices?.[0]?.message?.content?.trim();
+  const data = (await response.json()) as unknown;
+  const text = extractDiscoveryChatText(data);
   if (!text) throw new Error('discovery_ai_empty');
   return text;
 }
@@ -186,8 +236,8 @@ export async function enrichDiscoveryIntentWithAi(
   if (!isDiscoveryAiEnabled()) return { intent: base, provider: null, cached: false };
   const cacheKey = 'riffan:discovery:intent:' + base.normalized;
   const cached = await discoveryCacheGet<{ intent: Partial<DiscoveryIntent>; provider: DiscoveryAiProviderId }>(cacheKey);
-  if (cached?.intent) {
-    return { intent: mergeDiscoveryIntent(base, cached.intent), provider: cached.provider ?? null, cached: true };
+  if (cached?.intent && cached.provider) {
+    return { intent: mergeDiscoveryIntent(base, cached.intent), provider: cached.provider, cached: true };
   }
 
   const attempts = listDiscoveryAiAttempts();

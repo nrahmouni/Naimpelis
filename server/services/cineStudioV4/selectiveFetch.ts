@@ -15,6 +15,7 @@ export interface TimeMapEntry {
 export interface SeekProbeResult {
   seekable: boolean;
   httpRange: boolean;
+  rangeSupported: boolean;
   method: 'http-range' | 'ffmpeg-seek' | 'sequential';
 }
 
@@ -173,18 +174,43 @@ export async function probeSeekCapability(options: {
   const httpRange = /^https?:/i.test(options.url)
     ? await probeHttpRangeSupport(options.url, options.headerMap, options.fetchImpl)
     : false;
-  if (httpRange) return { seekable: true, httpRange: true, method: 'http-range' };
+  if (httpRange) return { seekable: true, httpRange: true, rangeSupported: true, method: 'http-range' };
+  // HTTP mirrors without confirmed Range support are sequential-only. FFmpeg
+  // input seeking against a 200-only origin re-downloads the file per window.
+  if (/^https?:/i.test(options.url)) {
+    return { seekable: false, httpRange: false, rangeSupported: false, method: 'sequential' };
+  }
   const ffmpegSeek = await probeFfmpegSeek(options.inputArgs, options.durationSec, options.signal);
-  if (ffmpegSeek) return { seekable: true, httpRange: false, method: 'ffmpeg-seek' };
-  return { seekable: false, httpRange: false, method: 'sequential' };
+  if (ffmpegSeek) return { seekable: true, httpRange: false, rangeSupported: false, method: 'ffmpeg-seek' };
+  return { seekable: false, httpRange: false, rangeSupported: false, method: 'sequential' };
 }
 
-export function rankMirrorsBySeekability<T extends { seekable: boolean; priority: number }>(mirrors: T[]): T[] {
-  return mirrors.slice().sort((a, b) => Number(b.seekable) - Number(a.seekable) || a.priority - b.priority);
+export function mirrorAllowsSelectiveFetch(probe: {
+  seekable?: boolean;
+  httpRange?: boolean;
+  rangeSupported?: boolean;
+  url?: string;
+}): boolean {
+  if (probe.rangeSupported || probe.httpRange) return true;
+  if (probe.url && /^https?:/i.test(probe.url)) return false;
+  return Boolean(probe.seekable);
 }
 
-export function discardNonSeekableMirrors<T extends { seekable: boolean }>(mirrors: T[]): T[] {
-  const seekable = mirrors.filter((mirror) => mirror.seekable);
+export function rankMirrorsBySeekability<
+  T extends { seekable: boolean; priority: number; rangeSupported?: boolean; httpRange?: boolean },
+>(mirrors: T[]): T[] {
+  const rangeScore = (mirror: T) => {
+    if (mirror.rangeSupported || mirror.httpRange) return 2;
+    if (mirror.seekable) return 1;
+    return 0;
+  };
+  return mirrors.slice().sort((a, b) => rangeScore(b) - rangeScore(a) || a.priority - b.priority);
+}
+
+export function discardNonSeekableMirrors<T extends { seekable: boolean; rangeSupported?: boolean; httpRange?: boolean }>(
+  mirrors: T[],
+): T[] {
+  const seekable = mirrors.filter((mirror) => mirror.rangeSupported || mirror.httpRange || mirror.seekable);
   return seekable.length ? seekable : mirrors;
 }
 

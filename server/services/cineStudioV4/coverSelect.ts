@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ffmpeg, inspect } from './renderProcess.ts';
-import { scoreFramesWithNvidiaVision } from './nvidiaVision.ts';
+import { attemptNvidiaVisionScores, nvidiaVisionConfigured } from './nvidiaVision.ts';
 
 export interface FrameCandidate {
   index: number;
@@ -121,32 +121,46 @@ export async function selectCoverFrame(
   mp4Path: string,
   outputPng: string,
   signal?: AbortSignal,
-): Promise<{ seekSec: number; method: 'nvidia' | 'heuristic'; score: number }> {
+): Promise<{
+  seekSec: number;
+  method: 'nvidia' | 'heuristic';
+  score: number;
+  fallbackReason?: string;
+  reason?: string;
+}> {
   const dir = await mkdtemp(join(tmpdir(), 'cine-cover-'));
   try {
     const candidates = await extractCoverCandidates(mp4Path, dir, signal);
     if (!candidates.length) {
       await ffmpeg(['-ss', '0.6', '-i', mp4Path, '-frames:v', '1', '-threads', '1', outputPng], signal);
-      return { seekSec: 0.6, method: 'heuristic', score: 0 };
+      return { seekSec: 0.6, method: 'heuristic', score: 0, fallbackReason: 'local_heuristic', reason: 'local_heuristic' };
     }
     let chosen = pickBestLocalCandidate(candidates);
     let method: 'nvidia' | 'heuristic' = 'heuristic';
-    const nvidia = await scoreFramesWithNvidiaVision({
+    let fallbackReason = nvidiaVisionConfigured() ? 'local_heuristic' : 'nvidia_unconfigured';
+    const nvidia = await attemptNvidiaVisionScores({
       files: candidates.map((candidate) => candidate.path),
       signal,
       prompt:
         'Elige la mejor portada entre estas 6 imágenes numeradas 0-5. Premia nitidez, caras o acción bien encuadradas, evita fotogramas negros, borrosos o con bandas. Responde JSON {"best":0,"scores":[{"index":0,"score":8,"reason":""}]}.',
     });
-    if (nvidia?.length) {
-      const ranked = nvidia.slice().sort((a, b) => b.score - a.score);
+    if (nvidia.reason) fallbackReason = nvidia.reason;
+    if (nvidia.scores?.length) {
+      const ranked = nvidia.scores.slice().sort((a, b) => b.score - a.score);
       const match = candidates.find((candidate) => candidate.index === ranked[0].index);
       if (match && match.localScore > 8) {
         chosen = match;
         method = 'nvidia';
+        fallbackReason = '';
       }
     }
     await ffmpeg(['-v', 'error', '-i', chosen.path, '-frames:v', '1', outputPng], signal);
-    return { seekSec: chosen.seekSec, method, score: chosen.localScore };
+    return {
+      seekSec: chosen.seekSec,
+      method,
+      score: chosen.localScore,
+      ...(method === 'heuristic' ? { fallbackReason, reason: fallbackReason } : {}),
+    };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }

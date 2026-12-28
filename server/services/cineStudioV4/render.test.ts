@@ -426,13 +426,13 @@ test('background music is normalized and lowered smoothly during original dialog
 test('render configuration aligns voice audio, softens dialogue cuts and relaxes freeze detection', async () => {
   const renderSource = await readFile(new URL('./render.ts', import.meta.url), 'utf8');
   const qaSource = await readFile(new URL('./qa.ts', import.meta.url), 'utf8');
-  const pipelineSource = await readFile(new URL('./pipeline.ts', import.meta.url), 'utf8');
+  const coverSource = await readFile(new URL('./coverSelect.ts', import.meta.url), 'utf8');
   assert.ok(renderSource.includes('aresample=48000,highpass=f=80,apad,atrim=0:'));
   assert.ok(renderSource.includes('afade=t=in:d=0.006,afade=t=out:st='));
   assert.ok(renderSource.includes('alimiter=limit=-1.5dB:attack=5:release=50:level=disabled'));
   assert.match(renderSource, /'-crf',\s*'12'/);
   assert.ok(qaSource.includes('freezedetect=n=-55dB:d=3.5'));
-  assert.ok(pipelineSource.includes('scale=540:960'));
+  assert.ok(coverSource.includes('scale=540:960'));
 
   const dir = await mkdtemp(join(tmpdir(), 'v4-limiter-'));
   try {
