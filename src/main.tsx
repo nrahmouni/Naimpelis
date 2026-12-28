@@ -52,7 +52,9 @@ class RootErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo) {
-    console.error('[RiffanTV] Uncaught root render error:', error, info.componentStack);
+    if (import.meta.env.DEV) {
+      console.error('[RiffanTV] Uncaught root render error:', error, info.componentStack);
+    }
   }
 
   componentWillUnmount() {

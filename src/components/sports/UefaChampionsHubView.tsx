@@ -999,7 +999,7 @@ export const UefaChampionsHubView: React.FC<UefaChampionsHubViewProps> = ({
                             {idx + 1}
                           </span>
                           {team.logo && (
-                            <img src={team.logo} alt="" className="w-5 h-5 object-contain shrink-0" />
+                            <img src={team.logo} alt={team.teamName} className="w-5 h-5 object-contain shrink-0" />
                           )}
                           <span className="font-semibold text-white text-xs sm:text-sm truncate">
                             {team.teamName}
@@ -1030,7 +1030,7 @@ export const UefaChampionsHubView: React.FC<UefaChampionsHubViewProps> = ({
                             {idx + 1}
                           </span>
                           {team.logo && (
-                            <img src={team.logo} alt="" className="w-5 h-5 object-contain shrink-0" />
+                            <img src={team.logo} alt={team.teamName} className="w-5 h-5 object-contain shrink-0" />
                           )}
                           <span className="font-semibold text-white text-xs sm:text-sm truncate">
                             {team.teamName}

@@ -841,7 +841,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                             }}
                             className="w-16 shrink-0 text-left cursor-pointer"
                           >
-                            <img src={item.poster} alt="" className="w-16 h-24 object-cover rounded-lg bg-white/5" />
+                            <img src={item.poster} alt={item.title} className="w-16 h-24 object-cover rounded-lg bg-white/5" />
                             <span className="mt-1 block text-[10px] text-zinc-300 line-clamp-2">{item.title}</span>
                           </button>
                         ))}

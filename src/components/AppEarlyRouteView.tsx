@@ -147,7 +147,7 @@ interface AppEarlyRouteViewProps {
   onSubmitGuestPin: (pin: string) => void;
   onLeaveRoom: () => void;
   onCancelMediaExtraction: () => void;
-  onSyncPlayerAction: (type: any, patch: any) => void;
+  onSyncPlayerAction: (type: string, patch: Record<string, unknown>) => void;
   onSelectTrack: (trackIndex: number, seekSec?: number) => void;
   onPromoteCloudStreamToNative: (rawUrl: string) => void;
   onPrevEpisode: () => void;

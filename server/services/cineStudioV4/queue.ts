@@ -38,7 +38,7 @@ async function archiveMetadata(job:Job){
  await db.query('INSERT INTO cinestudio_v4_results VALUES ($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET updated_ms=excluded.updated_ms,result=excluded.result WHERE cinestudio_v4_results.updated_ms<=excluded.updated_ms',[job.id,job.owner,job.updated,present(job)]);
 }
 export function archive(job:Job){
- void archiveMetadata(structuredClone(job)).catch(()=>console.warn('CineStudio V4: metadatos conservados solo en disco'));
+ void archiveMetadata(structuredClone(job)).catch(()=>{if(process.env.NODE_ENV!=='production')console.warn('CineStudio V4: metadatos conservados solo en disco')});
 }
 let active:{id:string; ctrl:AbortController}|undefined;
 let busy=false;

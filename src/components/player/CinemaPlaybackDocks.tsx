@@ -5,6 +5,14 @@ import type {
   ProviderSeriesEpisodeItem,
   ProviderSeriesInfoResult,
 } from '../../types/providers';
+import type { ActiveSportsMatchMeta } from '../../hooks/useLiveSportsMatchDetails';
+import type { ActiveMovieContext } from '../MoviePlaybackDock';
+import type {
+  SpanishTdtChannel,
+  CatalogMovie,
+  TvEpisodeItem,
+  TvSeriesDetails,
+} from '../../typesMediaAndSports';
 import { pickLang } from '../../utils/i18n';
 import { resolveTrackLang } from './trackLabelUtils';
 import { triggerHaptic } from '../../utils/haptics';
@@ -38,26 +46,26 @@ export interface CinemaPlaybackDocksProps {
   isPlayerActive: boolean;
   isExtracting?: boolean;
   extractionError: string | null;
-  activeSportsMatch: any;
+  activeSportsMatch: ActiveSportsMatchMeta | null;
   showLiveMatchDock: boolean;
   activeMatchDetails: any;
   loadingActiveMatchDetails: boolean;
   loadingItemId: string | null;
-  activeMovieContext: any;
+  activeMovieContext: ActiveMovieContext | null;
   isMoviePlaybackDockVisible: boolean;
   isChannelGuideDockVisible: boolean;
-  tdtChannels: any[];
+  tdtChannels: SpanishTdtChannel[];
   onSelectTrack: (trackIndex: number, seekSec?: number) => void;
   onRefreshMatchDetails: (force?: boolean) => void;
   onCloseMatchDock: () => void;
   onShowMatchDock: () => void;
-  onSelectEpisode: (series: any, episode: any, preferLang?: string) => void;
+  onSelectEpisode: (series: TvSeriesDetails, episode: TvEpisodeItem, preferLang?: string) => void;
   onSelectProviderEpisode?: (
     episode: ProviderSeriesEpisodeItem,
     info: ProviderSeriesInfoResult
   ) => void;
-  onSelectMovie: (movieItem: any, preferLang?: string) => void;
-  onSelectChannel: (channel: any, programHint?: string) => void;
+  onSelectMovie: (movieItem: CatalogMovie, preferLang?: string) => void;
+  onSelectChannel: (ch: SpanishTdtChannel, programHint?: string) => void;
   onReopenPlayer: () => void;
   onStopRoomPlayback: () => void;
   onClearExtractionError: () => void;
