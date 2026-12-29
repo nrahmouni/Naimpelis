@@ -181,6 +181,7 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/cinestudio') ||
     req.path.startsWith('/reelsstudio') || req.path.startsWith('/aichat') ||
     req.path.startsWith('/cinetic') || req.path.startsWith('/moneyprinter') ||
+    req.path.startsWith('/world2code') ||
     (Boolean(ENV.externalCatalogApiKey) &&
       (req.path.startsWith('/channel') || req.path.startsWith('/catalog/get_list')));
 
@@ -246,8 +247,24 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/ai', express.json({ limit: '10mb' }));
-app.use('/api/aichat', express.json({ limit: '12mb' })); app.use('/api/world2code', express.json({ limit: '8mb' })); app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
+app.use('/api/aichat', express.json({ limit: '12mb' })); app.use('/api/world2code', express.json({ limit: '384kb' })); app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
+app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (req.path.startsWith('/api/world2code')) {
+    const bodyError = err as { type?: string; status?: number; statusCode?: number };
+    const isTooLarge = bodyError?.type === 'entity.too.large';
+    const isSyntaxError = err instanceof SyntaxError;
+    if (isTooLarge || isSyntaxError) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(isTooLarge ? 413 : 400).json({
+        ok: false,
+        error: 'La petición supera el tamaño permitido o no es JSON válido.',
+      });
+      return;
+    }
+  }
+  next(err);
+});
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api')) return next();
   const existingId = String(req.headers['x-request-id'] || '').trim();
