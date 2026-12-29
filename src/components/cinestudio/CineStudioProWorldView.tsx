@@ -2086,7 +2086,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
               </div>
 
-              <ColabSubtitles isEn={isEn} onImport={() => srtFileInputRef.current?.click()} />
+              <ColabSubtitles movie={movieKey} apply={handleSrtUpload} isEn={isEn} onImport={() => srtFileInputRef.current?.click()} />
 
               {/* Format presets */}
               <div className="space-y-3">

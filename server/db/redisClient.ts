@@ -1370,3 +1370,29 @@ export function getRedisMemoryCacheStats() {
     maxBytes: MAX_MEMORY_CACHE_BYTES,
   };
 }
+
+// One-use grants must never switch to a stale in-memory copy during a Redis outage.
+export async function exchangeExpiringJson(
+  key: string, expected: object | null, next: object | null, ttlSeconds: number
+): Promise<boolean> {
+  const full = buildRedisKey(key);
+  const old = expected === null ? '' : JSON.stringify(expected);
+  const value = next === null ? '' : JSON.stringify(next);
+  if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || Buffer.byteLength(value) > MAX_REDIS_JSON_BYTES) return false;
+  const client = getRedisClient();
+  if (client) {
+    return (await client.eval(`
+      if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end
+      if ARGV[2] == '' then redis.call('DEL', KEYS[1])
+      else redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) end
+      return 1
+    `, 1, full, old, value, ttlSeconds)) === 1;
+  }
+  if (isRedisConfigured()) throw new Error('Redis unavailable');
+  const current = memoryCache.get(full);
+  if ((current && current.expiresAt > Date.now() ? current.raw : '') !== old) return false;
+  if (value) setMemoryCacheEntry(full, value, Date.now() + ttlSeconds * 1000);
+  else deleteMemoryCacheEntry(full);
+  evictExpiredMemoryEntries();
+  return true;
+}

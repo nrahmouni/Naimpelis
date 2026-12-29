@@ -1,3 +1,4 @@
+import { registerColabTransfer } from './colabTransfer.ts';
 import { rememberProbe } from '../services/cineStudioV4/sourceSelection.ts';
 import { ownerKey } from '../services/cineStudioV4/queue.ts';
 import {registerV4} from './cineStudioV4Routes.ts';
@@ -263,6 +264,7 @@ function tokenLabOwner(req: AuthenticatedRequest, res: express.Response): string
 
 export function registerCineStudioRoutes(app: express.Application): void {
   registerV4(app);
+  registerColabTransfer(app);
   registerScreenplayRoutes(app);
 
   app.get(tokenLabPath+'/models',requireLocalAuth,(req:AuthenticatedRequest,res)=>{

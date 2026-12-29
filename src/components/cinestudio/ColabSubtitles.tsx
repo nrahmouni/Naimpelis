@@ -1,9 +1,20 @@
+import { ColabReturn } from './ColabReturn';
 import { ChevronDown } from 'lucide-react';
 
 const notebook =
   'https://colab.research.google.com/github/nrahmouni/Naimpelis/blob/main/public/colab/RiffanTV-Whisper.ipynb';
 
-export function ColabSubtitles({ isEn, onImport }: { isEn: boolean; onImport: () => void }) {
+export function ColabSubtitles({
+  isEn,
+  onImport,
+  movie,
+  apply,
+}: {
+  isEn: boolean;
+  onImport: () => void;
+  movie?: string;
+  apply?: (files: File[]) => Promise<void>;
+}) {
   const t = (es: string, en: string) => (isEn ? en : es);
   return (
     <details className="cs-disclosure">
@@ -36,6 +47,7 @@ export function ColabSubtitles({ isEn, onImport }: { isEn: boolean; onImport: ()
             'Replaces subtitles for the current selection.',
           )}
         </p>
+        {movie && apply && <ColabReturn key={movie} movie={movie} isEn={isEn} apply={apply} />}
         <a className="underline" href="/colab/RiffanTV-Whisper.ipynb" download>
           {t('Descargar el cuaderno para subirlo manualmente', 'Download the notebook for manual upload')}
         </a>

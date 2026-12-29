@@ -9,9 +9,15 @@ El primer producto es un Pack Viral verificable. Una sola operación de usuario 
 ### Lo probado y lo pendiente
 
 - El prototipo incluye el cuaderno público reproducible en public/colab/RiffanTV-Whisper.ipynb, el panel de CineStudio y la importación de varios SRT/VTT. El enlace directo de la interfaz apunta al archivo en main y requiere que se publique allí. El archivo descargable permite la carga manual.
-- Whisper small en CPU transcribió voz sintética en Colab con un desplazamiento de 135 s. Se simuló la entrada de archivo en esa prueba. Quedan por validar la carga interactiva de un archivo real, la descarga, el retorno a producción y CUDA. El prototipo no hace llamadas VPS → Google.
-- En la cuenta revisada había cero unidades, CPU activa y T4 seleccionable. G4, H100, A100 y L4 aparecían bloqueadas. Comprobar el plan de Google One en la misma cuenta y región antes de planificar capacidad. Las unidades no equivalen a horas fijas. No habilitar facturación, saldo adicional ni Colab Enterprise.
+- Whisper small en CPU transcribió voz sintética en Colab con un desplazamiento de 135 s. Se simuló la entrada de archivo en esa prueba. Quedan por validar la carga interactiva de un archivo real, la descarga, el retorno a producción y CUDA. El VPS no inicia sesiones en Google. El cuaderno puede enviar el SRT al VPS por HTTPS de forma opcional.
+- La segunda cuenta confirmó Google AI Pro y permitió seleccionar G4, A100, L4 y T4. La primera solo permitía T4 entre las GPU. Comprobar el plan de Google One en la misma cuenta y región antes de planificar capacidad. Las unidades no equivalen a horas fijas. No habilitar facturación, saldo adicional ni Colab Enterprise.
 - El vídeo muestra un cliente MCP. Puede servir para pruebas asistidas por el propietario. No se conectará a usuarios de AIChat ni se concederá permiso para ejecutar código libre en producción.
+
+## Recepción implementada
+
+Después de transcribir, seleccionar «Recibir desde Colab» en CineStudio. Activar la última celda del cuaderno y pegar el código en el campo oculto. La celda envía solo el SRT al dominio de RiffanTV. Pulsar «Comprobar», revisar y aplicar. No guardar el código en la celda.
+
+POST /api/cinestudio/colab/transfer requiere propietario y vincula el envío con la película o episodio. POST /api/cinestudio/colab/return acepta un SRT de Whisper de hasta 512 KiB con un código de un uso de cinco minutos. La entrega se conserva diez minutos o hasta su eliminación. Redis debe estar disponible si se configura. Sin Redis se usa memoria de un único proceso. La carga manual sigue disponible.
 
 ## Flujo propuesto
 
