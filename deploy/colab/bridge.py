@@ -78,12 +78,13 @@ class Handler(BaseHTTPRequestHandler):
 def start():
     with HTTPServer(('127.0.0.1',PORT),Handler) as server,tempfile.TemporaryDirectory(dir='/run') as private:
         os.environ.update(PYTHONPATH=str(ROOT),PYTHON_KEYRING_BACKEND='sessionring.Session',RIFFAN_TMP=private)
-        cli('new','--gpu','L4')
+        from startup import allocate,status
+        allocate(cli)
         try:
             source=''.join(json.loads((ROOT/'lab.ipynb').read_text())['cells'][0]['source'])
             source=source.split("    run('npm'")[0].replace('modelo = "Coder"','modelo = selected')
             cli('exec','--timeout','90',input='setup='+repr(source)+'\n',text=True,timeout=120)
-            print('Listo. Elige Google Colab en OpenCode. Ctrl+C para terminar.')
+            status('Listo. Elige Google Colab en OpenCode. Ctrl+C para terminar.')
             server.timeout=5
             end=time.monotonic()+3600
             idle=time.monotonic()+600
