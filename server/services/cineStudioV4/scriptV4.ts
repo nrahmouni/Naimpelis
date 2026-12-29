@@ -1,4 +1,5 @@
 import {
+  CINESTUDIO_V4_MIN_CLIP_SEC,
   beatPurpose,
   partArc,
   validateCineStudioV4Script,
@@ -141,13 +142,13 @@ export function buildCineStudioV4Script(options: {
       clipCount: input.clipCount,
       clipDurationSec: input.clipDurationSec,
       minDurationSec: 55,
-      minClipDurationSec: 40,
+      minClipDurationSec: CINESTUDIO_V4_MIN_CLIP_SEC,
       voiceId: input.voiceId,
       framing: input.framing,
       musicMood: input.musicMood,
     },
     narrativeThread: {
-      centralQuestion: firstHook.length >= 8 ? firstHook : firstHook + ' ahora mismo',
+      centralQuestion: firstHook.length >= 8 ? firstHook : (parts[0]?.openLoop || firstHook),
       coldOpen: (parts[0]?.beats[0]?.narration || firstHook).slice(0, 180),
       promise: (parts.at(-1)?.cliffhanger || 'Cada parte deja una decisión abierta').slice(0, 180),
       ...(plotContext?.tagline || plotContext?.overview

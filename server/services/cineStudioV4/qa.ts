@@ -9,6 +9,101 @@ export function measurements(stderr: string) {
   return JSON.parse(match[0]) as Record<string, string>;
 }
 
+export interface BlackEvent {
+  start: number;
+}
+
+/** Eventos `black_start:` emitidos por blackdetect en el pase de validación. */
+export function blackEvents(stderr: string): BlackEvent[] {
+  const events: BlackEvent[] = [];
+  for (const m of stderr.matchAll(/black_start:\s*([0-9]+(?:\.[0-9]+)?)/g)) {
+    events.push({ start: Number(m[1]) });
+  }
+  return events;
+}
+
+export interface AssProblem {
+  style: string;
+  check: 'fontsize' | 'safeZone';
+  message: string;
+}
+
+/**
+ * Inspecta legibilidad de subtítulos .ass (estilos Speech y Hook).
+ *
+ * Convención ASS/Aegisub documentada:
+ *   - PlayResY define el alto de referencia en px.
+ *   - Alignment es el campo 18 del estilo (numpad):
+ *     1 bottom-left, 2 bottom-center, 3 bottom-right,
+ *     4 mid-left, 5 mid-center, 6 mid-right,
+ *     7 top-left, 8 top-center, 9 top-right.
+ *   - MarginV es el campo 21 y se mide desde el borde de anclaje:
+ *     alignments 7/8/9 → desde el borde superior;
+ *     alignments 1/2/3 → desde el borde inferior;
+ *     alignments 4/5/6 → centro vertical.
+ *   - Alto de la caja de texto ≈ Fontsize (una línea).
+ * Zona segura vertical: [55 %, 82 %] de PlayResY; la caja debe quedar contenida.
+ */
+export function inspectAss(assText: string): AssProblem[] {
+  const problems: AssProblem[] = [];
+  const playResYMatch = assText.match(/^\s*PlayResY:\s*([0-9]+)/im);
+  const playResY = playResYMatch ? Number(playResYMatch[1]) : 1920;
+  const zoneTop = 0.55 * playResY;
+  const zoneBottom = 0.82 * playResY;
+
+  // Estilos "activos" = referenciados por al menos un Dialogue.
+  // Si no hay Dialogues, se evalúan todos los estilos declarados.
+  const usedStyles = new Set<string>();
+  for (const line of assText.split(/\r?\n/)) {
+    if (line.startsWith('Dialogue: ')) {
+      const parts = line.split(',');
+      if (parts.length > 3) usedStyles.add(parts[3].trim());
+    }
+  }
+  const isActive = (name: string) =>
+    usedStyles.size === 0 || usedStyles.has(name);
+
+  for (const line of assText.split(/\r?\n/)) {
+    if (!line.startsWith('Style: ')) continue;
+    const parts = line.slice(7).split(',');
+    const name = parts[0]?.trim();
+    if (name !== 'Speech' && name !== 'Hook') continue;
+    if (!isActive(name)) continue;
+
+    const fontsize = Number(parts[2]);
+    const alignment = Number(parts[18]);
+    const marginV = Number(parts[21]);
+
+    if (Number.isFinite(fontsize) && fontsize < 44) {
+      problems.push({
+        style: name,
+        check: 'fontsize',
+        message: `Estilo ${name}: Fontsize ${fontsize} < 44 px`,
+      });
+    }
+
+    if (Number.isFinite(fontsize) && Number.isFinite(alignment) && Number.isFinite(marginV)) {
+      let top: number;
+      if (alignment >= 7 && alignment <= 9) {
+        top = marginV; // anclado arriba
+      } else if (alignment >= 1 && alignment <= 3) {
+        top = playResY - marginV - fontsize; // anclado abajo
+      } else {
+        top = playResY / 2 - fontsize / 2; // centrado verticalmente
+      }
+      const bottom = top + fontsize;
+      if (top < zoneTop - 1e-6 || bottom > zoneBottom + 1e-6) {
+        problems.push({
+          style: name,
+          check: 'safeZone',
+          message: `Estilo ${name}: caja vertical [${top.toFixed(0)}, ${bottom.toFixed(0)}] fuera de zona segura [${zoneTop.toFixed(0)}, ${zoneBottom.toFixed(0)}]`,
+        });
+      }
+    }
+  }
+  return problems;
+}
+
 export async function validate(file: string, minMs: number, signal?: AbortSignal): Promise<QualityReport> {
   const { video: v, audio: a } = await inspect(file, signal);
   const errors: string[] = [];
@@ -45,16 +140,17 @@ export async function validate(file: string, minMs: number, signal?: AbortSignal
   } finally {
     await fd.close();
   }
-  // Inspect the film area independently of the caption and title.
+  // Pase único sobre el frame completo reescalado: negro, congelado y silencio.
+  // -af loudness sigue midiendo loudnorm en el mismo pase (measurements lee su JSON).
   const { stderr } = await ffmpeg(
     [
       '-xerror',
       '-i',
       file,
       '-vf',
-      'crop=900:300:90:714,scale=180:60,blackdetect=d=0.25:pix_th=0.05,freezedetect=n=-55dB:d=3.5',
+      'scale=270:480,blackdetect=d=0.6:pix_th=0.03,freezedetect=n=-55dB:d=3.5',
       '-af',
-      loudness,
+      `${loudness},silencedetect=n=-55dB:d=2.5`,
       '-f',
       'null',
       '-',
@@ -62,7 +158,10 @@ export async function validate(file: string, minMs: number, signal?: AbortSignal
     signal,
   );
   if (stderr.includes('black_start:')) errors.push('black');
+  // Negro explícito en el primer segundo (t < 1.0 s).
+  if (blackEvents(stderr).some((e) => e.start < 1.0)) errors.push('black_start');
   if (stderr.includes('lavfi.freezedetect.freeze_start')) errors.push('freeze');
+  if (/silence_start:/.test(stderr)) errors.push('silence');
   const m = measurements(stderr);
   if (!(Math.abs(Number(m.input_i) + 14) <= 1.5)) errors.push('loudness');
   if (!(Number(m.input_tp) <= -1)) errors.push('peak');

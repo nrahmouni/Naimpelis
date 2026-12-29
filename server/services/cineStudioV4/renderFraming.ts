@@ -153,17 +153,65 @@ export function safeZoom(points: number[][]) {
   return `crop=trunc(iw*0.43)*2:trunc(ih*0.43)*2:iw*${left.toFixed(5)}:ih*${top.toFixed(5)},`;
 }
 
-export async function smartZoom(file: string, shots: Shot[], signal: AbortSignal) {
-  if (!isAbsolute(file)) return [];
+/**
+ * Recorte vertical 9:16 real cuando el origen es más ancho que alto.
+ * Usa el centro normalizado del sujeto (mismo consenso que `safeZoom`) para
+ * centrar el crop sin temblores. Si el origen ya es vertical o no hay sujeto
+ * fiable devuelve '' (se mantiene el encuadre híbrido con fondo difuminado).
+ */
+export function verticalCrop(points: number[][], sourceRatio: number): string {
+  if (!(sourceRatio >= 1.2)) return '';
+  if (
+    points.length < 2 ||
+    points.some(
+      (p) =>
+        !Array.isArray(p) ||
+        p.length !== 4 ||
+        !p.every(Number.isFinite) ||
+        p[0] < 0 ||
+        p[0] > 1 ||
+        p[1] < 0 ||
+        p[1] > 1 ||
+        p[2] <= 0 ||
+        p[3] <= 0,
+    )
+  )
+    return '';
+  const sortedX = points.map((p) => p[0]).sort((a, b) => a - b);
+  const cx = sortedX[Math.floor(sortedX.length / 2)];
+  // Ancho del crop 9:16 en fracción del alto → en fracción del ancho es (9/16)/ratio.
+  const cropW = Math.min(1, 9 / 16 / sourceRatio);
+  const minX = Math.max(0, Math.min(1 - cropW, cx - cropW / 2));
+  return (
+    `crop=w='trunc(ih*9/16)/2*2':h='trunc(ih/2)*2':` +
+    `x='trunc(min(max(iw*${minX.toFixed(5)},0),iw-ih*9/16))':y='trunc((ih-trunc(ih/2)*2)/2)',`
+  );
+}
+
+/** Anade un micro-zoom de acercamiento 1.0 → 1.06 por toma, centrado. */
+export function microZoom(durationMs: number): string {
+  const frames = Math.max(1, Math.round((durationMs / 1000) * 30));
+  return (
+    `zoompan=z='min(1.06,1+0.06*on/${frames})':` +
+    `x='trunc((iw-iw/zoom)/2)/2*2':y='trunc((ih-ih/zoom)/2)/2*2':d=1:s=1080x1920:fps=30,`
+  );
+}
+
+export async function framingDetection(file: string, shots: Shot[], signal: AbortSignal) {
+  if (!isAbsolute(file)) return [] as number[][][];
   try {
     const { stdout } = await promisify(execFile)(
       process.env.CINESTUDIO_V4_PYTHON || 'python3',
       ['-c', detector, file, JSON.stringify(shots.map((s) => [s.startMs, s.durationMs]))],
       { signal, timeout: 60000, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, encoding: 'utf8' },
     );
-    return (JSON.parse(stdout) as number[][][]).map(safeZoom);
+    return JSON.parse(stdout) as number[][][];
   } catch {
     signal.throwIfAborted();
-    return [];
+    return [] as number[][][];
   }
+}
+
+export async function smartZoom(file: string, shots: Shot[], signal: AbortSignal) {
+  return (await framingDetection(file, shots, signal)).map(safeZoom);
 }

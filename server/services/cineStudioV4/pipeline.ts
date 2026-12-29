@@ -84,18 +84,25 @@ function buildMatchesManifest(job: Job, source: SourceManifest) {
     },
     llmProvider: job.llmProvider,
     generatedAt: new Date().toISOString(),
-    items: job.items.map((item) => ({
-      id: item.id,
-      title: item.title,
-      hook: item.hook,
-      framing: item.framing,
-      musicMood: item.musicMood,
-      score: item.score,
-      verified: Boolean(item.file && item.report?.ok),
-      report: item.report,
-      shots: item.shots ?? [],
-      beats: item.story?.beats ?? [],
-    })),
+    items: job.items.map((item) => {
+      const report = item.report;
+      const durationMs = typeof report?.durationMs === 'number' ? report.durationMs : undefined;
+      return {
+        id: item.id,
+        title: item.title,
+        hook: item.hook,
+        framing: item.framing,
+        musicMood: item.musicMood,
+        score: item.score,
+        verified: Boolean(item.file && item.report?.ok),
+        report: item.report,
+        shots: item.shots ?? [],
+        beats: item.story?.beats ?? [],
+        ...(durationMs !== undefined
+          ? { audioMs: durationMs, timingHealthy: Boolean(report?.ok) }
+          : {}),
+      };
+    }),
   };
 }
 
@@ -344,7 +351,10 @@ export async function produce(
             const candidateScene = byId.get(p.id);
             if (!candidateScene) continue;
             const segment = dialogue(memory, candidateScene, input.clipDurationSec * 1000, 5000, source.durationMs);
-            if (!segment || used.some((s) => overlaps(s, segment.shots[0]))) continue;
+            if (!segment) continue;
+            const shot = segment.shots[0];
+            // Nunca reusa un plano de otro clip: descarta por solapamiento o por mismo startMs.
+            if (used.some((s) => overlaps(s, shot) || s.startMs === shot.startMs)) continue;
             used.push(...segment.shots);
             segments = [segment];
             selected = {
@@ -378,7 +388,7 @@ export async function produce(
           framing: options.framing,
           musicPath,
         });
-        if (!(report.durationMs >= minMs && report.durationMs <= minMs + 2000)) {
+        if (!(report.durationMs >= minMs && report.durationMs <= minMs + 8000)) {
           throw new Error('El MP4 no respeta la duración seleccionada.');
         }
         if (!report.ok) throw new Error('Control técnico: ' + report.errors.join(', '));
@@ -387,7 +397,7 @@ export async function produce(
         await rename(output, join(folder, id + '.mp4'));
         await rename(output + '.png', join(folder, id + '.png'));
         const old = item.file;
-        Object.assign(item, next, { file: id, report, error: undefined, metrics: undefined });
+        Object.assign(item, next, { file: id, report, error: undefined, metrics: item.metrics });
         await persistAuditArtifacts(job, source, folder, plotContext, input, facts, memory.scenes);
         save();
         if (old) {

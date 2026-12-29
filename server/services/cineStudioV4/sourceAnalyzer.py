@@ -4,6 +4,18 @@ import sys
 from pathlib import Path
 
 
+def normalize_cuts(values):
+    """Sorted, deduplicated interior cut times (min 250 ms apart)."""
+    cuts = []
+    for value in sorted({max(0, int(round(float(value)))) for value in values}):
+        if value <= 0:
+            continue
+        if cuts and value - cuts[-1] < 250:
+            continue
+        cuts.append(value)
+    return cuts
+
+
 def analyze(video, language, model_path):
     import cv2
     from scenedetect import AdaptiveDetector, SceneManager, open_video
@@ -13,7 +25,11 @@ def analyze(video, language, model_path):
     manager = SceneManager()
     manager.add_detector(AdaptiveDetector(min_scene_len=max(1, round(0.8 * stream.frame_rate))))
     manager.detect_scenes(video=stream, show_progress=False)
-    cuts = [round(start.get_seconds() * 1000) for start, _ in manager.get_scene_list() if start.get_frames() > 0]
+    cuts = normalize_cuts(
+        round(start.get_seconds() * 1000)
+        for start, _ in manager.get_scene_list()
+        if start.get_frames() > 0
+    )
     cues = []
     if model_path:
         from faster_whisper import WhisperModel
@@ -36,4 +52,17 @@ def analyze(video, language, model_path):
 
 
 if __name__ == "__main__":
-    print(json.dumps(analyze(*sys.argv[1:]), ensure_ascii=False))
+    if len(sys.argv) < 2 or not Path(sys.argv[1]).is_file():
+        raise SystemExit("usage: sourceAnalyzer.py <video> [language] [whisper_model_dir]")
+    language = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else "es"
+    model_path = sys.argv[3] if len(sys.argv) > 3 else ""
+    result = analyze(sys.argv[1], language, model_path)
+    cuts = normalize_cuts(result.get("cuts") or [])
+    cues = [
+        cue
+        for cue in (result.get("cues") or [])
+        if isinstance(cue, dict)
+        and 0 <= cue.get("startMs", -1) < cue.get("endMs", -1)
+        and str(cue.get("text", "")).strip()
+    ]
+    print(json.dumps({"cuts": cuts, "cues": cues}, ensure_ascii=False))

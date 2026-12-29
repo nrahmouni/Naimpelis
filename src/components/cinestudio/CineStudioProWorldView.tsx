@@ -2288,6 +2288,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         className="cs-select"
                         value={reframeMode}
                         onChange={(e) => setReframeMode(e.target.value as CineStudioReframeMode)}
+                        disabled={studioV4.enabled && videosView !== 'manual'}
                       >
                         {REFRAME_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
@@ -2295,6 +2296,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           </option>
                         ))}
                       </select>
+                      <span className="block text-xs text-zinc-400">
+                        {t('Disponible en edición manual', 'Available in manual editing')}
+                      </span>
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold text-zinc-400">{t('Subtítulos', 'Subtitles')}</label>
@@ -2304,6 +2308,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         onChange={(e) =>
                           setSubtitlePreset(e.target.value as CineStudioSubtitlePreset)
                         }
+                        disabled={studioV4.enabled && videosView !== 'manual'}
                       >
                         {SUBTITLE_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
@@ -2311,6 +2316,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           </option>
                         ))}
                       </select>
+                      <span className="block text-xs text-zinc-400">
+                        {t('Disponible en edición manual', 'Available in manual editing')}
+                      </span>
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold text-zinc-400">{t('Música ambiental', 'Background music')}</label>
@@ -2318,6 +2326,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         className="cs-select"
                         value={musicMood}
                         onChange={(e) => setMusicMood(e.target.value as CineStudioMusicMood)}
+                        disabled={studioV4.enabled && videosView !== 'manual'}
                       >
                         {MUSIC_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
@@ -2325,6 +2334,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           </option>
                         ))}
                       </select>
+                      <span className="block text-xs text-zinc-400">
+                        {t('Disponible en edición manual', 'Available in manual editing')}
+                      </span>
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold text-zinc-400">{t('Resolución', 'Resolution')}</label>
@@ -2332,16 +2344,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         className="cs-select"
                         value={resolution}
                         onChange={(e) => setResolution(e.target.value as CineStudioResolution)}
+                        disabled={studioV4.enabled && videosView !== 'manual'}
                       >
                         <option value="720p">{t('720×1280 (Rápido · Recomendado)', '720×1280 (Fast · Recommended)')}</option>
                         <option value="1080p">1080×1920 (Full HD)</option>
                       </select>
+                      <span className="block text-xs text-zinc-400">
+                        {t('Disponible en edición manual', 'Available in manual editing')}
+                      </span>
                     </div>
                       <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={sfxEnabled}
                           onChange={(e) => setSfxEnabled(e.target.checked)}
+                          disabled={studioV4.enabled && videosView !== 'manual'}
                         />
                         <span>{t('Efectos de sonido (impactos y transiciones SFX)', 'Sound effects (impacts & SFX transitions)')}</span>
                       </label>
@@ -2357,6 +2374,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         onNotify={notify}
                       />
                     </div>
+                    <span className="block text-xs text-zinc-400 mt-1">
+                      {t('Disponible en edición manual', 'Available in manual editing')}
+                    </span>
                     </fieldset>
                     <fieldset className="cs-settings-group">
                       <legend>{t('Publicación', 'Publishing')}</legend>

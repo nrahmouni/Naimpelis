@@ -21,14 +21,20 @@ import {
 } from './selectiveFetch.ts';
 
 const run = promisify(execFile);
-import { isAllowedCineStudioProvider, priority, providers } from './sourcePriority.ts';
+import { isAllowedCineStudioProvider, isInternalVodCandidate, priority, providerLabel } from './sourcePriority.ts';
 
 export function eligibleCandidates(candidates: Candidate[], input: Input) {
   const res = (c: Candidate) => Number(c.quality?.match(/\d{3,4}/)?.[0] ?? 0);
   return candidates
     .filter((c) => {
       if (!isAllowedCineStudioProvider(c)) return false;
-      if (detectVodAudioLanguage(c.resolvedLang, c.label) !== input.preferLang.toUpperCase()) return false;
+      const detected = detectVodAudioLanguage(c.resolvedLang, c.label);
+      if (detected !== input.preferLang.toUpperCase()) {
+        // Los proveedores VOD internos suelen etiquetar el audio como AR/sin idioma:
+        // el idioma real se valida luego con ffprobe + chooseAudio. Un idioma
+        // declarado y distinto (p. ej. "Latino" cuando se pide ES) sí se descarta.
+        if (!(isInternalVodCandidate(c) && !detected)) return false;
+      }
       const episode = c.label?.match(/\bS?(\d{1,2})[xE](\d{1,3})\b/i);
       if (
         episode &&
@@ -40,6 +46,41 @@ export function eligibleCandidates(candidates: Candidate[], input: Input) {
     })
     .sort((a, b) => priority(a) - priority(b) || res(b) - res(a));
 }
+
+/** Los VOD internos se sirven sin remux y con `raw=1` para que ffprobe/ffmpeg vean duración real y seek. */
+function withInternalVodRaw(candidate: Candidate): string {
+  if (!isInternalVodCandidate(candidate)) return candidate.streamUrl;
+  try {
+    const url = new URL(candidate.streamUrl);
+    if (
+      /^\/api\/(?:providers\/(?:vod|series-stream)|belix\/vod)\//i.test(url.pathname) &&
+      !/\.m3u8$/i.test(url.pathname)
+    ) {
+      url.searchParams.delete('remux');
+      url.searchParams.set('raw', '1');
+    }
+    return url.href;
+  } catch {
+    return candidate.streamUrl;
+  }
+}
+
+/** Traduce el stderr de ffprobe/ffmpeg en un motivo corto y útil para el usuario. */
+export function describeProbeError(raw: string): string {
+  const text = String(raw || '');
+  const upstream = text.match(/Upstream HTTP (\d{3})/i);
+  if (upstream) return 'HTTP ' + upstream[1] + ' del origen';
+  const status = text.match(/Server returned (\d{3})/i);
+  if (status) return 'HTTP ' + status[1];
+  const http = text.match(/HTTP error (\d{3})/i);
+  if (http) return 'HTTP ' + http[1];
+  if (/timed? ?out|timeout/i.test(text)) return 'tiempo agotado';
+  if (/No such file|404 Not Found|E=HTTP/i.test(text)) return 'origen no disponible';
+  return 'conexión fallida';
+}
+
+/** Tope de descarga íntegra para fuentes sin seek: por encima no merece la pena en esta VPS. */
+export const MAX_SEQUENTIAL_BYTES = 6 * 1024 ** 3;
 
 interface Stream {
   index: number;
@@ -173,17 +214,22 @@ export async function prepareSource(
       yield c;
     }
   }
+  /** Candidato con la URL normalizada (raw=1 en VOD internos) y su etiqueta legible. */
+  const normalized = (c: Candidate): Candidate => {
+    const streamUrl = withInternalVodRaw(c);
+    return streamUrl === c.streamUrl ? c : { ...c, streamUrl };
+  };
   async function* sourceCandidates(): AsyncGenerator<Candidate> {
-    if (saved.manual && cached.includes(saved.manual)) yield* unique([saved.manual]);
+    if (saved.manual && cached.includes(saved.manual)) yield* unique([normalized(saved.manual)]);
     report('Buscando fuentes · ' + language, 3);
     const quick = cached.length ? cached : eligibleCandidates((await resolve(false)).candidates, input);
     // Only the highest ranked provider can safely skip a full discovery pass.
-    yield* unique(quick.filter((c) => priority(c) === 0));
+    yield* unique(quick.filter((c) => priority(c) === 0).map(normalized));
     signal.throwIfAborted();
     report('Comparando BingeTrix, Movidy, GnulaHD, SeriesMetro y Belix · ' + language, 3);
     const refreshed = await resolve(true);
     signal.throwIfAborted();
-    yield* unique(eligibleCandidates([...quick, ...refreshed.candidates], input));
+    yield* unique(eligibleCandidates([...quick, ...refreshed.candidates], input).map(normalized));
   }
   type ProbedCandidate = {
     candidate: Candidate;
@@ -206,10 +252,6 @@ export async function prepareSource(
       const durationMsFull = Math.round(seconds * 1000);
       const srt = input.timedSubtitlesText?.trim() || '';
       const longSource = durationMsFull >= 60_000;
-      if (longSource && !seekable) {
-        failures.push(provider + ' sin seek/range');
-        return null;
-      }
       if (longSource && !srt) {
         failures.push('falta SRT para descarga selectiva');
         return null;
@@ -224,6 +266,11 @@ export async function prepareSource(
           srt &&
           windows.length,
       );
+      if (longSource && !selective) {
+        // Sin descarga selectiva habría que bajarse la película completa: no es viable aquí.
+        failures.push(provider + (seekable ? ' sin descarga selectiva' : ' sin seek/range'));
+        return null;
+      }
       if (selective) {
         step = 'descarga selectiva';
         report(provider + ' · SRT sincronizado · ' + windows.length + ' ventanas', 4);
@@ -239,12 +286,13 @@ export async function prepareSource(
           provider,
           refreshInputArgs: async () => {
             const refreshed = eligibleCandidates((await resolve(true)).candidates, input);
+            // Preferir una fuente viva: nunca reutilizar sin comprobar la URL original caducada.
             const next =
               refreshed.find((item) => item.label === c.label && item.resolvedLang === c.resolvedLang) ??
               refreshed.find((item) => priority(item) === priority(c)) ??
               refreshed[0];
             if (!next) return args;
-            const nextUrl = new URL(next.streamUrl);
+            const nextUrl = new URL(withInternalVodRaw(next));
             const local =
               nextUrl.origin === new URL(getLocalOrigin()).origin && nextUrl.pathname.startsWith('/api/');
             if (!local && !(await validateSafeOutboundUrl(nextUrl.href)).safe) return args;
@@ -272,7 +320,7 @@ export async function prepareSource(
           path,
           fingerprint,
           durationMs,
-          provider: providers[priority(c)],
+          provider: providerLabel(c),
           language: input.preferLang,
           audioIndex: 1,
           selective: true,
@@ -313,7 +361,7 @@ export async function prepareSource(
         path,
         fingerprint,
         durationMs,
-        provider: providers[priority(c)],
+        provider: providerLabel(c),
         language: input.preferLang,
         audioIndex: 1,
       };
@@ -332,7 +380,7 @@ export async function prepareSource(
 
   for await (const c of sourceCandidates()) {
     signal.throwIfAborted();
-    const provider = providers[priority(c)];
+    const provider = providerLabel(c);
     report(provider + ' · Comprobando vídeo y audio ' + language + ' · intento ' + attempted.size, 3);
     try {
       const url = new URL(c.streamUrl);
@@ -389,9 +437,18 @@ export async function prepareSource(
         continue;
       const { bavail, bsize } = await statfs(dir);
       const allowance = Math.floor(bavail * bsize - Math.max(bavail * bsize * 0.2, 256 * 1024 ** 2));
-      const neededSec = seconds >= 60 ? sourceWindowBudgetMs(input, Math.round(seconds * 1000)) / 1000 : seconds;
-      if (allowance < (neededSec * (Number(format.bit_rate) || 2_000_000)) / 8) {
+      const bitrate = Number(format.bit_rate) || 2_000_000;
+      const longSource = seconds >= 60;
+      // Con descarga selectiva solo se bajan las ventanas del SRT (más margen de disco extra),
+      // nunca la película entera; para fuentes cortas/sin SRT se exige la descarga completa.
+      const hasSrt = Boolean(input.timedSubtitlesText?.trim());
+      const neededBytes = longSource && hasSrt
+        ? Math.ceil((sourceWindowBudgetMs(input, Math.round(seconds * 1000)) / 1000) * bitrate / 8) +
+          256 * 1024 ** 2
+        : Math.ceil(seconds * bitrate / 8);
+      if (allowance < neededBytes) {
         lowDisk = true;
+        failures.push(provider + ' no cabe en disco');
         continue;
       }
       report(provider + ' · Comprobando seek/range', 3);
@@ -423,10 +480,26 @@ export async function prepareSource(
       if (ready) return ready;
     } catch (e) {
       signal.throwIfAborted();
-      failures.push(provider + ' conexión fallida');
+      failures.push(provider + ' ' + describeProbeError(e instanceof Error ? e.message : ''));
     }
   }
+  // Plan B: los espejos pueden no ofrecer seek, pero sí permitir una descarga corta y completa.
   if (sequentialFallback.length) {
+    for (const probed of sequentialFallback) {
+      signal.throwIfAborted();
+      // Solo tiene sentido para piezas cortas que quepan en el presupuesto real de disco.
+      if (probed.seconds > 60 || probed.allowance <= 0) {
+        failures.push(probed.provider + ' sin seek y demasiado grande');
+        continue;
+      }
+      const bytes = Math.ceil(probed.seconds * (Number(2_000_000) / 8));
+      if (bytes > MAX_SEQUENTIAL_BYTES) {
+        failures.push(probed.provider + ' sin seek y demasiado grande');
+        continue;
+      }
+      const ready = await materialize({ ...probed, seekable: false, rangeSupported: false });
+      if (ready) return ready;
+    }
     failures.push('ningún espejo permite seek/range; no se descarga la película entera');
   }
   throw new Error(

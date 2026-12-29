@@ -7,12 +7,28 @@ import {
 } from './cineStudioV4Schema.ts';
 
 function sample(): CineStudioV4Script {
+  // Frases determinísticas de 8-18 palabras, únicas entre bloques, para cumplir
+  // LONG_SENTENCE/THIN_BEAT sin romper PART_THIN (5 bloques x 18 = 90 < 103 mínimo,
+  // por eso se usan 6 bloques: 5x17 + 1x18 = 103 palabras >= 103).
+  const BANK = 'casa puerta llave luz sombra pasillo voz cerrojo grupo escalera escombros silencio mano hombro corre sale entra cierra abre gira mira oye dice piensa sabe ve siente camina lleva toma pone sigue vuelve queda nada algo alguien nunca siempre ahora ya aún antes mientras luego porque si no tal cual cada ambos todos ninguno alguno uno dos tres cuatro cinco seis siete ocho nueve diez'.split(' ');
+  let bi = 0;
+  const used = new Set<string>();
+  function phrase(n: number): string {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const words = Array.from({ length: n }, () => BANK[(bi++) % BANK.length]);
+      const s = words.join(' ');
+      if (!used.has(s)) { used.add(s); return s; }
+    }
+    return 'frase ' + used.size;
+  }
+  const counts = [17, 17, 17, 17, 18, 17];
   const beats = (part: number) =>
-    Array.from({ length: 5 }, (_, i) => ({
-      ids: ['s' + part + i],
-      narration: `En la parte ${part}, el bloque ${i + 1} cambia lo que el espectador cree, revela una consecuencia nueva y sube el riesgo real de la historia.`,
-      purpose: (i === 0 ? 'hook' : i === 4 ? 'cliffhanger' : 'conflict') as 'hook' | 'cliffhanger' | 'conflict',
+    Array.from({ length: 6 }, (_, i) => ({
+      ids: ['s' + part + (i % 5)],
+      narration: phrase(counts[i]),
+      purpose: (i === 0 ? 'hook' : i === 5 ? 'cliffhanger' : 'conflict') as 'hook' | 'cliffhanger' | 'conflict',
     }));
+  const hooks = ['Nadie sale limpio', 'La puerta se cierra', 'Algo acecha en la oscuridad', 'Nadie confía en nadie', 'La verdad duele más'];
   return {
     schemaVersion: '4.0',
     engine: 'cinestudio-v4',
@@ -41,12 +57,12 @@ function sample(): CineStudioV4Script {
       id: 'part-' + (i + 1),
       part: i + 1,
       title: 'La decisión ' + (i + 1),
-      hook: 'Nadie sale limpio',
+      hook: hooks[i],
       copy: 'El riesgo sube y la salida se estrecha #cine #thriller',
       targetDurationSec: 55,
       measuredDurationMs: 56000,
       arc: i === 0 ? 'cold_open' : i === 4 ? 'resolution' : 'rise',
-      openLoop: 'Todavía no sabemos quién traicionó al grupo',
+      openLoop: 'La parte ' + (i + 1) + ' deja una decisión imposible abierta',
       cliffhanger: 'La siguiente decisión puede costar una vida',
       beats: beats(i + 1),
     })),

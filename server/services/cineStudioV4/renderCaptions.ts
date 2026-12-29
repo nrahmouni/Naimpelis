@@ -19,7 +19,7 @@ export function groupWords(words: Cue[]): Cue[] {
     if (
       prev &&
       prevWords.length < 4 &&
-      prev.text.length + cleanText.length < 30 &&
+      prev.text.length + cleanText.length < 24 &&
       !/[.!?…;:]$/u.test(prev.text) &&
       item.startMs - prev.endMs < 350 &&
       item.endMs - prev.startMs < 2200
@@ -151,6 +151,13 @@ function splitLongCaption(rawTokens: string[], maxWidth: number): SubCue[] {
   return result;
 }
 
+const MAX_LINE_CHARS = 28;
+
+/** Tamano de fuente legible en 1080x1920: nunca por debajo de 44 px. */
+export function captionSize(maxLineLen: number): number {
+  return Math.max(44, Math.min(68, Math.floor(1240 / Math.max(1, maxLineLen))));
+}
+
 function lines(raw: string, maxWidth: number) {
   const clean = sanitize(raw);
   if (clean.length <= 24) return clean;
@@ -199,8 +206,8 @@ export function captions(hook: string, cues: Cue[], durationMs: number) {
       const title =
         cleanHook.length <= 53 ? cleanHook : cleanHook.slice(0, 51).replace(/\s+\S*$/, '') + '…';
       const text = hookLines(title);
-      const size = Math.min(60, Math.floor(1130 / Math.max(1, ...text.split('\\N').map((s) => s.length))));
-      ass.push(`Dialogue: 0,0:00:00.00,${time(Math.min(3000, durationMs))},Hook,,0,0,0,,{\\fs${size}\\fad(100,150)}${text}`);
+      const size = Math.max(44, Math.min(68, Math.floor(1240 / Math.max(1, ...text.split('\\N').map((s) => s.length)))));
+      ass.push(`Dialogue: 0,0:00:00.00,${time(Math.min(3000, durationMs))},Hook,,0,0,0,,{\\fs${size}\\fad(100,150)\\fscx78\\fscy78\\t(0,220,\\fscx100\\fscy100)\\t(220,320,\\fscx110\\fscy110)\\t(320,420,\\fscx100\\fscy100)}${text}`);
     }
   }
   for (const [i, c] of cues.entries()) {
@@ -215,8 +222,8 @@ export function captions(hook: string, cues: Cue[], durationMs: number) {
 
     const burst = Boolean(burstWords && burstWords.length > 1);
     const originalTokens = burst ? burstWords!.map((w) => w.text) : sanitize(c.text).split(/\s+/u);
-    if (layoutWords(originalTokens).maxLineLen > 42) {
-      const chunks = splitLongCaption(originalTokens, 42);
+    if (layoutWords(originalTokens).maxLineLen > MAX_LINE_CHARS) {
+      const chunks = splitLongCaption(originalTokens, MAX_LINE_CHARS);
       const totalWeight = chunks.reduce((sum, chunk) => sum + chunk.weight, 0);
       let consumed = 0;
       for (const chunk of chunks) {
@@ -224,7 +231,7 @@ export function captions(hook: string, cues: Cue[], durationMs: number) {
         consumed += chunk.weight;
         const chunkEnd = Math.round(c.startMs + ((end - c.startMs) * consumed) / totalWeight);
         if (chunkEnd <= chunkStart) continue;
-        const size = Math.min(55, Math.floor(1140 / Math.max(1, chunk.maxLineLen)));
+        const size = captionSize(chunk.maxLineLen);
         if (burst) {
           const wordWeight = chunk.tokens.reduce((sum, token) => sum + token.length, 0);
           let wordConsumed = 0;
@@ -252,7 +259,7 @@ export function captions(hook: string, cues: Cue[], durationMs: number) {
     if (burstWords && burstWords.length > 1) {
       const tokens = burstWords.map((w) => w.text);
       const { splitAt, maxLineLen } = layoutWords(tokens);
-      const size = Math.min(55, Math.floor(1140 / Math.max(1, maxLineLen)));
+      const size = captionSize(maxLineLen);
       for (let wIdx = 0; wIdx < burstWords.length; wIdx++) {
         const w = burstWords[wIdx];
         const wStart = Math.max(c.startMs, w.startMs);
@@ -265,9 +272,9 @@ export function captions(hook: string, cues: Cue[], durationMs: number) {
       continue;
     }
 
-    const text = lines(c.text, 42);
+    const text = lines(c.text, MAX_LINE_CHARS);
     const width = Math.max(...text.split('\\N').map((s) => s.length));
-    const size = Math.min(55, Math.floor(1140 / Math.max(1, width)));
+    const size = captionSize(width);
     ass.push(`Dialogue: 0,${time(c.startMs)},${time(end)},Speech,,0,0,0,,{\\fs${size}}${text}`);
   }
   return ass.join('\n') + '\n';

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { RenderInput, Cue, QualityReport, Segment } from './types.ts';
-import { smartZoom } from './renderFraming.ts';
+import { framingDetection, safeZoom, verticalCrop } from './renderFraming.ts';
 import { ffmpeg, inspect } from './renderProcess.ts';
 import { groupWords, captions } from './renderCaptions.ts';
 import { validate, measurements, loudness } from './qa.ts';
@@ -15,26 +15,39 @@ async function assemble(input: RenderInput, dir: string) {
   const { segments, source, signal } = input;
   const cues: Cue[] = [];
   const files: string[] = [];
-  const zooms =
+  const detection =
     input.framing === 'smart'
-      ? await smartZoom(
+      ? await framingDetection(
           source.path,
           segments.flatMap((s) => s.shots),
           signal,
         )
       : [];
-  let scale = 'scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos';
+  const zooms = detection.map(safeZoom);
+  let fitScale = 'scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos';
+  let verticals: string[] = [];
+  const verticalScale =
+    'scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1';
   if (zooms.some(Boolean)) {
     const { video } = await inspect(source.path, signal);
     if (video?.height && video.width) {
-      const ratio = Math.min(1080 / video.width, 1920 / video.height);
-      scale =
+      const ratio = video.width / video.height;
+      // Si el origen es más ancho que 16:10, recorte vertical 9:16 real centrado en el
+      // sujeto; si no hay sujeto fiable se mantiene la franja híbrida con fondo difuminado.
+      verticals = detection.map((points) => verticalCrop(points, ratio));
+      const fitRatio = Math.min(1080 / video.width, 1920 / video.height);
+      fitScale =
         'scale=' +
-        2 * Math.round((ratio * video.width) / 2) +
+        2 * Math.round((fitRatio * video.width) / 2) +
         ':' +
-        2 * Math.round((ratio * video.height) / 2) +
+        2 * Math.round((fitRatio * video.height) / 2) +
         ':flags=lanczos';
     } else zooms.length = 0;
+  }
+  // Si la detección viene incompleta, no se aplica a medias: se usa el encuadre híbrido uniforme.
+  const detected = segments.reduce((sum, s) => sum + s.shots.length, 0);
+  if (detection.length !== detected) {
+    verticals = [];
   }
   let shotIndex = 0;
   let cursor = 0;
@@ -62,10 +75,14 @@ async function assemble(input: RenderInput, dir: string) {
         '-i',
         source.path,
       );
+      // Encuadre por toma: vertical real si hay sujeto fiable; si no, híbrido con fondo difuminado.
+      const vertical = verticals[shotIndex];
+      const pre = vertical ? vertical + verticalScale : (zooms[shotIndex] ?? '') + fitScale;
       filters.push(
-        `[${i}:v:0]trim=duration=${sec(shot.durationMs)},setpts=PTS-STARTPTS,${zooms[shotIndex++] ?? ''}${scale},setsar=1[v${i}]`,
+        `[${i}:v:0]trim=duration=${sec(shot.durationMs)},setpts=PTS-STARTPTS,${pre},setsar=1[v${i}]`,
       );
       visuals.push(`[v${i}]`);
+      shotIndex++;
       if (!voice) {
         const microFade =
           shots.length > 1
@@ -88,7 +105,7 @@ async function assemble(input: RenderInput, dir: string) {
     filters.push(`[a]afade=t=in:d=0.008,afade=t=out:st=${sec(length - 8)}:d=0.008[smoothed]`);
     filters.push(`${visuals.join('')}concat=n=${shots.length}:v=1:a=0[v]`);
     const words = voice?.cues ?? segment.cues;
-    for (const c of voice ? groupWords(words) : words) {
+    for (const c of groupWords(words)) {
       const mappedWords = c.words
         ?.map((w) => ({
           startMs: start + w.startMs,
@@ -159,7 +176,7 @@ export function bgmAudioGraph(plannedMs: number, postFilter: string, segments: S
     '[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[afg][afgsc]',
     `[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-20:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,asetnsamples=n=480:p=0,asetpts=N/SR/TB,volume=0.3${dialogueDuck}[bgm]`,
     '[bgm][afgsc]sidechaincompress=threshold=0.015:ratio=6:attack=25:release=320[ducked]',
-    `[afg][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=0:${sec(plannedMs)},asetpts=PTS-STARTPTS,${postFilter}[aout]`,
+    `[afg][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=0:${sec(plannedMs)},asetpts=PTS-STARTPTS,afade=t=out:st=${sec(Math.max(0, plannedMs - 1200))}:d=1.2,${postFilter}[aout]`,
   ].join(';');
 }
 
@@ -167,10 +184,14 @@ export async function render(input: RenderInput): Promise<QualityReport> {
   const output = resolve(input.output);
   const dir = await mkdtemp(join(dirname(output), 'work-'));
   const signal = input.signal;
-  const resolvedMusicPath =
+  const musicCandidate =
     input.musicPath && input.segments.some((s) => Boolean(s.voice)) && existsSync(input.musicPath)
       ? resolve(input.musicPath)
       : undefined;
+  // Preferir la pista larga (<mood>-long.mp3, ~128 s) para no oír el bucle de 28 s.
+  const musicLong = musicCandidate ? musicCandidate.replace(/\.mp3$/, '-long.mp3') : undefined;
+  const resolvedMusicPath =
+    musicLong && existsSync(musicLong) ? musicLong : musicCandidate;
 
   try {
     const planned = await assemble(input, dir);

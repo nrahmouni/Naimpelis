@@ -41,6 +41,8 @@ test('API enforces ownership, default-on config, script/matches artifacts, media
   const payload={id,title:'Demo',mediaType:'movie',preferLang:'es',partCount:1,clipCount:0,clipDurationSec:40,partDurationSec:55,voiceId:'es-ES-AlvaroNeural',musicMood:'auto'};
   assert.equal((await call('',payload)).status,201);
   assert.equal((await call('',payload)).status,200);
+  const id2=randomUUID();
+  assert.equal((await call('',{...payload,id:id2,clipDurationSec:25})).status,201);
   assert.equal((await call(url+'/results',undefined,OWNER_EXCLUSIVE_EMAILS[1])).status,404);
   assert.ok(folder(id).startsWith(dir));
   const job=read(id)!;job.status='queued';persist(job);

@@ -167,3 +167,32 @@ test('render retries preserve the selected framing', async () => {
   } finally {await rm(dir,{recursive:true,force:true});}
  }
 });
+
+test('duración del render aceptada en min..min+8000 y rechazada más allá', async () => {
+ const minMs = input.partDurationSec * 1000;
+ const cases: Array<{ durationMs: number; expectCompleted: boolean }> = [
+  { durationMs: minMs + 5000, expectCompleted: true },
+  { durationMs: minMs + 9000, expectCompleted: false },
+ ];
+ for (const c of cases) {
+  const dir = await mkdtemp(join(tmpdir(), 'studio-duration-'));
+  const job = initial({ ...input, partCount: 1, clipCount: 0, partDurationSec: 55 }, 'owner', randomUUID());
+  try {
+   await produce(job, { ...input, partCount: 1, clipCount: 0, partDurationSec: 55 }, dir, join(dir, 'cache'), signal, () => {}, {
+    prepareSource: async () => ({ path: 'test', durationMs: 360000, provider: 'test', language: 'es', fingerprint: 'test' }),
+    analyze: async () => memory,
+    fetchPlotContext: async () => ({ overview: 'Un thriller intenso', genres: ['Thriller'], cast: [] }),
+    director: () => ask,
+    recap: async (_, n) => ({ segments: [{ cues: [], shots: [{ startMs: n * 60000, durationMs: 58000 }] }], script: { title: 'Parte ' + n, hook: 'Parte ' + n, copy: 'Test copy', beats: [{ ids: ['s0'], narration: 'Narración ' + n }] } }),
+    render: async ({ output }) => {
+     await Promise.all([writeFile(output, 'dummy'), writeFile(output + '.png', 'dummy')]);
+     return { ok: true, errors: [], durationMs: c.durationMs };
+    },
+    review: async () => {},
+   });
+   assert.equal(job.status, c.expectCompleted ? 'completed' : 'incomplete');
+   if (c.expectCompleted) assert.ok(job.items[0].file && !job.items[0].error);
+   else assert.ok(job.items[0].error);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+ }
+});

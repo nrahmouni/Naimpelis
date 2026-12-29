@@ -11,7 +11,9 @@ export function dialogue(memory:MovieMemory, scene:Scene, target:number, toleran
  const first=cues[a];
  const before=cues[a-1]?.endMs??0;
  if(before>first.startMs)continue;
- const startMs=Math.max(before,first.startMs-220);
+ const gap=first.startMs-before;
+ // Si el cue arranca pegado al anterior no se recortan 220 ms del inicio: se protege la primera palabra.
+ const startMs=Math.max(before,gap>=220?first.startMs-220:first.startMs);
  for(let b=a;b<cues.length;b++){
  const last=cues[b],after=cues[b+1]?.startMs??duration;
  if(last.endMs-startMs>target+tolerance)break;
@@ -20,7 +22,7 @@ export function dialogue(memory:MovieMemory, scene:Scene, target:number, toleran
  const durationMs=end-startMs;
  if(Math.abs(durationMs-target)>tolerance)continue;
  const penalty=Math.abs((startMs+end)/2-center)*.25+Math.abs(durationMs-target)
- +(!/[.!?…]["»]?$/u.test(last.text)?1600:0)+(first.startMs-before<100?600:0);
+ +(!/[.!?…]["»]?$/u.test(last.text)?4000:0)+(first.startMs-before<100?600:0);
  if(penalty>=cost)continue;
  const lines=cues.slice(a,b+1);
  if(lines.some((c,i)=>i>0&&c.startMs-lines[i-1].endMs>6000))continue;
@@ -31,27 +33,63 @@ export function dialogue(memory:MovieMemory, scene:Scene, target:number, toleran
  return best;
 }
 export function overlaps(a:Shot,b:Shot){return a.startMs<b.startMs+b.durationMs&&b.startMs<a.startMs+a.durationMs}
-export function fitShots(scenes:Scene[],durationMs:number,used:Shot[]):Shot[]{
+/**
+ * Reparte la duración de voz en tomas (shots) dentro de las escenas dadas.
+ *
+ * Reglas:
+ * - Máximo 12 tomas (límite impuesto por render.ts).
+ * - Mínimo 800 ms por toma; nunca se crea una toma más corta.
+ * - Cada toma queda dentro de los límites de su escena (startMs/endMs) y no
+ *   se solapa con tomas ya usadas.
+ * - `visualIntent` (opcional, p. ej. beat.visual): si se pasa, prioriza los
+ *   intervalos cuya escena coincida con la intención visual; se ignora si no.
+ * - Descarta shots fuera de los límites de la escena (comprobación defensiva).
+ * Lanza si no es posible cubrir la duración con las escenas disponibles.
+ */
+export function fitShots(scenes:Scene[],durationMs:number,used:Shot[],visualIntent?:string):Shot[]{
+ const MAX_SHOTS=12;
+ const MIN_SHOT=800;
  const shots:Shot[]=[];
- let remaining=durationMs;
+ if(!(durationMs>=MIN_SHOT))throw new Error('Faltan planos distintos para cubrir la voz.');
  const sorted=scenes.slice().sort((a,b)=>a.startMs-b.startMs);
- for(const [index,scene] of sorted.entries()){
- let startMs=scene.startMs;
- const preferred=Math.max(1600,Math.ceil(remaining/(sorted.length-index)));
- const occupied=used.filter(s=>overlaps(s,{startMs,durationMs:scene.endMs-startMs})).sort((a,b)=>a.startMs-b.startMs);
- for(const next of [...occupied,{startMs:scene.endMs,durationMs:0}]){
- const end=Math.min(next.startMs,scene.endMs);
- let length=Math.min(end-startMs,preferred,remaining);
- if(remaining-length<800)length=end-startMs>=remaining?remaining:remaining-800;
- if(length>=800){
- const offset=Math.min(end-length,Math.max(startMs,Math.round((scene.startMs+scene.endMs-length)/2)));
- shots.push({startMs:offset,durationMs:length});remaining-=length;
- if(!remaining)return shots;
+ const intent=visualIntent?String(visualIntent).toLowerCase():'';
+ const intervals:Array<{s:number;e:number;t?:string}>=[];
+ for(const scene of sorted){
+ let occ=used.filter(s=>overlaps(s,{startMs:scene.startMs,durationMs:scene.endMs-scene.startMs})).sort((a,b)=>a.startMs-b.startMs);
+ let cursor=scene.startMs;
+ for(const u of occ){
+ if(u.startMs>cursor)intervals.push({s:cursor,e:Math.min(u.startMs,scene.endMs),t:scene.text});
+ cursor=Math.max(cursor,u.startMs+u.durationMs);
  }
- startMs=Math.max(startMs,next.startMs+next.durationMs);
+ if(cursor<scene.endMs)intervals.push({s:cursor,e:scene.endMs,t:scene.text});
  }
+ if(intent){
+ intervals.sort((a,b)=>{
+ const ha=(a.t&&a.t.toLowerCase().includes(intent))?1:0;
+ const hb=(b.t&&b.t.toLowerCase().includes(intent))?1:0;
+ return hb-ha;
+ });
  }
- throw new Error('Faltan planos distintos para cubrir la voz.');
+ let remaining=durationMs;
+ for(let i=0;i<intervals.length&&remaining>0;i++){
+ if(shots.length>=MAX_SHOTS)break;
+ const {s,e}=intervals[i];
+ const avail=e-s;
+ if(avail<MIN_SHOT)continue;
+ const slotsLeft=MAX_SHOTS-shots.length;
+ const intervalsLeft=intervals.length-i;
+ // Reparte la duración restante entre las tomas y los intervalos que quedan: nunca
+ // agota la última toma disponible si aún hay más intervalos por visitar.
+ let length=Math.max(MIN_SHOT,Math.ceil(remaining/Math.min(slotsLeft,intervalsLeft)));
+ length=Math.min(length,avail,remaining);
+ length=Math.min(length,avail,remaining);
+ if(length<MIN_SHOT)continue;
+ const offset=Math.round((s+e-length)/2);
+ shots.push({startMs:offset,durationMs:length});
+ remaining-=length;
+ }
+ if(remaining>0)throw new Error('Faltan planos distintos para cubrir la voz.');
+ return shots.filter(sh=>sorted.some(sc=>sh.startMs>=sc.startMs&&sh.startMs+sh.durationMs<=sc.endMs));
 }
 export function regions(facts:Fact[],count:number){
  // Choose strong turns close to each boundary, keeping every region non-empty.
@@ -81,13 +119,13 @@ export async function recap(input:Input,number:number,facts:Fact[],previous:stri
  const voices = await Promise.all(
    beats.map((beat, idx) =>
      idx < 3
-       ? tts(beat.narration, input.voiceId, dir, signal)
+       ? tts(beat.narration, input.voiceId, dir, signal, { purpose: beat.purpose })
        : Promise.resolve(null)
    )
  );
  for(const [index, beat] of beats.entries()){
  const scenes=[...new Set(beat.ids)].map(id=>map.get(id)!);
- const voice = voices[index] ?? await tts(beat.narration, input.voiceId, dir, signal);
+ const voice = voices[index] ?? await tts(beat.narration, input.voiceId, dir, signal, { purpose: beat.purpose });
  const shots=fitShots(scenes,voice.durationMs,used);
  used.push(...shots);
  segments.push({shots,cues:voice.cues,voice});

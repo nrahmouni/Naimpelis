@@ -49,7 +49,7 @@ function Output({ item, studio }: { item: StudioItem; studio: StudioController }
         </strong>
         {item.error ? (
           <span className="text-amber-300">{t('Revisar', 'Review')}</span>
-        ) : item.durationMs && item.videoUrl ? (
+        ) : item.durationMs ? (
           <span className="text-emerald-400 tabular-nums">
             {t('Listo', 'Ready')} · {(item.durationMs / 1000).toFixed(1)} s
           </span>
@@ -274,7 +274,7 @@ export function StudioV4Panel({
   hideDuplicateActions?: boolean;
 }) {
   const { t } = useCineStudioLang();
-  const { project, history, pending, running, error, offline, select, update } = studio;
+  const { project, history, pending, running, error, errorKind, offline, select, update } = studio;
   const [open, setOpen] = useState(defaultOpen);
   useEffect(() => {
     if (running || pending || error) setOpen(true);
@@ -300,7 +300,12 @@ export function StudioV4Panel({
     <section className={"cs-panel mx-auto mb-4 space-y-3 " + (defaultOpen ? "max-w-none" : "max-w-[880px]")}>
       {error && (
         <p role="alert" className="text-red-300 text-sm break-words">
-          {error.replace(/CineStudio V[34]/g, 'CineStudio').replace(/\b(?:AMD TokenLab|TokenLab|AMD)\b/g, t('IA', 'AI'))}
+          {errorKind === 'source_not_verified'
+            ? t(
+                'No hay fuente verificada para este título e idioma. Prueba con otro título o idioma.',
+                'No verified source for this title and language. Try another title or language.'
+              )
+            : error.replace(/CineStudio V[34]/g, 'CineStudio').replace(/\b(?:AMD TokenLab|TokenLab|AMD)\b/g, t('IA', 'AI'))}
         </p>
       )}
       {project && (

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const CINESTUDIO_V4_SCHEMA_VERSION = '4.0' as const;
 export const CINESTUDIO_V4_MIN_DURATION_SEC = 55;
-export const CINESTUDIO_V4_MIN_CLIP_SEC = 40;
+export const CINESTUDIO_V4_MIN_CLIP_SEC = 15;
 
 const sceneId = z.string().min(1).max(64);
 const hookText = z.string().trim().min(2).max(80);
@@ -45,7 +45,7 @@ export const cineStudioV4ClipSchema = z.object({
   hook: hookText,
   copy: z.string().trim().min(5).max(500),
   sceneId,
-  targetDurationSec: z.number().int().min(40).max(90),
+  targetDurationSec: z.number().int().min(15).max(90),
   measuredDurationMs: z.number().int().nonnegative().optional(),
   standalone: z.literal(true),
   startMs: z.number().int().nonnegative().optional(),
@@ -87,9 +87,9 @@ export const cineStudioV4ScriptSchema = z.object({
     partCount: z.number().int().min(0).max(5),
     partDurationSec: z.number().int().min(55).max(90),
     clipCount: z.number().int().min(0).max(5),
-    clipDurationSec: z.number().int().min(40).max(90),
+    clipDurationSec: z.number().int().min(15).max(90),
     minDurationSec: z.literal(55),
-    minClipDurationSec: z.literal(40).optional(),
+    minClipDurationSec: z.number().int().min(CINESTUDIO_V4_MIN_CLIP_SEC).max(90).optional(),
     voiceId: z.string().max(90).optional(),
     framing: z.enum(['cinema', 'smart']).optional(),
     musicMood: z.enum(['auto', 'dark_thriller', 'emotional_drama', 'epic_tension', 'none']).optional(),
@@ -141,8 +141,8 @@ export type CineStudioV4Script = z.infer<typeof cineStudioV4ScriptSchema>;
 export type CineStudioV4Part = z.infer<typeof cineStudioV4PartSchema>;
 export type CineStudioV4Clip = z.infer<typeof cineStudioV4ClipSchema>;
 
-const GENERIC_OPENERS =
-  /^(en esta pel[ií]cula|hoy te cuento|todo comienza|imagina que|sab[ií]as que|en la parte anterior|no vas a creer)\b/i;
+export const GENERIC_OPENERS =
+  /^(en esta pel[ií]cula|hoy te cuento|todo comienza|imagina que|sab[ií]as que|en la parte anterior|no vas a creer|deja que te cuente|nuestra historia empieza|el protagonista es|resulta que|y es que)\b/i;
 
 export function wordCount(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
@@ -193,6 +193,7 @@ export function inspectCineStudioV4Script(
   }
 
   const seenNarration = new Set<string>();
+  const seenHooks = new Set<string>();
   for (const part of script.parts) {
     if (wordCount(part.hook) > 7) {
       issues.push({ code: 'HOOK_LONG', itemId: part.id, message: 'El gancho supera 7 palabras.' });
@@ -204,6 +205,11 @@ export function inspectCineStudioV4Script(
         message: 'La parte abre con una fórmula genérica en vez de entrar en la acción.',
       });
     }
+    const normHook = part.hook.trim().toLowerCase();
+    if (seenHooks.has(normHook)) {
+      issues.push({ code: 'REPEAT_HOOK', itemId: part.id, message: 'El gancho de la parte se repite en otra parte.' });
+    }
+    seenHooks.add(normHook);
     if (part.targetDurationSec < CINESTUDIO_V4_MIN_DURATION_SEC) {
       issues.push({ code: 'PART_SHORT', itemId: part.id, message: 'La parte dura menos de 55 segundos.' });
     }
@@ -243,6 +249,13 @@ export function inspectCineStudioV4Script(
           message: 'Un bloque tiene un final anterior o igual al inicio.',
         });
       }
+      const bw = wordCount(beat.narration);
+      if (bw > 18) {
+        issues.push({ code: 'LONG_SENTENCE', itemId: part.id, message: `Un bloque supera 18 palabras (${bw}).` });
+      }
+      if (bw < 8) {
+        issues.push({ code: 'THIN_BEAT', itemId: part.id, message: `Un bloque tiene menos de 8 palabras (${bw}).` });
+      }
     }
   }
 
@@ -252,7 +265,7 @@ export function inspectCineStudioV4Script(
       issues.push({ code: 'CLIP_HOOK_LONG', itemId: clip.id, message: 'El gancho del clip supera 7 palabras.' });
     }
     if (clip.targetDurationSec < CINESTUDIO_V4_MIN_CLIP_SEC) {
-      issues.push({ code: 'CLIP_SHORT', itemId: clip.id, message: 'El clip viral dura menos de 40 segundos.' });
+      issues.push({ code: 'CLIP_SHORT', itemId: clip.id, message: `El clip viral dura menos de ${CINESTUDIO_V4_MIN_CLIP_SEC} segundos.` });
     }
     if (typeof clip.measuredDurationMs === 'number' && clip.measuredDurationMs < clip.targetDurationSec * 1000) {
       issues.push({

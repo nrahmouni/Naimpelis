@@ -63,6 +63,16 @@ async function request<T>(path: string, signal: AbortSignal, body?: unknown): Pr
   return result;
 }
 
+export type StudioErrorKind = 'source_not_verified' | 'other';
+
+function classifyStudioError(raw: unknown): StudioErrorKind {
+  const message = String(raw ?? '');
+  if (/sin fuente verificada|fuente no verificada|source not verified|no source verified/i.test(message)) {
+    return 'source_not_verified';
+  }
+  return 'other';
+}
+
 export function useCineStudioV4() {
   const [user, setUser] = useState(auth.currentUser?.uid);
   const [enabled, setEnabled] = useState(false);
@@ -70,6 +80,7 @@ export function useCineStudioV4() {
   const [history, setHistory] = useState<Project[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [errorKind, setErrorKind] = useState<StudioErrorKind | null>(null);
   const [offline, setOffline] = useState(false);
   const operation = useRef<AbortController | null>(null);
   const running = project?.status === 'queued' || project?.status === 'running';
@@ -138,11 +149,16 @@ export function useCineStudioV4() {
     setPending(true);
     setOffline(false);
     setError('');
+    setErrorKind(null);
     try {
       const updated = await action(ctrl.signal);
       if (!ctrl.signal.aborted) setProject(updated);
     } catch (reason) {
-      if (!ctrl.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+      if (!ctrl.signal.aborted) {
+        const message = reason instanceof Error ? reason.message : String(reason);
+        setError(message);
+        setErrorKind(classifyStudioError(message));
+      }
     } finally {
       if (operation.current === ctrl) {
         operation.current = null;
@@ -166,7 +182,7 @@ export function useCineStudioV4() {
   const update = (path: string, body: unknown = {}) =>
     perform((signal) => request<Project>('/projects/' + project!.id + '/' + path, signal, body));
 
-  return { enabled, project, history, select, pending, running, error, offline, run, update };
+  return { enabled, project, history, select, pending, running, error, errorKind, offline, run, update };
 }
 
 export type StudioController = ReturnType<typeof useCineStudioV4>;

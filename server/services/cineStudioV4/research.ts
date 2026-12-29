@@ -45,6 +45,21 @@ export function resolveMusicAssetPath(mood: ResolvedMusicMood): string | undefin
   return undefined;
 }
 
+/**
+ * Fuentes de música para un mood resuelto.
+ * Devuelve la pista larga `<mood>-long.mp3` cuando existe (bucle estable >=120 s)
+ * y cae al archivo corto `<mood>.mp3` si no. `resolveMusicAssetPath` sigue
+ * devolviendo siempre `<mood>.mp3` para no romper el contrato de los tests.
+ * render.ts puede repetir el corto con crossfade si no hay versión larga.
+ */
+export function resolveMusicPlaylist(mood: ResolvedMusicMood): string[] {
+  if (mood === 'none') return [];
+  const short = resolveMusicAssetPath(mood);
+  if (!short) return [];
+  const long = short.replace(/\.mp3$/, '-long.mp3');
+  return existsSync(long) ? [long] : [short];
+}
+
 export async function fetchPlotContext(
   input: Input,
   signal?: AbortSignal,

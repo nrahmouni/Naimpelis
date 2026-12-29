@@ -10,7 +10,7 @@ import {
   srtTimeToVideoSec,
 } from '../srtAutoCalibrationService.ts';
 import { ffmpeg } from './renderProcess.ts';
-import type { Cue, Input, MovieMemory, Scene, SourceManifest } from './types.ts';
+import type { Cue, Input, MovieMemory, Scene, Shot, SourceManifest } from './types.ts';
 
 export function timedCues(srt: string, durationMs: number, srtOffsetMs = 0, srtDriftRatio = 1): Cue[] {
   const ms = (seconds: number) =>
@@ -109,21 +109,44 @@ async function subtitles(source: SourceManifest, input: Input, dir: string, sign
   return cues;
 }
 
+// Minimum separation kept between scene cuts; shorter detections are treated as duplicates/noise.
+const MIN_CUT_GAP_MS = 250;
+
+// Sorted interior cuts without duplicates or boundary values (0 and durationMs are not edits).
+export function cleanCuts(cuts: number[], durationMs: number): number[] {
+  const clean: number[] = [];
+  const ordered = cuts
+    .filter((value) => Number.isFinite(value))
+    .map((value) => Math.round(value))
+    .sort((a, b) => a - b);
+  for (const value of ordered) {
+    if (value <= 0 || value >= durationMs) continue;
+    if (clean.length && value - clean[clean.length - 1] < MIN_CUT_GAP_MS) continue;
+    clean.push(value);
+  }
+  return clean;
+}
+
+// Scenes stay compatible with Scene/MovieMemory; shots expose the real edits inside each scene.
+export type SceneWithShots = Scene & { shots: Shot[] };
+
 // Group successive shots in chronological windows, preferring actual edits outside dialogue.
 // Partition by cue midpoint to avoid double-counting a line that crosses a cut.
-export function groupScenes(durationMs: number, cues: Cue[], cuts: number[]): Scene[] {
-  const result: Scene[] = [];
+export function groupScenes(durationMs: number, cues: Cue[], cuts: number[]): SceneWithShots[] {
+  const ordered = cleanCuts(cuts, durationMs);
+  const result: SceneWithShots[] = [];
   let from = 0,
     cursor = 0,
-    cut = 0;
+    cut = 0,
+    shotCursor = 0;
   while (from < durationMs) {
     let end = durationMs;
     if (durationMs - from > 28000) {
       end = from + 20000;
       let best = Infinity;
-      while (cut < cuts.length && cuts[cut] < from + 12000) cut++;
-      for (let i = cut; i < cuts.length && cuts[i] <= from + 25000; i++) {
-        const t = cuts[i];
+      while (cut < ordered.length && ordered[cut] < from + 12000) cut++;
+      for (let i = cut; i < ordered.length && ordered[i] <= from + 25000; i++) {
+        const t = ordered[i];
         const split = cues.slice(cursor, cursor + 50).some((c) => c.startMs < t && c.endMs > t);
         const cost = Math.abs(t - from - 20000) + (split ? 15000 : 0);
         if (cost < best) {
@@ -135,7 +158,24 @@ export function groupScenes(durationMs: number, cues: Cue[], cuts: number[]): Sc
     const lines: string[] = [];
     while (cursor < cues.length && (cues[cursor].startMs + cues[cursor].endMs) / 2 < end)
       lines.push(cues[cursor++].text);
-    result.push({ id: 's' + (result.length + 1), startMs: from, endMs: end, text: lines.join(' ') });
+    while (shotCursor < ordered.length && ordered[shotCursor] <= from) shotCursor++;
+    const shots: Shot[] = [];
+    let shotStart = from;
+    for (let i = shotCursor; i < ordered.length && ordered[i] < end; i++) {
+      const t = ordered[i];
+      if (t > shotStart) {
+        shots.push({ startMs: shotStart, durationMs: t - shotStart });
+        shotStart = t;
+      }
+    }
+    if (end > shotStart) shots.push({ startMs: shotStart, durationMs: end - shotStart });
+    result.push({
+      id: 's' + (result.length + 1),
+      startMs: from,
+      endMs: end,
+      text: lines.join(' '),
+      shots,
+    });
     from = end;
   }
   return result;
@@ -225,28 +265,39 @@ async function pythonAnalysis(source: SourceManifest, input: Input, signal: Abor
   }
 }
 
-async function shotBoundaries(source: SourceManifest, signal: AbortSignal) {
-  const { stdout } = await ffmpeg(
-    [
-      '-v',
-      'error',
-      '-i',
-      source.path,
-      '-an',
-      '-vf',
-      "fps=4,scale=160:-2,select='gt(scene,0.30)',metadata=mode=print:key=lavfi.scene_score:file=-",
-      '-f',
-      'null',
-      '-',
-    ],
-    signal,
-  );
-  return Array.from(stdout.matchAll(/pts_time:\s*([\d.]+)/g), (m) => Math.round(Number(m[1]) * 1000));
+async function shotBoundaries(source: SourceManifest, signal: AbortSignal): Promise<number[] | undefined> {
+  try {
+    const { stdout } = await ffmpeg(
+      [
+        '-v',
+        'error',
+        '-i',
+        source.path,
+        '-an',
+        '-vf',
+        "fps=8,scale=160:-2,select='gt(scene,0.30)',metadata=mode=print:key=lavfi.scene_score:file=-",
+        '-f',
+        'null',
+        '-',
+      ],
+      signal,
+    );
+    const cuts = Array.from(stdout.matchAll(/pts_time:\s*([\d.]+)/g), (m) =>
+      Math.round(Number(m[1]) * 1000),
+    );
+    return cleanCuts(cuts, source.durationMs);
+  } catch {
+    signal.throwIfAborted();
+    if (process.env.NODE_ENV !== 'production')
+      console.warn('[CineStudio V4] FFmpeg shot detection unavailable, continuing without cuts.');
+    return undefined;
+  }
 }
 
 // Visual analysis is independent of subtitles. Keep it under analysis/ so the
 // existing queue cleanup also expires these entries.
-const VISUAL_CACHE_VERSION = 'visual-v1';
+// visual-v2: fps=8 shot detection, cleaned/sorted cuts and per-scene shots.
+const VISUAL_CACHE_VERSION = 'visual-v2';
 
 async function storeVisualCache(path: string, content: string | { copyFrom: string }) {
   const temp = path + '.' + randomUUID() + '.tmp';
@@ -293,7 +344,8 @@ export async function analyze(
   const key = createHash('sha256')
     .update(
       JSON.stringify([
-        'v4.1',
+        // v4.2: per-scene shots, cleaned cuts and wider frame sampling.
+        'v4.2',
         process.env.CINESTUDIO_V4_PYTHON,
         process.env.CINESTUDIO_V4_WHISPER_MODEL,
         source.fingerprint,
@@ -349,8 +401,11 @@ export async function analyze(
   const python =
     !cachedCuts || needsLocalTranscription ? await pythonAnalysis(source, input, signal) : undefined;
   const cues = python?.cues.length ? python.cues : await subtitles(source, input, folder, signal);
-  const cuts =
-    python?.cuts ?? cachedCuts ?? cachedFallback ?? (await shotBoundaries(source, signal));
+  // Only run FFmpeg detection when neither Python nor a reusable cache supplied cuts.
+  // A failed FFmpeg run returns undefined so it is not cached and scenes stay usable.
+  const detected =
+    python || cachedCuts || cachedFallback ? undefined : await shotBoundaries(source, signal);
+  const cuts = python?.cuts ?? cachedCuts ?? cachedFallback ?? detected ?? [];
   signal.throwIfAborted();
 
   const visualReady = await mkdir(visualFolder, { recursive: true })
@@ -358,7 +413,7 @@ export async function analyze(
     .catch(() => false);
   if (visualReady) {
     if (python && !cachedCuts) await storeVisualCache(cutsCache, JSON.stringify(cuts));
-    else if (!python && !cachedCuts && !cachedFallback) {
+    else if (!python && !cachedCuts && !cachedFallback && detected) {
       const pythonConfigured = Boolean(
         process.env.CINESTUDIO_V4_PYTHON?.trim() && (await resolveAnalyzerScript()),
       );
@@ -367,10 +422,18 @@ export async function analyze(
   }
 
   const scenes = groupScenes(source.durationMs, cues, cuts);
-  const sampleCount = Math.min(24, scenes.length);
+  // One representative frame per scene, evenly thinned when a film has many scenes.
+  const sampleCount = Math.min(48, scenes.length);
+  const sampled = new Set<number>();
   for (let i = 0; i < sampleCount; i++) {
     signal.throwIfAborted();
-    const scene = scenes[Math.floor(((i + 0.5) * scenes.length) / sampleCount)];
+    const index = Math.min(
+      scenes.length - 1,
+      Math.floor(((i + 0.5) * scenes.length) / sampleCount),
+    );
+    if (sampled.has(index)) continue;
+    sampled.add(index);
+    const scene = scenes[index];
     const cachedFrame = join(visualFolder, `frame-${scene.startMs}-${scene.endMs}.jpg`);
     const destination = join(folder, `frame-${scene.startMs}.jpg`);
     try {
