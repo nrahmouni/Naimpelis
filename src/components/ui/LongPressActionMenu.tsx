@@ -25,6 +25,7 @@ import {
   type LongPressMenuEventDetail,
 } from '../../utils/longPressActions';
 import { triggerHaptic } from '../../utils/haptics';
+import { useFocusTrap } from '../../utils/useFocusTrap';
 
 interface ActiveMenuState {
   target: HTMLElement;
@@ -91,6 +92,8 @@ export const LongPressActionMenu: React.FC = () => {
   const closeMenu = useCallback(() => {
     setMenuState(null);
   }, []);
+
+  useFocusTrap(menuState !== null, closeMenu, menuPanelRef);
 
   useEffect(() => {
     const handleResize = () => {
@@ -309,12 +312,13 @@ export const LongPressActionMenu: React.FC = () => {
         >
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-black/40 transition-opacity duration-150"
+            className="absolute inset-0 bg-black/40 animate-fade-in"
           />
 
           <div
             ref={menuPanelRef}
             role="menu"
+            aria-modal="true"
             aria-label={`Opciones rápidas para ${menuState.descriptor.title}`}
             data-longpress-menu="true"
             onClick={(e) => e.stopPropagation()}

@@ -42,7 +42,7 @@ const TONE_STYLE: Record<ToastTone, string> = {
   info: 'border-[var(--brand-primary)]/45 text-[var(--text-primary)]',
   success: 'border-[var(--semantic-win)]/50 text-emerald-100',
   warn: 'border-[var(--semantic-warn)]/50 text-amber-100',
-  error: 'border-[var(--semantic-live)]/55 text-red-100',
+  error: 'border-[var(--semantic-error)]/60 text-red-100',
 };
 
 export const ToastViewport: React.FC = () => {
@@ -58,10 +58,12 @@ export const ToastViewport: React.FC = () => {
         {items.map((t) => (
           <motion.div
             key={t.id}
+            role={t.tone === 'error' || t.tone === 'warn' ? 'alert' : 'status'}
+            aria-live={t.tone === 'error' ? 'assertive' : 'polite'}
             initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
-            className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-md)] bg-[var(--bg-elevated)] border shadow-[var(--shadow-elevation-2)] text-xs font-medium ${TONE_STYLE[t.tone]}`}
+            className={`rtv3-toast rtv3-toast-${t.tone} pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-[var(--radius-md)] bg-[var(--bg-elevated)] border shadow-[var(--shadow-elevation-2)] text-xs font-medium ${TONE_STYLE[t.tone]}`}
           >
             <div className="flex items-center gap-2 min-w-0">
               {t.tone === 'success' ? (

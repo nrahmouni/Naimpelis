@@ -214,11 +214,16 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {seekRipple && !isMinimized && (
         <div
-          className={`pointer-events-none absolute inset-y-0 ${
+          role="status"
+          aria-live="polite"
+          data-seek-side={seekRipple}
+          className={`rtv-seek-ripple pointer-events-none absolute inset-y-0 ${
             seekRipple === 'left' ? 'left-0 rounded-r-full' : 'right-0 rounded-l-full'
-          } w-1/3 bg-white/15 backdrop-blur-[2px] z-30 flex items-center justify-center text-xs font-bold text-white`}
+          } w-1/3 z-30 flex items-center justify-center text-xs font-bold text-white`}
         >
-          {seekRipple === 'left' ? '« -10s' : '+10s »'}
+          <span className="rtv-seek-ripple-pill px-3 py-1 rounded-full bg-black/55">
+            {seekRipple === 'left' ? '« -10s' : '+10s »'}
+          </span>
         </div>
       )}
 
@@ -280,7 +285,12 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
       )}
 
       {playerToast && !isMinimized && !isExtracting && !streamError && !activeLanguagePopup && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[#18181B]/95 border border-white/15 text-xs font-medium text-white shadow-xl text-center max-w-[90%]">
+        <div
+          role="status"
+          aria-live="polite"
+          data-toast="true"
+          className="rtv-player-toast pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[#18181B]/95 border border-white/15 text-xs font-medium text-white shadow-xl text-center max-w-[90%]"
+        >
           {playerToast}
         </div>
       )}

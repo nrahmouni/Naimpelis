@@ -151,6 +151,19 @@ export function App() {
     };
   }, []);
 
+  // Expose video playback state to CSS (tokens.css, cinema2026.css, materialGlassV3.css
+  // and useWebGLGpuLifecycle all read it) instead of leaving the class unused.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const active = Boolean(isPlayerActive && !isDockedMini && !isPlayerClosedLocally);
+    document.body.classList.toggle('rtv-video-playing', active);
+    document.body.setAttribute('data-video-active', active ? 'true' : 'false');
+    return () => {
+      document.body.classList.remove('rtv-video-playing');
+      document.body.removeAttribute('data-video-active');
+    };
+  }, [isPlayerActive, isDockedMini, isPlayerClosedLocally]);
+
   useEffect(() => {
     const onGlobalShortcut = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;

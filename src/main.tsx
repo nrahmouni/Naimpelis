@@ -14,6 +14,7 @@ import './design-system/motionFlow100.css';
 import './design-system/riffanUsability.css';
 import './design-system/cinema2026.css';
 import './design-system/designFixes.css';
+import './design-system/materialGlassV3.css';
 
 declare global {
   interface Window {
