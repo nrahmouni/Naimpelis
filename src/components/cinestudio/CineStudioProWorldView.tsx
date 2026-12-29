@@ -1,3 +1,5 @@
+import { mergeColabSrt } from './colabBatch';
+import { ColabSubtitles } from './ColabSubtitles';
 import { buildAuthHeaders } from '../../firebase';
 import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../../shared/cineStudioViralStudio';
 import { isCineStudioV3ViralIssue } from '../../../shared/cineStudioV3';
@@ -1270,19 +1272,34 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   };
 
   // Load manual .srt file
-  const handleSrtUpload = async (file: File | undefined) => {
+  const handleSrtUpload = async (files: File[]) => {
+    const [file] = files;
     if (!file || !movieKey) return;
     try {
-      const raw = await file.text();
-      const converted = convertSubtitleToSrt(raw) || raw;
+      if (files.length > 32 || files.reduce((total, f) => total + f.size, 0) > 4 * 1024 * 1024 ||
+          files.some(f => !/\.(srt|vtt)$/i.test(f.name))) {
+        notify(t('Selecciona hasta 32 SRT o VTT y 4 MiB en total.', 'Select up to 32 SRT or VTT files totaling 4 MiB or less.'), true);
+        return;
+      }
+      const parts = await Promise.all(files.map(f => f.text()));
+      const converted = parts.length === 1 ? convertSubtitleToSrt(parts[0]) : mergeColabSrt(parts);
+      const name = parts.length === 1 ? file.name : 'RiffanTV-' + parts.length + '.srt';
+      if (!converted) {
+        notify(t('Selecciona un archivo SRT o VTT con subtítulos.', 'Select an SRT or VTT file with subtitles.'), true);
+        return;
+      }
       subAbortRef.current?.abort();
       setSrtOffsetMs(0);
       setSrtDriftRatio(1);
       setSyncConfidence(undefined);
-      setSrtFile({ movieKey, name: file.name, content: converted });
+      setSrtFile({ movieKey, name, content: converted });
       setSrtStatus('ready');
-      notify(t(`Subtítulos "${file.name}" cargados.`, `Subtitles "${file.name}" loaded.`));
-    } catch {
+      notify(t(`Subtítulos "${name}" cargados.`, `Subtitles "${name}" loaded.`));
+    } catch (error) {
+      if (error instanceof Error && error.message === 'overlap') {
+        notify(t('Hay tiempos solapados. Revisa el inicio de cada fragmento.', 'Overlapping cues. Check the start time of each clip.'), true);
+        return;
+      }
       notify(t('No se pudo leer el archivo de subtítulos.', 'Could not read the subtitle file.'), true);
     }
   };
@@ -1992,8 +2009,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     ref={srtFileInputRef}
                     type="file"
                     accept=".srt,.vtt"
+                    multiple
                     className="hidden"
-                    onChange={(e) => void handleSrtUpload(e.target.files?.[0])}
+                    onChange={(e) => {
+                      void handleSrtUpload(Array.from(e.currentTarget.files ?? []));
+                      e.currentTarget.value = '';
+                    }}
                   />
                   <button
                     type="button"
@@ -2064,6 +2085,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              <ColabSubtitles isEn={isEn} onImport={() => srtFileInputRef.current?.click()} />
 
               {/* Format presets */}
               <div className="space-y-3">
