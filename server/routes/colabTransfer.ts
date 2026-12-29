@@ -5,7 +5,7 @@ import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { redisGetJson, exchangeExpiringJson } from '../db/redisClient.ts';
 import { asyncHandler, createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
 
-type Transfer = { owner: string; movie: string; srt?: string };
+type Transfer = { owner: string; movie: string; cutsMs?: number[]; srt?: string };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const key = (id: string) => 'colab:subtitles:' + id;
 const time = (s: string) =>
@@ -60,11 +60,21 @@ export function registerColabTransfer(app: Application) {
         return;
       }
       const srt = req.body?.srt;
+      const cutsMs = req.body?.cutsMs;
+      if (
+        cutsMs !== undefined &&
+        (!Array.isArray(cutsMs) ||
+          cutsMs.length > 2048 ||
+          cutsMs.some((ms) => !Number.isInteger(ms) || ms < 0 || ms > 90000000))
+      ) {
+        res.sendStatus(422);
+        return;
+      }
       if (!validSrt(srt)) {
         res.sendStatus(422);
         return;
       }
-      res.sendStatus((await exchangeExpiringJson(k, job, { ...job, srt }, 600)) ? 204 : 410);
+      res.sendStatus((await exchangeExpiringJson(k, job, { ...job, srt, cutsMs }, 600)) ? 204 : 410);
     }),
   );
   app.post(
@@ -112,7 +122,7 @@ export function registerColabTransfer(app: Application) {
         res.json({ cancelled: true });
         return;
       }
-      res.json({ srt: job.srt ?? null });
+      res.json({ srt: job.srt ?? null, cutsMs: job.cutsMs });
     }),
   );
 }

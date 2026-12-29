@@ -24,6 +24,7 @@ export interface Input {
   episode?: number;
   preferLang: 'es' | 'lat' | 'en' | 'vose';
   voiceId: string;
+  colabCutsMs?: number[];
   timedSubtitlesText?: string;
   partCount: number;
   partDurationSec: number;

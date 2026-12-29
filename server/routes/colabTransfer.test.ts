@@ -34,9 +34,11 @@ test('only a scoped, unused Colab code can deliver a valid subtitle track', asyn
     assert.deepEqual(await (await call(check)).json(), { srt: null });
     const srt = '1\n00:02:15,000 --> 00:02:20,600\nHola mundo\n';
     assert.equal((await call({ srt: 'malformed' }, code, 'return')).status, 422);
-    const send = () => call({ srt }, code, 'return');
+    assert.equal((await call({ srt, cutsMs: [-1] }, code, 'return')).status, 422);
+    const cutsMs = [135500, 137000];
+    const send = () => call({ srt, cutsMs }, code, 'return');
     assert.deepEqual((await Promise.all([send(), send()])).map((r) => r.status).sort(), [204, 410]);
-    assert.deepEqual(await (await call(check)).json(), { srt });
+    assert.deepEqual(await (await call(check)).json(), { srt, cutsMs });
     assert.equal((await call({ ...check, action: 'cancel' })).status, 200);
     assert.equal((await call(check)).status, 404);
     const other = await (await call(request)).json();

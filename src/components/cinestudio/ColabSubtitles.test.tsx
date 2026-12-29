@@ -26,3 +26,46 @@ it.each([true, false])('offers an explicit notebook download and manual SRT impo
     vi.unstubAllGlobals();
   }
 });
+
+vi.mock('../../firebase', () => ({ buildAuthHeaders: () => ({}) }));
+it('keeps the existing film track by default when generating from clip edits', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ code: 'example', id: '1' }))
+      .mockResolvedValueOnce(Response.json({ srt: 'clip', cutsMs: [136000] })),
+  );
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const generate = vi.fn().mockResolvedValue(undefined);
+  const click = async (text: string) => {
+    await act(async () => {
+      Array.from(host.querySelectorAll('button'))
+        .find((b) => b.textContent === text)!
+        .click();
+    });
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <ColabSubtitles
+          isEn={false}
+          onImport={vi.fn()}
+          movie="1:m"
+          apply={vi.fn()}
+          generate={generate}
+          hasTrack
+        />,
+      ),
+    );
+    await click('Recibir desde Colab');
+    await click('Comprobar');
+    await click('Generar vídeos con este análisis');
+    expect(generate).toHaveBeenCalledWith('clip', [136000], true);
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

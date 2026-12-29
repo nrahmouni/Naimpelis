@@ -9,9 +9,13 @@ export function ColabSubtitles({
   onImport,
   movie,
   apply,
+  generate,
+  hasTrack,
 }: {
   isEn: boolean;
   onImport: () => void;
+  hasTrack?: boolean;
+  generate?: (srt: string, cuts: number[], keepTrack: boolean) => Promise<void>;
   movie?: string;
   apply?: (files: File[]) => Promise<void>;
 }) {
@@ -47,7 +51,16 @@ export function ColabSubtitles({
             'Replaces subtitles for the current selection.',
           )}
         </p>
-        {movie && apply && <ColabReturn key={movie} movie={movie} isEn={isEn} apply={apply} />}
+        {movie && apply && (
+          <ColabReturn
+            key={movie}
+            hasTrack={hasTrack}
+            generate={generate}
+            movie={movie}
+            isEn={isEn}
+            apply={apply}
+          />
+        )}
         <a className="underline" href="/colab/RiffanTV-Whisper.ipynb" download>
           {t('Descargar el cuaderno para subirlo manualmente', 'Download the notebook for manual upload')}
         </a>

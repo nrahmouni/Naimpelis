@@ -1390,14 +1390,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     setVideosView('auto');
     setStep('videos');
   };
-  const startV4 = async () => {
+  const startV4 = async (analysis?: {srt:string;cuts:number[];keepTrack:boolean}) => {
+    const useClip = analysis && !analysis.keepTrack;
+    const subtitles = useClip ? analysis.srt : v4Srt;
     if (studioV4.running) return openV4();
     if (!chosenMovie || studioV4.pending) return;
-    if (preferLang === 'ES' && vose && !v4Srt) {
+    if (preferLang === 'ES' && vose && !subtitles) {
       notify(t('Añade un SRT en español para VOSE.', 'Upload Spanish subtitles for VOSE.'), true);
       return;
     }
-    if (v4Srt && new Blob([v4Srt]).size > 1_000_000) {
+    if (subtitles && new Blob([subtitles]).size > 1_000_000) {
       notify(t('El archivo SRT supera el límite de 1 MB.', 'The SRT file exceeds the 1 MB limit.'), true);
       return;
     }
@@ -1417,11 +1419,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       episode: mediaKind === 'tv' ? episode : undefined,
       preferLang: preferLang === 'EN' ? 'en' : preferLang === 'LAT' ? 'lat' : vose ? 'vose' : 'es',
       voiceId,
-      timedSubtitlesText: v4Srt,
+      timedSubtitlesText: subtitles,
+      colabCutsMs: analysis?.cuts,
       framing: smartCrop ? 'smart' : 'cinema',
       musicMood: activePreset.includeRecap ? v4MusicMood : 'none',
-      srtOffsetMs,
-      srtDriftRatio,
+      srtOffsetMs: useClip ? 0 : srtOffsetMs,
+      srtDriftRatio: useClip ? 1 : srtDriftRatio,
       spoilerFree,
       partCount: activePreset.includeRecap ? activePreset.partCount : 0,
       partDurationSec: activePreset.partDurationSec,
@@ -2086,7 +2089,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
               </div>
 
-              <ColabSubtitles movie={movieKey} apply={handleSrtUpload} isEn={isEn} onImport={() => srtFileInputRef.current?.click()} />
+              <ColabSubtitles hasTrack={Boolean(v4Srt)} generate={studioV4.enabled && !studioV4.running && !studioV4.pending ? (srt,cuts,keepTrack)=>startV4({srt,cuts,keepTrack}) : undefined} movie={movieKey} apply={handleSrtUpload} isEn={isEn} onImport={() => srtFileInputRef.current?.click()} />
 
               {/* Format presets */}
               <div className="space-y-3">

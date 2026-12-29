@@ -9,6 +9,7 @@ import {
   parseSrtCuesRobust,
   srtTimeToVideoSec,
 } from '../srtAutoCalibrationService.ts';
+import { mapOriginalToLocal } from './selectiveFetch.ts';
 import { ffmpeg } from './renderProcess.ts';
 import type { Cue, Input, MovieMemory, Scene, Shot, SourceManifest } from './types.ts';
 
@@ -352,6 +353,8 @@ export async function analyze(
         source.durationMs,
         source.language,
         input.timedSubtitlesText,
+        input.colabCutsMs,
+        input.colabCutsMs?.length ? source.timeMap : undefined,
         input.srtOffsetMs,
         input.srtDriftRatio,
       ]),
@@ -421,7 +424,11 @@ export async function analyze(
     }
   }
 
-  const scenes = groupScenes(source.durationMs, cues, cuts);
+  // Keep clip-specific edits out of the shared visual cache.
+  const extra = (input.colabCutsMs ?? []).map(ms =>
+    source.selective && source.timeMap ? mapOriginalToLocal(ms, source.timeMap) : ms
+  ).filter((ms): ms is number => ms !== null);
+  const scenes = groupScenes(source.durationMs, cues, cleanCuts([...cuts, ...extra], source.durationMs));
   // One representative frame per scene, evenly thinned when a film has many scenes.
   const sampleCount = Math.min(48, scenes.length);
   const sampled = new Set<number>();

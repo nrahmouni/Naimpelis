@@ -38,6 +38,7 @@ export const create = z
     voiceId,
     framing: z.enum(['cinema', 'smart']).default('cinema'),
     musicMood: musicMoodSchema.default('auto'),
+    colabCutsMs: z.array(z.number().int().min(0).max(90000000)).max(2048).optional(),
     timedSubtitlesText: z.string().max(1050000).optional(),
     srtOffsetMs: z.number().min(-3600000).max(3600000).optional(),
     srtDriftRatio: z.number().min(0.8).max(1.2).optional(),
