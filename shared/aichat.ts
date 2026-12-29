@@ -28,6 +28,7 @@ export type AiChatLiveStatus =
 
 export type AiChatProviderId =
   | 'auto'
+  | 'riffan-qwen'
   | 'kaggle'
   | 'nvidia'
   | 'freeai'
@@ -119,6 +120,7 @@ export const AICHAT_AUTO_EXTRAS: Array<Exclude<AiChatProviderId, 'auto'>> = [
 ];
 
 export const AICHAT_OPTIONAL_PROVIDER_ENV: Partial<Record<Exclude<AiChatProviderId, 'auto'>, string>> = {
+  'riffan-qwen': 'RIFFAN_QWEN_API_KEY',
   requesty: 'REQUESTY_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',
   zai: 'ZAI_API_KEY',

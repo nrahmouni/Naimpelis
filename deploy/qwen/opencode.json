@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "riffan": {
+      "env": ["RIFFAN_QWEN_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {"baseURL": "http://riffan-qwen:8080/v1"},
+      "models": {"qwen36-27b": {"modelID": "qwen36-27b"}}
+    }
+  }
+}

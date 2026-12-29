@@ -1,0 +1,34 @@
+services:
+  riffan-qwen:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    restart: "no"
+    environment:
+      LLAMA_API_KEY: ${RIFFAN_QWEN_API_KEY:?Set a private key}
+    volumes:
+      - qwen-cache:/models
+    command:
+      - --model-url
+      - https://huggingface.co/YuYu1015/Huihui-Qwen3.6-27B-abliterated-UD-Q4_K_XL-MTP-GGUF/resolve/4db7b0cfca1f55a5a88e11cb9aa60da16e418ec8/Huihui-Qwen3.6-27B-abliterated-UD-Q4_K_XL-MTP.gguf
+      - --model
+      - /models/qwen.gguf
+      - --alias
+      - qwen36-27b
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --jinja
+      - --chat-template-kwargs
+      - '{"enable_thinking":false}'
+    networks:
+      - private
+volumes:
+  qwen-cache:
+networks:
+  private:
+    external: true
+    name: ${RIFFAN_PRIVATE_NETWORK:?Use a private network shared with Riffan and OpenCode}

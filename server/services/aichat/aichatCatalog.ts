@@ -176,12 +176,17 @@ export function cloudflareImageRunUrl(modelId: string): string {
   return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${cleanModel}`;
 }
 
+// Private inference is opt-in. Never send automatic or fallback traffic here.
+const catalogProviders = [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS, 'riffan-qwen'] as const;
+
 export function isOptionalProvider(providerId: Exclude<AiChatProviderId, 'auto'>): boolean {
-  return AICHAT_AUTO_EXTRAS.includes(providerId);
+  return providerId === 'riffan-qwen' || AICHAT_AUTO_EXTRAS.includes(providerId);
 }
 
 export function isProviderConfigured(providerId: Exclude<AiChatProviderId, 'auto'>): boolean {
   switch (providerId) {
+    case 'riffan-qwen':
+      return envValue('RIFFAN_QWEN_API_KEY').length >= 24;
     case 'kaggle':
       return kaggleTpuConfigured();
     case 'nvidia':
@@ -299,6 +304,10 @@ function ovhModels(): string[] {
 
 function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): ModelDraft[] {
   switch (providerId) {
+    case 'riffan-qwen':
+      return [{ providerId, providerLabel: 'Riffan VPS', modelId: 'qwen36-27b',
+        label: 'Qwen3.6 27B Abliterated · Q4_K_XL', capabilities: ['text'],
+        contextWindow: 8192, contextLabel: '8k', priority: 99, tags: ['GGUF', 'VPS'] }];
     case 'kaggle':
       return kaggleModels().map((modelId, index) => ({
         providerId,
@@ -520,7 +529,7 @@ function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): Model
 }
 
 export function listConfiguredProviderIds(): Array<Exclude<AiChatProviderId, 'auto'>> {
-  return [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS].filter((id) => isProviderConfigured(id));
+  return catalogProviders.filter((id) => isProviderConfigured(id));
 }
 
 export function resolveRuntimeTarget(
@@ -538,6 +547,10 @@ export function resolveRuntimeTarget(
   const vision = selected.capabilities.includes('vision');
   const imageGen = selected.capabilities.includes('image-gen');
   switch (providerId) {
+    case 'riffan-qwen':
+      return { providerId, providerLabel: selected.providerLabel, modelId: selected.modelId,
+        baseUrl: 'http://riffan-qwen:8080/v1', apiKey: envValue('RIFFAN_QWEN_API_KEY'),
+        anonymous: false, vision: false };
     case 'kaggle':
       return {
         providerId,
@@ -669,7 +682,7 @@ export function listPublicModels(
   liveByModel: Partial<Record<string, { live: AiChatLiveStatus; detail?: string }>> = {},
 ): AiChatPublicModel[] {
   const models: AiChatPublicModel[] = [];
-  for (const providerId of [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS]) {
+  for (const providerId of catalogProviders) {
     const configured = isProviderConfigured(providerId);
     const live = configured ? liveByProvider[providerId] || 'unknown' : 'unconfigured';
     for (const draft of draftsForProvider(providerId)) {
@@ -705,7 +718,7 @@ export function defaultModelForProvider(providerId: Exclude<AiChatProviderId, 'a
 
 export function findImageGenTargets(): AiChatRuntimeTarget[] {
   const targets: AiChatRuntimeTarget[] = [];
-  for (const providerId of [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS]) {
+  for (const providerId of catalogProviders) {
     const drafts = draftsForProvider(providerId).filter((draft) => draft.capabilities.includes('image-gen'));
     for (const draft of drafts) {
       const target = resolveRuntimeTarget(providerId, draft.modelId);
@@ -751,7 +764,7 @@ export function autoCascadeTargets(options?: { vision?: boolean }): AiChatRuntim
 }
 
 export function publicProviderHealthSkeleton(): AiChatProviderHealth[] {
-  return [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS].map((providerId) => {
+  return catalogProviders.map((providerId) => {
     const configured = isProviderConfigured(providerId);
     const label = draftsForProvider(providerId)[0]?.providerLabel || providerId;
     const optional = isOptionalProvider(providerId);
@@ -771,6 +784,7 @@ export function publicProviderHealthSkeleton(): AiChatProviderHealth[] {
 export function isKnownProviderId(value: unknown): value is AiChatProviderId {
   return (
     value === 'auto' ||
+    value === 'riffan-qwen' ||
     value === 'kaggle' ||
     value === 'nvidia' ||
     value === 'freeai' ||
@@ -789,7 +803,7 @@ export function isKnownProviderId(value: unknown): value is AiChatProviderId {
 
 export function listCatalogDraftsForAudit(): Array<{ providerId: string; modelId: string; vision: boolean }> {
   const rows: Array<{ providerId: string; modelId: string; vision: boolean }> = [];
-  for (const providerId of [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS]) {
+  for (const providerId of catalogProviders) {
     for (const draft of draftsForProvider(providerId)) {
       rows.push({
         providerId,
