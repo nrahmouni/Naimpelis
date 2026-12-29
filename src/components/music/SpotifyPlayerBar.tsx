@@ -29,7 +29,6 @@ import { triggerHaptic } from '../../utils/haptics';
 import { startDownloadMp3Job } from './MusicAudioEngine';
 import { CoverArt } from './CoverArt';
 import { BottomSheet } from '../ui/DesignSystem';
-import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
 import { MUSIC_I18N } from './musicI18n';
 import { getSpatialPresetConfig } from './spatialPresets';
 import { useDominantColor } from '../../hooks/useDominantColor';
@@ -273,10 +272,13 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
               }}
               aria-label={isPlaying ? m.pause : m.playNow}
               title={isPlaying ? m.pause : m.playNow}
-              data-playing={isPlaying ? 'true' : 'false'}
-              className="rtv-music-play-button w-10 h-10 rounded-full bg-white hover:scale-105 active:scale-95 text-[#030304] flex items-center justify-center cursor-pointer transition-all shadow-[0_6px_22px_rgba(255,255,255,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
+              className="w-10 h-10 rounded-full bg-white hover:scale-105 text-[#030304] flex items-center justify-center cursor-pointer transition-all shadow-[0_6px_22px_rgba(255,255,255,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
             >
-              <MotionPlayIcon playing={isPlaying} size={20} />
+              {isPlaying ? (
+                <Pause className="w-4.5 h-4.5 fill-current" />
+              ) : (
+                <Play className="w-4.5 h-4.5 fill-current ml-0.5" />
+              )}
             </button>
 
             <button
@@ -331,8 +333,8 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
         {/* Mobile transport prioritises the current track and playback. Advanced actions remain in the full player. */}
         <div className="rtv-music-mobile-transport flex sm:hidden items-center gap-1 shrink-0">
           {!activeRadio && <button type="button" onClick={playPrev} aria-label="Previous track" className="rtv-music-transport-button"><SkipBack size={20} fill="currentColor"/></button>}
-          <button type="button" data-playing={isPlaying ? 'true' : 'false'} onClick={()=>{triggerHaptic('light');togglePlayPause();}} aria-label={isPlaying?m.pause:m.playNow} className="rtv-music-transport-button rtv-music-play-button">
-            <MotionPlayIcon playing={isPlaying} size={23}/>
+          <button type="button" onClick={()=>{triggerHaptic('light');togglePlayPause();}} aria-label={isPlaying?m.pause:m.playNow} className="rtv-music-transport-button rtv-music-play-button">
+            {isPlaying?<Pause size={23} fill="currentColor"/>:<Play size={23} fill="currentColor"/>}
           </button>
           {!activeRadio && <button type="button" onClick={playNext} aria-label="Next track" className="rtv-music-transport-button"><SkipForward size={20} fill="currentColor"/></button>}
           <button type="button" onClick={()=>setMobileToolsOpen(true)} aria-label={m.studioTitle} aria-haspopup="dialog" className="rtv-music-transport-button"><MoreHorizontal size={22}/></button>

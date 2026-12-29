@@ -219,14 +219,12 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               }
               dragRef.current = null;
               setPreviewTime(null);
-              triggerHaptic('light');
               onScrub(Math.max(minSec, Math.min(maxSec, drag.value)));
               revealControls();
             }}
             onPointerLeave={() => setHoverTime(null)}
             onPointerCancel={() => { dragRef.current = null; setPreviewTime(null); setHoverTime(null); }}
             onLostPointerCapture={() => { dragRef.current = null; setPreviewTime(null); }}
-            data-scrubbing={previewTime !== null ? 'true' : 'false'}
             style={{ touchAction: pointerSupported ? 'none' : undefined }}
             className={`rtv-transport-scrubber group/scrub relative h-7 flex items-center px-1 mb-0.5 ${
               controlsActive ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
@@ -235,7 +233,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             {tooltipSec !== null && (
               <span
                 aria-hidden="true"
-                className="rtv-obsidian-seek-tooltip pointer-events-none absolute -top-7 px-2 py-0.5 rounded-md bg-black/85 text-[11px] font-semibold text-white tabular-nums shadow-lg whitespace-nowrap"
+                className="rtv-obsidian-seek-tooltip pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-md bg-black/85 text-[11px] font-semibold text-white tabular-nums shadow-lg whitespace-nowrap"
                 style={{ left: `${Math.min(95, Math.max(5, tooltipPct))}%` }}
               >
                 {formatTimecode(showDvrScrubber ? Math.max(0, tooltipSec - minSec) : tooltipSec)}
@@ -352,8 +350,6 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               step={0.05}
               value={isMuted ? 0 : volume}
               onChange={(e) => onVolumeSlider(Number(e.target.value))}
-              aria-valuetext={`${Math.round((isMuted ? 0 : volume) * 100)} %`}
-              title={`${Math.round((isMuted ? 0 : volume) * 100)} %`}
               aria-label={pickLang(lang, {
                 es: 'Volumen',
                 ca: 'Volum',
@@ -380,7 +376,9 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 }`}
               >
                 <span
-                  className={`w-2 h-2 rounded-full ${isBehindLive ? 'bg-amber-400' : 'rtv-player-live-dot bg-[#E50914]'}`}
+                  className={`w-2 h-2 rounded-full ${
+                    isBehindLive ? 'bg-amber-400' : 'bg-[#E50914]'
+                  }`}
                 />
                 {isBehindLive ? (
                   <span className="tabular-nums text-amber-300">

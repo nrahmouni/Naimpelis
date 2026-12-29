@@ -2333,9 +2333,8 @@ body { overscroll-behavior-y: none; text-rendering: optimizeLegibility; -webkit-
 .rtv-poster-art img { background: #0b0b10; transition: opacity 260ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1); }
 .rtv-poster-art { transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease; will-change: auto; }
 
-/* Transiciones limpias sin jitter global de escala. Zero specificity so component
-   utilities (transition-transform/transition-all) still win where used. */
-:where(button:not(:disabled), a[href], [role="tab"], [role="button"]) { transition-property: background-color, border-color, color, opacity, transform, box-shadow; transition-duration: 150ms, 150ms, 150ms, 150ms, 200ms, 200ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+/* Transiciones limpias sin jitter global de escala */
+button:not(:disabled), a[href], [role="tab"], [role="button"] { transition-property: background-color, border-color, color, opacity; transition-duration: 150ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
 
 /* Borde de seguridad bajo la barra flotante en móvil */
 @media (max-width: 767px) { .rtv-nav-content-padding { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }

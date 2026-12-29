@@ -829,10 +829,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                         >
                           {selected && (
                             <span
-                              key={`prog-${slide.id}`}
-                              data-paused={isRotating ? 'false' : 'true'}
+                              key={`prog-${slide.id}-${activeIdx}-${isRotating ? 'run' : 'pause'}`}
                               style={{ ['--hero-duration' as string]: `${heroIntervalMs}ms` }}
-                              className="rtv-hero-progress-fill absolute inset-0 rounded-full bg-white"
+                              className={`absolute inset-0 rounded-full bg-white ${
+                                isRotating ? 'rtv-hero-progress-fill' : ''
+                              }`}
                             />
                           )}
                         </span>

@@ -56,7 +56,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
   });
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const resultsWrapRef = useRef<HTMLDivElement | null>(null);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -206,20 +205,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   useEffect(() => {
     setActiveIndex(0);
   }, [normQuery]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const container =
-      resultsWrapRef.current ||
-      document.getElementById('rtv-search-results-mobile');
-    const row = container?.querySelector<HTMLElement>('[data-search-active="true"]');
-    if (!row) return;
-    row.scrollIntoView({
-      block: 'nearest',
-      inline: 'nearest',
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    });
-  }, [activeIndex, isOpen]);
 
   const executeAction = (action: FlatSearchAction) => {
     recordQuery(query || action.label);
@@ -428,8 +413,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       <motion.button
                         key={`m-${item.id}-${idx}`}
                         type="button"
-                        aria-current={isFocused ? 'true' : undefined}
-                        data-search-active={isFocused ? 'true' : undefined}
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => {
@@ -439,7 +422,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         }}
                         className={`p-2 rounded-xl flex items-center gap-3.5 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09] ring-1 ring-white/25'
+                            ? 'bg-white/[0.09]'
                             : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
@@ -498,8 +481,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       <motion.button
                         key={`s-${item.id}-${idx}`}
                         type="button"
-                        aria-current={isFocused ? 'true' : undefined}
-                        data-search-active={isFocused ? 'true' : undefined}
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => {
@@ -509,7 +490,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         }}
                         className={`p-2 rounded-xl flex items-center gap-3.5 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09] ring-1 ring-white/25'
+                            ? 'bg-white/[0.09]'
                             : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
@@ -569,8 +550,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       <motion.button
                         key={`c-${ch.id}-${idx}`}
                         type="button"
-                        aria-current={isFocused ? 'true' : undefined}
-                        data-search-active={isFocused ? 'true' : undefined}
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => {
@@ -580,7 +559,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         }}
                         className={`min-h-14 p-2.5 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09] ring-1 ring-white/25'
+                            ? 'bg-white/[0.09]'
                             : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
@@ -678,12 +657,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
               ref={inputRef}
               type="search"
               autoFocus
-              aria-label={pickLang(lang, {
-                es: 'Buscar películas, series y directos',
-                ca: 'Cercar pel·lícules, sèries i directes',
-                en: 'Search movies, series & live TV',
-              })}
-              aria-controls="rtv-search-results"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={pickLang(lang, {
@@ -714,7 +687,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           </div>
         </div>
 
-        <div id="rtv-search-results-mobile" aria-live="polite" className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 pb-8">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 pb-8">
           {searchResultsBody}
         </div>
       </div>
@@ -742,11 +715,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       <div onKeyDown={handleKeyDown} className="space-y-4">
         <StandardInput
           ref={inputRef}
-          aria-label={pickLang(lang, {
-            es: 'Buscar películas, series y directos',
-            ca: 'Cercar pel·lícules, sèries i directes',
-            en: 'Search movies, series & live TV',
-          })}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={pickLang(lang, {
@@ -776,9 +744,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           }
         />
 
-        <div ref={resultsWrapRef} id="rtv-search-results" aria-live="polite">
-          {searchResultsBody}
-        </div>
+        {searchResultsBody}
       </div>
     </BottomSheet>
   );
