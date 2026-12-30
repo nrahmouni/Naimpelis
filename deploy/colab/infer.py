@@ -16,5 +16,7 @@ if globals().get('loaded')!=selected or engine.poll()!=None:
         time.sleep(1)
     else:raise TimeoutError()
     loaded=selected
+if selected=="Qwen36-Huihui" and not body.get("tools"):
+    body["chat_template_kwargs"]={"enable_thinking":False}
 reply=requests.post('http://127.0.0.1:18081/v1/chat/completions',json=body,timeout=400)
 print('RIFFAN_BEGIN'+base64.b64encode(reply.content).decode()+'RIFFAN_END')
