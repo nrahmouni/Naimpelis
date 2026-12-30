@@ -47,17 +47,25 @@ class Lease:
             raise RuntimeError('Hay otra sesion de Colab activa. No se duplicara el consumo.')
         self.name='riffan-'+secrets.token_hex(4)
         self.file.write_text(self.name)
-        for gpu in ('H100','A100','G4','L4'):
+        order=['H100','A100','G4','L4']
+        cache=self.root/'last-gpu'
+        if cache.exists() and cache.read_text() in order:
+            order.insert(0,order.pop(order.index(cache.read_text())))
+        for gpu in order:
             self.report('Solicitando '+gpu)
             rc,out,err=self.run('--public-api','new','-s',self.name,'--gpu',gpu,timeout=110)
             if rc:
                 names=self.sessions()
                 if self.name not in names:
-                    if not names and ('rejected accelerator' in err or 'rejected accelerator' in out):
+                    message=out+err
+                    reason=next((x for x in ('502','503','504','412','401','403','429','rejected accelerator','timed out','Allocation refused') if x in message),'CLI')
+                    self.report(gpu+' '+reason)
+                    if not names and reason in ('rejected accelerator','502','503','504') and gpu!=order[-1]:
                         continue
-                    raise RuntimeError('Colab no asigno '+gpu+'. Reintento pausado para evitar duplicados.')
+                    raise RuntimeError('Colab no asigno '+gpu+' ('+reason+'). Reintento pausado 120 s.')
             self.ready=True
             self.checked=self.born=time.monotonic()
+            cache.write_text(gpu)
             self.report('Asignada '+gpu)
             return
         raise RuntimeError('No hay GPU compatible disponible.')
