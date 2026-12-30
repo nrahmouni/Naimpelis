@@ -1,0 +1,32 @@
+{
+  "jobId": "job_my7via3e_8c8898d5",
+  "projectId": "qtest_my7via39",
+  "idempotencyKey": "qtest_my7via39:5e041fcf43a2b102",
+  "kind": "refpack_v3",
+  "status": "running",
+  "phase": "queued",
+  "progressPct": 1,
+  "message": "Cancelando extracción y limpiando temporales…",
+  "createdAt": 1798498393750,
+  "updatedAt": 1798498393922,
+  "elapsedMs": 0,
+  "processedUpToMs": 0,
+  "totalDurationMs": 0,
+  "validFramesCount": 0,
+  "provisionalCoveragePct": 0,
+  "failedBlocksCount": 0,
+  "speedX": null,
+  "etaSec": null,
+  "cacheStatus": "unknown",
+  "phaseTimingsMs": {},
+  "cancelRequested": true,
+  "attempts": 1,
+  "maxAttempts": 3,
+  "payload": {
+    "profile": "balanced"
+  },
+  "startedAt": 1798498393760,
+  "leaseOwner": "vmi3831597-920-f2b1e4",
+  "leaseExpiresAt": 1798498388765,
+  "heartbeatAt": 1798498393760
+}

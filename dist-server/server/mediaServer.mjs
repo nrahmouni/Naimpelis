@@ -7845,22 +7845,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path16 = u.pathname.toLowerCase();
+    const path17 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path16);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path17);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path16
+        path17
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path16
+        path17
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path16);
+      return /^\/jquery-/i.test(path17);
     }
     if (/(?:^|\.)(?:example\.com|jwplayer\.com)$/i.test(host)) {
       return true;
@@ -10441,7 +10441,7 @@ function reportStreamInterruption(rawSessionKey, input) {
   recentInterruptionAlertMap.set(throttleKey, now);
   const urlDiag = input.url ? sanitizeUrlForDiagnosticLog(input.url) : void 0;
   const host = urlDiag?.host || prev?.host;
-  const path16 = urlDiag?.path || prev?.path;
+  const path17 = urlDiag?.path || prev?.path;
   const component = input.component || prev?.component || "stream";
   const defaultMsg = wasHealthy ? "stream_sudden_stop_after_healthy" : "stream_playback_interrupted";
   if (ENV.nodeEnv !== "test" || Boolean(process.env.VITEST)) {
@@ -10465,7 +10465,7 @@ function reportStreamInterruption(rawSessionKey, input) {
         ...input.channelId || prev?.channelId ? { channelId: input.channelId || prev?.channelId } : {},
         ...input.channelName || prev?.channelName ? { channelName: input.channelName || prev?.channelName } : {},
         ...host ? { host } : {},
-        ...path16 ? { path: path16 } : {},
+        ...path17 ? { path: path17 } : {},
         ...input.extraContext || {}
       }
     });
@@ -10534,13 +10534,18 @@ var init_streamStabilityTracker = __esm({
   }
 });
 
-// server/routes/proxies/dvbTranscoder.ts
+// server/services/dvbLiveSessionStore.ts
 import fs8 from "fs";
-import os5 from "os";
 import path6 from "path";
-import { spawn as spawn4 } from "child_process";
-function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
-  return remuxDvbTsToAacWithHealth({ segmentUrl, referer, highPriority, isCoolingDown: isDvbUpstreamCoolingDown, markDown: markDvbUpstreamDown });
+function ensureDvbLiveRootReady() {
+  if (dvbLiveRootPrepared) return;
+  dvbLiveRootPrepared = true;
+  try {
+    if (fs8.existsSync(DVB_LIVE_ROOT)) {
+      fs8.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
+    }
+  } catch {
+  }
 }
 function captureSessionLastMaxSeq(key, dir) {
   const remembered = dvbSessionUpstreamMeta.get(key);
@@ -10566,7 +10571,9 @@ function hasActiveDvbSessionForProviderHost(baseUrl) {
   if (!targetHost) return false;
   const now = Date.now();
   for (const sess of liveDvbSessions.values()) {
-    if (!sess.dead && now - sess.lastAccessAt < DVB_SESSION_IDLE_MS + 1e4 && getDvbHostKey(sess.upstreamUrl) === targetHost) return true;
+    if (!sess.dead && now - sess.lastAccessAt < DVB_SESSION_IDLE_MS + 1e4 && getDvbHostKey(sess.upstreamUrl) === targetHost) {
+      return true;
+    }
   }
   return false;
 }
@@ -10604,7 +10611,81 @@ function destroyAllLiveDvbSessions() {
   for (const key of keys) destroyLiveDvbSession(key);
   return keys.length;
 }
+function startDvbSessionReaper() {
+  if (dvbSessionReaper) return;
+  dvbSessionReaper = setInterval(() => {
+    const now = Date.now();
+    videoTranscodeGuard.sweepStale(now);
+    for (const [key, sess] of liveDvbSessions.entries()) {
+      if (sess.dead || now - sess.lastAccessAt > DVB_SESSION_IDLE_MS) {
+        destroyLiveDvbSession(key);
+        continue;
+      }
+      if (now - sess.startedAt > 15e3) {
+        const plFile = path6.join(sess.dir, "index.m3u8");
+        void fs8.promises.stat(plFile).then((st) => {
+          sess.lastPlaylistMtimeMs = st.mtimeMs;
+          if (!sess.dead && Date.now() - st.mtimeMs > 45e3) {
+            reportStreamInterruption(`dvb:${key}`, {
+              cutReason: "dvb_playlist_stalled",
+              component: "ffmpeg",
+              level: "error",
+              url: sess.upstreamUrl,
+              channelName: key
+            });
+            if (Date.now() - sess.startedAt < 2e4) {
+              markDvbUpstreamDown(sess.upstreamUrl, "Live HLS playlist stalled", 15e3);
+            }
+            destroyLiveDvbSession(key);
+          }
+        }).catch(() => {
+        });
+      }
+    }
+  }, 5e3);
+  dvbSessionReaper.unref?.();
+}
+function stopDvbSessionReaper() {
+  if (!dvbSessionReaper) return;
+  clearInterval(dvbSessionReaper);
+  dvbSessionReaper = null;
+}
+function shutdownDvbLiveSessions() {
+  stopDvbSessionReaper();
+  return destroyAllLiveDvbSessions();
+}
+var DVB_LIVE_ROOT, MAX_LIVE_DVB_SESSIONS, DVB_SESSION_IDLE_MS, liveDvbSessions, dvbSessionUpstreamMeta, dvbLiveRootPrepared, dvbSessionReaper, getActiveDvbSessionCount;
+var init_dvbLiveSessionStore = __esm({
+  "server/services/dvbLiveSessionStore.ts"() {
+    init_lruCache2();
+    init_dvbUpstreamHelpers();
+    init_videoTranscodeGuard();
+    init_streamStabilityTracker();
+    DVB_LIVE_ROOT = "/tmp/naim-dvb-live";
+    MAX_LIVE_DVB_SESSIONS = 6;
+    DVB_SESSION_IDLE_MS = 9e4;
+    liveDvbSessions = /* @__PURE__ */ new Map();
+    dvbSessionUpstreamMeta = new LruTtlCache(
+      200,
+      24 * 60 * 60 * 1e3
+    );
+    dvbLiveRootPrepared = false;
+    dvbSessionReaper = null;
+    getActiveDvbSessionCount = () => liveDvbSessions.size;
+  }
+});
+
+// server/routes/proxies/dvbTranscoder.ts
+import fs9 from "fs";
+import os5 from "os";
+import path7 from "path";
+import { spawn as spawn4 } from "child_process";
+function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
+  return remuxDvbTsToAacWithHealth({ segmentUrl, referer, highPriority, isCoolingDown: isDvbUpstreamCoolingDown, markDown: markDvbUpstreamDown });
+}
 async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", referer = "", attempt = 0, maxStartupMs) {
+  ensureDvbLiveRootReady();
+  startDvbSessionReaper();
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
   const prevMeta = dvbSessionUpstreamMeta.get(sessionKey);
@@ -10642,11 +10723,11 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   if (existing && !existing.dead) {
     existing.lastAccessAt = Date.now();
     const ok = await existing.readyPromise;
-    const plFile = path6.join(existing.dir, "index.m3u8");
+    const plFile = path7.join(existing.dir, "index.m3u8");
     let fresh = false;
     if (ok) {
       try {
-        const st = await fs8.promises.stat(plFile);
+        const st = await fs9.promises.stat(plFile);
         fresh = Date.now() - st.mtimeMs < 1e4;
       } catch {
         fresh = false;
@@ -10694,15 +10775,15 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     if (!oldestKey) break;
     destroyLiveDvbSession(oldestKey);
   }
-  const sessionDir = path6.join(DVB_LIVE_ROOT, sessionKey);
+  const sessionDir = path7.join(DVB_LIVE_ROOT, sessionKey);
   try {
-    await fs8.promises.rm(sessionDir, { recursive: true, force: true });
-    await fs8.promises.mkdir(sessionDir, { recursive: true });
+    await fs9.promises.rm(sessionDir, { recursive: true, force: true });
+    await fs9.promises.mkdir(sessionDir, { recursive: true });
   } catch {
     return null;
   }
-  const playlistPath = path6.join(sessionDir, "index.m3u8");
-  const segmentPattern = path6.join(sessionDir, "seg_%05d.ts");
+  const playlistPath = path7.join(sessionDir, "index.m3u8");
+  const segmentPattern = path7.join(sessionDir, "seg_%05d.ts");
   const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
   let mpegTsPipe = null;
   if (!isTestEnv2 && !isM3u8Input) {
@@ -10893,7 +10974,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     if (liveDvbSessions.get(sessionKey) === session) {
       liveDvbSessions.delete(sessionKey);
     }
-    void fs8.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
+    void fs9.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
     });
   });
   proc.on("error", (err) => {
@@ -10910,7 +10991,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     if (liveDvbSessions.get(sessionKey) === session) {
       liveDvbSessions.delete(sessionKey);
     }
-    void fs8.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
+    void fs9.promises.rm(sessionDir, { recursive: true, force: true }).catch(() => {
     });
   });
   session.readyPromise = new Promise((resolve) => {
@@ -10947,11 +11028,11 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
       if (inTick) return;
       inTick = true;
       try {
-        const content = await fs8.promises.readFile(playlistPath, "utf8");
+        const content = await fs9.promises.readFile(playlistPath, "utf8");
         const segMatches = content.match(/seg_\d+\.ts/g);
         if (segMatches && segMatches.length >= 1) {
-          const firstSegPath = path6.join(sessionDir, segMatches[0]);
-          const st = await fs8.promises.stat(firstSegPath);
+          const firstSegPath = path7.join(sessionDir, segMatches[0]);
+          const st = await fs9.promises.stat(firstSegPath);
           if (st.size > 512) {
             session.lastPlaylistMtimeMs = Date.now();
             clearInterval(poll);
@@ -11019,10 +11100,9 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
   }
   return null;
 }
-var DVB_LIVE_ROOT, MAX_LIVE_DVB_SESSIONS, DVB_SESSION_IDLE_MS, liveDvbSessions, inflightDvbSessionStarts, dvbSessionUpstreamMeta, getActiveDvbSessionCount, readLiveDvbPlaylistForIptv, handleDvbLive;
+var inflightDvbSessionStarts, readLiveDvbPlaylistForIptv, handleDvbLive;
 var init_dvbTranscoder = __esm({
   "server/routes/proxies/dvbTranscoder.ts"() {
-    init_lruCache2();
     init_logger();
     init_proxyUtils();
     init_dvbCodecProbe();
@@ -11032,47 +11112,9 @@ var init_dvbTranscoder = __esm({
     init_videoTranscodeGuard();
     init_hostTrafficController();
     init_streamStabilityTracker();
-    DVB_LIVE_ROOT = "/tmp/naim-dvb-live";
-    try {
-      if (fs8.existsSync(DVB_LIVE_ROOT)) fs8.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
-    } catch {
-    }
-    MAX_LIVE_DVB_SESSIONS = 6;
-    DVB_SESSION_IDLE_MS = 9e4;
-    liveDvbSessions = /* @__PURE__ */ new Map();
+    init_dvbLiveSessionStore();
+    init_dvbLiveSessionStore();
     inflightDvbSessionStarts = /* @__PURE__ */ new Map();
-    dvbSessionUpstreamMeta = new LruTtlCache(200, 24 * 60 * 60 * 1e3);
-    getActiveDvbSessionCount = () => liveDvbSessions.size;
-    setInterval(() => {
-      const now = Date.now();
-      videoTranscodeGuard.sweepStale(now);
-      for (const [key, sess] of liveDvbSessions.entries()) {
-        if (sess.dead || now - sess.lastAccessAt > DVB_SESSION_IDLE_MS) {
-          destroyLiveDvbSession(key);
-          continue;
-        }
-        if (now - sess.startedAt > 15e3) {
-          const plFile = path6.join(sess.dir, "index.m3u8");
-          void fs8.promises.stat(plFile).then((st) => {
-            sess.lastPlaylistMtimeMs = st.mtimeMs;
-            if (!sess.dead && Date.now() - st.mtimeMs > 45e3) {
-              reportStreamInterruption(`dvb:${key}`, {
-                cutReason: "dvb_playlist_stalled",
-                component: "ffmpeg",
-                level: "error",
-                url: sess.upstreamUrl,
-                channelName: key
-              });
-              if (Date.now() - sess.startedAt < 2e4) {
-                markDvbUpstreamDown(sess.upstreamUrl, "Live HLS playlist stalled", 15e3);
-              }
-              destroyLiveDvbSession(key);
-            }
-          }).catch(() => {
-          });
-        }
-      }
-    }, 5e3).unref();
     ({ readLiveDvbPlaylistForIptv, handleDvbLive } = createDvbLiveHandlers({
       liveDvbSessions,
       dvbSessionUpstreamMeta,
@@ -11429,15 +11471,15 @@ var init_repositories = __esm({
 
 // server/services/localDataStore.ts
 import crypto5 from "crypto";
-import fs11 from "fs";
-import path9 from "path";
+import fs12 from "fs";
+import path10 from "path";
 function getDataDir() {
   return ENV.dataDir;
 }
 function resolveDataPath(...segments) {
-  const baseDir = path9.resolve(getDataDir());
-  const target = path9.resolve(baseDir, ...segments);
-  if (target !== baseDir && !target.startsWith(baseDir + path9.sep)) {
+  const baseDir = path10.resolve(getDataDir());
+  const target = path10.resolve(baseDir, ...segments);
+  if (target !== baseDir && !target.startsWith(baseDir + path10.sep)) {
     throw new Error("Path traversal outside DATA_DIR is forbidden");
   }
   return target;
@@ -11445,8 +11487,8 @@ function resolveDataPath(...segments) {
 function readJsonFileSync(relativePath, fallback) {
   try {
     const fullPath = resolveDataPath(relativePath);
-    if (!fs11.existsSync(fullPath)) return fallback;
-    const raw = fs11.readFileSync(fullPath, "utf8");
+    if (!fs12.existsSync(fullPath)) return fallback;
+    const raw = fs12.readFileSync(fullPath, "utf8");
     if (!raw.trim()) return fallback;
     return JSON.parse(raw);
   } catch (err) {
@@ -11468,8 +11510,8 @@ function readJsonFileSync(relativePath, fallback) {
 async function readJsonFile(relativePath, fallback) {
   try {
     const fullPath = resolveDataPath(relativePath);
-    if (!fs11.existsSync(fullPath)) return fallback;
-    const raw = await fs11.promises.readFile(fullPath, "utf8");
+    if (!fs12.existsSync(fullPath)) return fallback;
+    const raw = await fs12.promises.readFile(fullPath, "utf8");
     if (!raw.trim()) return fallback;
     return JSON.parse(raw);
   } catch (err) {
@@ -11496,11 +11538,11 @@ function writeJsonFileAtomic(relativePath, value, options) {
   const next = prev.catch(() => {
   }).then(async () => {
     try {
-      const parentDir = path9.dirname(fullPath);
-      await fs11.promises.mkdir(parentDir, { recursive: true, mode: 488 });
+      const parentDir = path10.dirname(fullPath);
+      await fs12.promises.mkdir(parentDir, { recursive: true, mode: 488 });
       const tmpPath = `${fullPath}.${process.pid}.${crypto5.randomBytes(4).toString("hex")}.tmp`;
-      await fs11.promises.writeFile(tmpPath, serialized, { encoding: "utf8", mode });
-      await fs11.promises.rename(tmpPath, fullPath);
+      await fs12.promises.writeFile(tmpPath, serialized, { encoding: "utf8", mode });
+      await fs12.promises.rename(tmpPath, fullPath);
     } catch (err) {
       logger.error(
         {
@@ -11523,7 +11565,7 @@ function writeJsonFileAtomic(relativePath, value, options) {
 async function deleteDataFile(relativePath) {
   try {
     const fullPath = resolveDataPath(relativePath);
-    await fs11.promises.rm(fullPath, { force: true });
+    await fs12.promises.rm(fullPath, { force: true });
   } catch {
   }
 }
@@ -12229,6 +12271,7 @@ var init_belixProxyHelpers = __esm({
     init_hlsPlaylistValidation();
     init_httpHelpers();
     init_dvbTranscoder();
+    init_dvbLiveSessionStore();
     init_streamStabilityTracker();
     init_proxyUtils();
     init_domainHeaderProfiles();
@@ -13026,24 +13069,24 @@ var init_xtreamSignalSelector = __esm({
 
 // server/services/providers/xtreamArtworkSeal.ts
 import crypto7 from "node:crypto";
-import fs12 from "node:fs";
-import path10 from "node:path";
+import fs13 from "node:fs";
+import path11 from "node:path";
 function resolvePersistentArtworkSecret() {
   const fromEnv = String(process.env.PROVIDER_ARTWORK_SECRET || "").trim();
   if (fromEnv) return fromEnv;
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) {
     return "test-artwork-seal-secret-key";
   }
-  const keyDir = path10.resolve(process.cwd(), ".cache");
-  const keyFile = path10.join(keyDir, "artwork-seal.key");
+  const keyDir = path11.resolve(process.cwd(), ".cache");
+  const keyFile = path11.join(keyDir, "artwork-seal.key");
   try {
-    if (fs12.existsSync(keyFile)) {
-      const existing = fs12.readFileSync(keyFile, "utf8").trim();
+    if (fs13.existsSync(keyFile)) {
+      const existing = fs13.readFileSync(keyFile, "utf8").trim();
       if (existing.length >= 32) return existing;
     }
-    if (!fs12.existsSync(keyDir)) fs12.mkdirSync(keyDir, { recursive: true });
+    if (!fs13.existsSync(keyDir)) fs13.mkdirSync(keyDir, { recursive: true });
     const generated = crypto7.randomBytes(32).toString("hex");
-    fs12.writeFileSync(keyFile, generated, { mode: 384 });
+    fs13.writeFileSync(keyFile, generated, { mode: 384 });
     return generated;
   } catch {
     return crypto7.randomBytes(32).toString("hex");
@@ -13870,8 +13913,8 @@ var init_xtreamProvidersRepository = __esm({
 });
 
 // server/services/providers/xtreamWarmDiskCache.ts
-import fs13 from "node:fs";
-import path11 from "node:path";
+import fs14 from "node:fs";
+import path12 from "node:path";
 import { promisify as promisify2 } from "node:util";
 import zlib3 from "node:zlib";
 async function writeCatalogToRedisChunkedOrDirect(catalog, serialized, precompressedGz) {
@@ -13977,9 +14020,9 @@ function parseCatalogDiskId(fileName) {
   return null;
 }
 async function readCatalogFromDiskAsync(providerId) {
-  const gzPath = path11.join(XTREAM_DISK_CACHE_DIR, `${providerId}.json.gz`);
+  const gzPath = path12.join(XTREAM_DISK_CACHE_DIR, `${providerId}.json.gz`);
   try {
-    const gzBuf = await fs13.promises.readFile(gzPath);
+    const gzBuf = await fs14.promises.readFile(gzPath);
     await yieldLoop();
     const jsonBuf = await gunzipAsync2(gzBuf);
     await yieldLoop();
@@ -13989,9 +14032,9 @@ async function readCatalogFromDiskAsync(providerId) {
     }
   } catch {
   }
-  const jsonPath = path11.join(XTREAM_DISK_CACHE_DIR, `${providerId}.json`);
+  const jsonPath = path12.join(XTREAM_DISK_CACHE_DIR, `${providerId}.json`);
   try {
-    const rawText = await fs13.promises.readFile(jsonPath, "utf8");
+    const rawText = await fs14.promises.readFile(jsonPath, "utf8");
     await yieldLoop();
     const parsed = JSON.parse(rawText);
     if (parsed && parsed.providerId === providerId && parsed.status === "ready") {
@@ -14005,29 +14048,29 @@ function hydrateWarmProviderCachesFromDiskSync(serverCatalogCache2, syncTtlMs) {
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) return 0;
   let hydrated = 0;
   try {
-    if (!fs13.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
+    if (!fs14.existsSync(XTREAM_DISK_CACHE_DIR)) return 0;
     const activeProviders = getAllActiveProviders({ includeBelix: true });
     const validProviderIds = new Set(activeProviders.map((p) => p.id));
-    for (const fileName of fs13.readdirSync(XTREAM_DISK_CACHE_DIR)) {
+    for (const fileName of fs14.readdirSync(XTREAM_DISK_CACHE_DIR)) {
       const diskId = parseCatalogDiskId(fileName);
       if (!diskId) continue;
       if (!validProviderIds.has(diskId)) {
         try {
-          fs13.unlinkSync(path11.join(XTREAM_DISK_CACHE_DIR, fileName));
+          fs14.unlinkSync(path12.join(XTREAM_DISK_CACHE_DIR, fileName));
         } catch {
         }
       }
     }
     const now = Date.now();
     for (const provider of activeProviders) {
-      const gzPath = path11.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json.gz`);
-      const jsonPath = path11.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
+      const gzPath = path12.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json.gz`);
+      const jsonPath = path12.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
       let raw = null;
       try {
-        if (fs13.existsSync(gzPath)) {
-          raw = JSON.parse(zlib3.gunzipSync(fs13.readFileSync(gzPath)).toString("utf8"));
-        } else if (fs13.existsSync(jsonPath)) {
-          raw = JSON.parse(fs13.readFileSync(jsonPath, "utf8"));
+        if (fs14.existsSync(gzPath)) {
+          raw = JSON.parse(zlib3.gunzipSync(fs14.readFileSync(gzPath)).toString("utf8"));
+        } else if (fs14.existsSync(jsonPath)) {
+          raw = JSON.parse(fs14.readFileSync(jsonPath, "utf8"));
         }
       } catch {
         raw = null;
@@ -14051,14 +14094,14 @@ async function hydrateWarmProviderCachesFromDiskAsync(serverCatalogCache2, syncT
   try {
     const activeProviders = getAllActiveProviders({ includeBelix: true });
     const validProviderIds = new Set(activeProviders.map((p) => p.id));
-    const diskDirExists = fs13.existsSync(XTREAM_DISK_CACHE_DIR);
+    const diskDirExists = fs14.existsSync(XTREAM_DISK_CACHE_DIR);
     if (diskDirExists) {
-      const entries = await fs13.promises.readdir(XTREAM_DISK_CACHE_DIR).catch(() => []);
+      const entries = await fs14.promises.readdir(XTREAM_DISK_CACHE_DIR).catch(() => []);
       for (const fileName of entries) {
         const diskId = parseCatalogDiskId(fileName);
         if (!diskId) continue;
         if (!validProviderIds.has(diskId)) {
-          await fs13.promises.unlink(path11.join(XTREAM_DISK_CACHE_DIR, fileName)).catch(() => {
+          await fs14.promises.unlink(path12.join(XTREAM_DISK_CACHE_DIR, fileName)).catch(() => {
           });
         }
       }
@@ -14127,13 +14170,13 @@ async function drainPersistQueue() {
         await yieldLoop();
         const gz = await gzipAsync(Buffer.from(serialized, "utf8"), { level: 3 });
         await yieldLoop();
-        await fs13.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
-        const gzTargetPath = path11.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json.gz`);
+        await fs14.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
+        const gzTargetPath = path12.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json.gz`);
         const tmpPath = `${gzTargetPath}.${process.pid}.tmp`;
-        await fs13.promises.writeFile(tmpPath, gz);
-        await fs13.promises.rename(tmpPath, gzTargetPath);
-        const legacyJsonPath = path11.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
-        await fs13.promises.unlink(legacyJsonPath).catch(() => {
+        await fs14.promises.writeFile(tmpPath, gz);
+        await fs14.promises.rename(tmpPath, gzTargetPath);
+        const legacyJsonPath = path12.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
+        await fs14.promises.unlink(legacyJsonPath).catch(() => {
         });
         await yieldLoop();
         await writeCatalogToRedisChunkedOrDirect(catalog, serialized, gz);
@@ -14180,7 +14223,7 @@ var init_xtreamWarmDiskCache = __esm({
     gzipAsync = promisify2(zlib3.gzip);
     gunzipAsync2 = promisify2(zlib3.gunzip);
     PERSISTENT_DATA_DIR = (process.env.DATA_DIR || "").trim();
-    XTREAM_DISK_CACHE_DIR = PERSISTENT_DATA_DIR ? path11.join(PERSISTENT_DATA_DIR, "riffan-xtream-cache") : "/tmp/riffan-xtream-cache";
+    XTREAM_DISK_CACHE_DIR = PERSISTENT_DATA_DIR ? path12.join(PERSISTENT_DATA_DIR, "riffan-xtream-cache") : "/tmp/riffan-xtream-cache";
     XTREAM_DISK_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
     XTREAM_REDIS_TTL_SEC = 6 * 3600;
     XTREAM_MAX_DIRECT_REDIS_BYTES = 900 * 1024;
@@ -19667,6 +19710,7 @@ var init_xtreamMultiProviderService = __esm({
     init_hlsPlaylistValidation();
     init_httpHelpers();
     init_dvbTranscoder();
+    init_dvbLiveSessionStore();
     init_dvbCodecProbe();
     init_proxyUtils();
     init_channelHealthMonitor();
@@ -20328,7 +20372,7 @@ var init_belixXtreamClient = __esm({
     init_ssrfGuard();
     init_tlsFetch();
     init_httpHelpers();
-    init_dvbTranscoder();
+    init_dvbLiveSessionStore();
     init_belixProxyHelpers();
     init_hostTrafficController();
     init_liveManifestTiming();
@@ -20697,9 +20741,9 @@ function buildSignalRecord(params) {
     priorityScore
   };
 }
-async function fetchStrmApiJson(path16, timeoutMs = 4500) {
-  const sep = path16.includes("?") ? "&" : "?";
-  const url = `${STRM_API_BASE}/${path16}${sep}t=${buildCacheBusterTs()}`;
+async function fetchStrmApiJson(path17, timeoutMs = 4500) {
+  const sep = path17.includes("?") ? "&" : "?";
+  const url = `${STRM_API_BASE}/${path17}${sep}t=${buildCacheBusterTs()}`;
   const reqHeaders = {
     "User-Agent": CHROME_UA2,
     Origin: "https://futbolvivo.tv",
@@ -20718,7 +20762,7 @@ async function fetchStrmApiJson(path16, timeoutMs = 4500) {
       raw = await res.text();
     }
   } catch (err) {
-    logger.debug({ path: path16, err: err?.message }, "futbolvivo_api_native_fetch_error");
+    logger.debug({ path: path17, err: err?.message }, "futbolvivo_api_native_fetch_error");
   }
   if (!raw) {
     try {
@@ -20726,20 +20770,20 @@ async function fetchStrmApiJson(path16, timeoutMs = 4500) {
       raw = curlRes.text;
     } catch (curlErr) {
       logger.warn(
-        { path: path16, httpStatus: lastStatus, err: curlErr?.message },
+        { path: path17, httpStatus: lastStatus, err: curlErr?.message },
         "futbolvivo_api_fetch_failed"
       );
       return null;
     }
   }
   if (!raw || !raw.trim()) {
-    logger.warn({ path: path16, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
+    logger.warn({ path: path17, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
     return null;
   }
   const parsed = decryptFutbolVivoPayload(raw.trim());
   if (!parsed) {
     logger.warn(
-      { path: path16, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
+      { path: path17, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
       "futbolvivo_api_decrypt_failed"
     );
   }
@@ -22388,6 +22432,7 @@ var init_channelHealthMonitor = __esm({
     init_observabilityService();
     init_distributedStore();
     init_localDataStore();
+    init_dvbLiveSessionStore();
     init_dvbTranscoder();
     init_channelHealthProbe();
     init_streamStabilityTracker();
@@ -24591,14 +24636,14 @@ function parseTurboRoutes(raw) {
       if (!["http:", "https:"].includes(source.protocol) || source.username || source.password || source.hash) {
         continue;
       }
-      const path16 = safeTurboPath(gatewayPath);
-      if (!path16 || path16.startsWith("/hls/") || path16.startsWith("/cvs/")) continue;
+      const path17 = safeTurboPath(gatewayPath);
+      if (!path17 || path17.startsWith("/hls/") || path17.startsWith("/cvs/")) continue;
       const typedKind = kind;
-      const id = createHash("sha256").update(sourceUrl + "\0" + path16 + "\0" + typedKind).digest("hex").slice(0, 32);
+      const id = createHash("sha256").update(sourceUrl + "\0" + path17 + "\0" + typedKind).digest("hex").slice(0, 32);
       result.set(sourceUrl, {
         id,
         sourceUrl,
-        gatewayPath: path16,
+        gatewayPath: path17,
         kind: typedKind,
         audience: "public-authorized",
         ...rec.preferDirect === true ? { preferDirect: true } : {}
@@ -24612,8 +24657,8 @@ function parseTurboRoutes(raw) {
 function isTurboHls(route) {
   return route.kind === "live-hls" || route.kind === "vod-hls";
 }
-function sealTurboTicket(key, route, path16, now = Date.now(), initial = false) {
-  const safe = safeTurboPath(path16);
+function sealTurboTicket(key, route, path17, now = Date.now(), initial = false) {
+  const safe = safeTurboPath(path17);
   if (!safe || key.length !== 32) throw new Error("Invalid gateway ticket");
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -24640,11 +24685,11 @@ function openTurboTicket(key, raw, now = Date.now()) {
     return null;
   }
 }
-function rewriteTurboManifest(text2, path16, makeUrl) {
-  if (!text2.trimStart().startsWith("#EXTM3U") || text2.length > 512 * 1024 || !safeTurboPath(path16)) {
+function rewriteTurboManifest(text2, path17, makeUrl) {
+  if (!text2.trimStart().startsWith("#EXTM3U") || text2.length > 512 * 1024 || !safeTurboPath(path17)) {
     throw new Error("Invalid HLS");
   }
-  const base = GATEWAY + path16;
+  const base = GATEWAY + path17;
   const rewrite = (value) => {
     if (value.includes("{$")) throw new Error("Unsupported HLS variable");
     if (isTuliproxCustomVideoPath(value, base)) throw new Error("Custom error video");
@@ -24677,12 +24722,12 @@ function parseAttr(line, name) {
   const bare = new RegExp(`(?:^|[:,])${name}=([^,\\s]+)`, "i").exec(line);
   return bare ? bare[1] : null;
 }
-function parseTurboMasterPlaylist(text2, path16) {
+function parseTurboMasterPlaylist(text2, path17) {
   const lines = text2.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines[0] !== "#EXTM3U") {
     return { isMaster: false, variants: [], renditions: [], unsupportedReason: "Invalid HLS" };
   }
-  const base = GATEWAY + path16;
+  const base = GATEWAY + path17;
   const variants = [];
   const renditions = [];
   let pendingStreamInf = null;
@@ -24702,7 +24747,7 @@ function parseTurboMasterPlaylist(text2, path16) {
       let safeRenditionPath = null;
       if (uriRaw) {
         safeRenditionPath = safeTurboPath(uriRaw, base);
-        if (!safeRenditionPath || safeRenditionPath === path16) {
+        if (!safeRenditionPath || safeRenditionPath === path17) {
           return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
         }
       }
@@ -24740,7 +24785,7 @@ function parseTurboMasterPlaylist(text2, path16) {
         continue;
       }
       const target = safeTurboPath(line, base);
-      if (!target || target === path16) {
+      if (!target || target === path17) {
         return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
       }
       const bw = Number(parseAttr(pendingStreamInf, "BANDWIDTH") || 0);
@@ -24766,7 +24811,7 @@ function parseTurboMasterPlaylist(text2, path16) {
   }
   return { isMaster: true, variants, renditions };
 }
-function inspectTurboMediaPlaylist(text2, path16) {
+function inspectTurboMediaPlaylist(text2, path17) {
   const lines = text2.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invalid = {
     valid: false,
@@ -24780,7 +24825,7 @@ function inspectTurboMediaPlaylist(text2, path16) {
     targetDurationSec: null
   };
   if (lines[0] !== "#EXTM3U") return invalid;
-  const base = path16 ? GATEWAY + path16 : null;
+  const base = path17 ? GATEWAY + path17 : null;
   let pending = false;
   let segments = 0;
   let isVod = false;
@@ -26817,8 +26862,8 @@ function recordFailure(error) {
   }
 }
 var active = 0;
-async function fetchGateway(path16, options) {
-  const url = TURBO_GATEWAY_ORIGIN + path16;
+async function fetchGateway(path17, options) {
+  const url = TURBO_GATEWAY_ORIGIN + path17;
   const headers = {
     "Accept-Encoding": "identity",
     ...options.range ? { Range: options.range } : {}
@@ -26899,17 +26944,17 @@ function sendHlsManifestResponse(req, res, payload) {
   }
   res.status(200).send(payload.body);
 }
-function masterCacheScopeKey(route, path16) {
-  return `master:${route.id}:${publicPrefix()}:${path16}`;
+function masterCacheScopeKey(route, path17) {
+  return `master:${route.id}:${publicPrefix()}:${path17}`;
 }
-function manifestCacheScopeKey(route, path16) {
-  return `m:${route.id}:${publicPrefix()}:${path16}`;
+function manifestCacheScopeKey(route, path17) {
+  return `m:${route.id}:${publicPrefix()}:${path17}`;
 }
-function initSegmentCacheScopeKey(route, path16) {
-  return `init:${route.id}:${path16}`;
+function initSegmentCacheScopeKey(route, path17) {
+  return `init:${route.id}:${path17}`;
 }
-function probeDedupeKey(route, path16) {
-  return `probe:${route.id}:${path16}`;
+function probeDedupeKey(route, path17) {
+  return `probe:${route.id}:${path17}`;
 }
 async function readBoundedBytes(response, limit, oversizeError) {
   const declaredLen = parseStrictContentLength(response.headers.get("content-length"));
@@ -27102,7 +27147,7 @@ async function loadValidatedMediaPlaylist(key, route, childPath, signal, timeout
     firstSegmentPath: entry.meta?.firstSegmentPath ?? null
   };
 }
-async function loadQualifiedInitialHls(key, route, path16, signal, allowCache) {
+async function loadQualifiedInitialHls(key, route, path17, signal, allowCache) {
   const fetchAndQualify = async (leaderSignal) => {
     const entryCtrl = new AbortController();
     const onLeaderAbort = () => entryCtrl.abort();
@@ -27116,17 +27161,17 @@ async function loadQualifiedInitialHls(key, route, path16, signal, allowCache) {
     entryTimer.unref?.();
     let upstream;
     try {
-      upstream = await fetchGateway(path16, { method: "GET", signal: entryCtrl.signal });
+      upstream = await fetchGateway(path17, { method: "GET", signal: entryCtrl.signal });
       if (!upstream.ok) throw new Error("Gateway HTTP " + upstream.status);
       const body = await readManifest(upstream);
       const now = Date.now();
       const ticketExpiresAt = now + TICKET_LIFETIME_MS;
       const rewrittenText = rewriteTurboManifest(
         body,
-        path16,
+        path17,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child, now)
       );
-      const master = parseTurboMasterPlaylist(body, path16);
+      const master = parseTurboMasterPlaylist(body, path17);
       if (master.unsupportedReason) {
         throw new Error(master.unsupportedReason);
       }
@@ -27155,7 +27200,7 @@ async function loadQualifiedInitialHls(key, route, path16, signal, allowCache) {
           ttlMs: ttlMs2
         };
       }
-      const timeline = inspectTurboMediaPlaylist(body, path16);
+      const timeline = inspectTurboMediaPlaylist(body, path17);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       if (timeline.initMapPath) {
         await probeInitialMediaSegment(route, timeline.initMapPath, true, leaderSignal);
@@ -27190,7 +27235,7 @@ async function loadQualifiedInitialHls(key, route, path16, signal, allowCache) {
     const direct = await fetchAndQualify(signal);
     return { rewritten: direct.body, cacheState: "miss" };
   }
-  const cacheKey = masterCacheScopeKey(route, path16);
+  const cacheKey = masterCacheScopeKey(route, path17);
   const { entry, cacheState } = await turboCache.getOrLoad(cacheKey, fetchAndQualify, { signal });
   return { rewritten: entry.body, cacheState };
 }
@@ -27275,9 +27320,9 @@ function createPrefixedReadable(firstChunk, reader, doneAfterProbe) {
     }
   });
 }
-async function deliver(req, res, route, path16, initial) {
+async function deliver(req, res, route, path17, initial) {
   const key = KEY;
-  if (!key || safeTurboPath(path16) !== path16) throw new Error("Gateway unavailable");
+  if (!key || safeTurboPath(path17) !== path17) throw new Error("Gateway unavailable");
   if (active >= MAX_IN_FLIGHT) throw new Error("Gateway capacity");
   const rangeRaw = typeof req.headers.range === "string" ? req.headers.range.trim() : "";
   let parsedRange = null;
@@ -27286,7 +27331,7 @@ async function deliver(req, res, route, path16, initial) {
     if (!parsedRange.valid) throw new Error("Unsupported range");
   }
   const startedAt = performance.now();
-  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path16);
+  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path17);
   const isInitialHls = initial && isTurboHls(route);
   const isManifestRequest = isInitialHls || isManifestPath;
   const allowCache = isCacheablePublicRequest(req, route, isManifestRequest);
@@ -27306,7 +27351,7 @@ async function deliver(req, res, route, path16, initial) {
       const { rewritten, cacheState } = await loadQualifiedInitialHls(
         key,
         route,
-        path16,
+        path17,
         ctrl2.signal,
         allowCache
       );
@@ -27339,7 +27384,7 @@ async function deliver(req, res, route, path16, initial) {
       const { rewritten, cacheState } = await loadValidatedMediaPlaylist(
         key,
         route,
-        path16,
+        path17,
         ctrl2.signal,
         CHILD_MANIFEST_TIMEOUT_MS,
         allowCache
@@ -27360,7 +27405,7 @@ async function deliver(req, res, route, path16, initial) {
     }
   }
   if (!initial && !isManifestPath && allowCache) {
-    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path16));
+    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path17));
     if (cachedInit) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
@@ -27396,7 +27441,7 @@ async function deliver(req, res, route, path16, initial) {
   };
   active++;
   try {
-    upstream = await fetchGateway(path16, {
+    upstream = await fetchGateway(path17, {
       method: req.method === "HEAD" ? "HEAD" : "GET",
       signal: ctrl.signal,
       range: rangeRaw || void 0
@@ -27429,11 +27474,11 @@ async function deliver(req, res, route, path16, initial) {
         throw new Error("Unsupported manifest request");
       }
       const body = await readManifest(upstream);
-      const timeline = inspectTurboMediaPlaylist(body, path16);
+      const timeline = inspectTurboMediaPlaylist(body, path17);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       const rewritten = rewriteTurboManifest(
         body,
-        path16,
+        path17,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child)
       );
       if (ctrl.signal.aborted || res.destroyed) throw new Error("Closed");
@@ -29290,8 +29335,8 @@ init_runtimeMetricsCollector();
 
 // server/services/playbackDiagnosticLog.ts
 init_logger();
-import fs9 from "node:fs";
-import path7 from "node:path";
+import fs10 from "node:fs";
+import path8 from "node:path";
 import { z } from "zod";
 var scalarDetailValueSchema = z.union([
   z.string().max(240),
@@ -29383,11 +29428,11 @@ function sanitizeDiagnosticHost(rawUrlOrHost) {
 }
 function getDiagnosticsDir() {
   if (customDiagDirForTests) return customDiagDirForTests;
-  const baseDataDir = path7.resolve(process.env.DATA_DIR || path7.join(process.cwd(), "data"));
-  return path7.join(baseDataDir, "diagnostics");
+  const baseDataDir = path8.resolve(process.env.DATA_DIR || path8.join(process.cwd(), "data"));
+  return path8.join(baseDataDir, "diagnostics");
 }
 function getPlaybackDiagnosticsFilePath() {
-  return path7.join(getDiagnosticsDir(), "playback-traces.jsonl");
+  return path8.join(getDiagnosticsDir(), "playback-traces.jsonl");
 }
 function isDiskPersistenceEnabled() {
   if (customDiagDirForTests) return true;
@@ -29395,14 +29440,14 @@ function isDiskPersistenceEnabled() {
 }
 async function rotateIfNeeded(filePath) {
   try {
-    const stat = await fs9.promises.stat(filePath);
+    const stat = await fs10.promises.stat(filePath);
     if (stat.size < MAX_LOG_FILE_BYTES) return;
-    const dir = path7.dirname(filePath);
+    const dir = path8.dirname(filePath);
     for (let idx = MAX_ROTATED_FILES; idx >= 1; idx -= 1) {
-      const src = idx === 1 ? filePath : path7.join(dir, `playback-traces.${idx - 1}.jsonl`);
-      const dst = path7.join(dir, `playback-traces.${idx}.jsonl`);
+      const src = idx === 1 ? filePath : path8.join(dir, `playback-traces.${idx - 1}.jsonl`);
+      const dst = path8.join(dir, `playback-traces.${idx}.jsonl`);
       try {
-        await fs9.promises.rename(src, dst);
+        await fs10.promises.rename(src, dst);
       } catch {
       }
     }
@@ -29416,9 +29461,9 @@ function appendJsonlBestEffort(entry) {
   pendingAppendChain = pendingAppendChain.then(async () => {
     const dir = getDiagnosticsDir();
     const filePath = getPlaybackDiagnosticsFilePath();
-    await fs9.promises.mkdir(dir, { recursive: true, mode: 448 });
+    await fs10.promises.mkdir(dir, { recursive: true, mode: 448 });
     await rotateIfNeeded(filePath);
-    await fs9.promises.appendFile(filePath, line, { encoding: "utf8", mode: 384 });
+    await fs10.promises.appendFile(filePath, line, { encoding: "utf8", mode: 384 });
   }).catch((err) => {
     logger.debug(
       { err: err instanceof Error ? err.message : String(err) },
@@ -29448,14 +29493,14 @@ function ensureHydratedFromDisk() {
   hydratedFromDisk = true;
   try {
     const filePath = getPlaybackDiagnosticsFilePath();
-    if (!fs9.existsSync(filePath)) return;
-    const stat = fs9.statSync(filePath);
+    if (!fs10.existsSync(filePath)) return;
+    const stat = fs10.statSync(filePath);
     const maxTailBytes = 2 * 1024 * 1024;
     const startOffset = Math.max(0, stat.size - maxTailBytes);
-    const fd = fs9.openSync(filePath, "r");
+    const fd = fs10.openSync(filePath, "r");
     try {
       const buf = Buffer.alloc(stat.size - startOffset);
-      fs9.readSync(fd, buf, 0, buf.length, startOffset);
+      fs10.readSync(fd, buf, 0, buf.length, startOffset);
       const raw = buf.toString("utf8");
       const lines = raw.split("\n");
       if (startOffset > 0) lines.shift();
@@ -29473,7 +29518,7 @@ function ensureHydratedFromDisk() {
         }
       }
     } finally {
-      fs9.closeSync(fd);
+      fs10.closeSync(fd);
     }
   } catch (err) {
     logger.debug(
@@ -29514,7 +29559,7 @@ init_observabilityService();
 
 // server/services/mediaPlaneRouter.ts
 init_httpHelpers();
-init_dvbTranscoder();
+init_dvbLiveSessionStore();
 init_runtimeMetricsCollector();
 var KNOWN_DIRECT_PLAY_CORS_HOSTS = [
   /(\.|^)rtve\.es$/i,
@@ -32870,9 +32915,9 @@ function registerProxyRoutes(app2, deps) {
 init_env();
 init_httpHelpers();
 import crypto12 from "crypto";
-import fs17 from "fs";
+import fs18 from "fs";
 import os9 from "os";
-import path15 from "path";
+import path16 from "path";
 import express3 from "express";
 init_logger();
 init_ssrfGuard();
@@ -32883,19 +32928,19 @@ init_env();
 init_redisClient();
 init_proxyUtils();
 import { execFile as execFile3, spawn as spawn6 } from "child_process";
-import fs10 from "fs";
+import fs11 from "fs";
 import os6 from "os";
-import path8 from "path";
-var LOGO_MARK_PATH = path8.resolve(ROOT_DIR, "public", "logo-mark.png");
-var BUNDLED_FONT_DIR = path8.resolve(ROOT_DIR, "server", "assets", "fonts");
-var BUNDLED_FONTCONFIG_PATH = path8.resolve(BUNDLED_FONT_DIR, "fonts.conf");
+import path9 from "path";
+var LOGO_MARK_PATH = path9.resolve(ROOT_DIR, "public", "logo-mark.png");
+var BUNDLED_FONT_DIR = path9.resolve(ROOT_DIR, "server", "assets", "fonts");
+var BUNDLED_FONTCONFIG_PATH = path9.resolve(BUNDLED_FONT_DIR, "fonts.conf");
 var FONT_CANDIDATES_REGULAR = [
   "/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf",
   "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf",
   "/usr/share/fonts/truetype/roboto/Roboto-Bold.ttf",
   "/usr/share/fonts/truetype/lato/Lato-Bold.ttf",
   "/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf",
-  path8.resolve(BUNDLED_FONT_DIR, "DejaVuSans.ttf"),
+  path9.resolve(BUNDLED_FONT_DIR, "DejaVuSans.ttf"),
   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
   "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
   "/usr/share/fonts/TTF/DejaVuSans.ttf"
@@ -32912,7 +32957,7 @@ var FONT_CANDIDATES_BOLD = [
   "/usr/share/fonts/truetype/lato/Lato-Bold.ttf",
   "/usr/share/fonts/truetype/open-sans/OpenSans-ExtraBold.ttf",
   "/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf",
-  path8.resolve(BUNDLED_FONT_DIR, "DejaVuSans-Bold.ttf"),
+  path9.resolve(BUNDLED_FONT_DIR, "DejaVuSans-Bold.ttf"),
   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
   "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
   "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
@@ -32976,7 +33021,7 @@ function resolveClipFontFile(bold = false) {
   const candidates = bold ? FONT_CANDIDATES_BOLD : FONT_CANDIDATES_REGULAR;
   for (const candidate of candidates) {
     try {
-      if (fs10.existsSync(candidate)) {
+      if (fs11.existsSync(candidate)) {
         return candidate;
       }
     } catch {
@@ -32985,17 +33030,17 @@ function resolveClipFontFile(bold = false) {
   return null;
 }
 function resolveFontconfigEnv() {
-  if (cachedRuntimeFontconfigPath && fs10.existsSync(cachedRuntimeFontconfigPath)) {
+  if (cachedRuntimeFontconfigPath && fs11.existsSync(cachedRuntimeFontconfigPath)) {
     return {
       FONTCONFIG_FILE: cachedRuntimeFontconfigPath,
-      FONTCONFIG_PATH: path8.dirname(cachedRuntimeFontconfigPath)
+      FONTCONFIG_PATH: path9.dirname(cachedRuntimeFontconfigPath)
     };
   }
   try {
-    const tmpConf = path8.join(os6.tmpdir(), "riffan-runtime-fonts.conf");
-    const dirs = [BUNDLED_FONT_DIR, "/usr/share/fonts"].filter((d) => fs10.existsSync(d)).map((d) => `  <dir>${d}</dir>`).join("\n");
-    const cacheDir = path8.join(os6.tmpdir(), "riffan-fontconfig-cache");
-    fs10.mkdirSync(cacheDir, { recursive: true });
+    const tmpConf = path9.join(os6.tmpdir(), "riffan-runtime-fonts.conf");
+    const dirs = [BUNDLED_FONT_DIR, "/usr/share/fonts"].filter((d) => fs11.existsSync(d)).map((d) => `  <dir>${d}</dir>`).join("\n");
+    const cacheDir = path9.join(os6.tmpdir(), "riffan-fontconfig-cache");
+    fs11.mkdirSync(cacheDir, { recursive: true });
     const xml = [
       '<?xml version="1.0"?>',
       '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">',
@@ -33007,14 +33052,14 @@ function resolveFontconfigEnv() {
       "</fontconfig>",
       ""
     ].join("\n");
-    fs10.writeFileSync(tmpConf, xml, "utf8");
+    fs11.writeFileSync(tmpConf, xml, "utf8");
     cachedRuntimeFontconfigPath = tmpConf;
     return {
       FONTCONFIG_FILE: tmpConf,
       FONTCONFIG_PATH: BUNDLED_FONT_DIR
     };
   } catch {
-    if (fs10.existsSync(BUNDLED_FONTCONFIG_PATH)) {
+    if (fs11.existsSync(BUNDLED_FONTCONFIG_PATH)) {
       cachedRuntimeFontconfigPath = BUNDLED_FONTCONFIG_PATH;
       return {
         FONTCONFIG_FILE: BUNDLED_FONTCONFIG_PATH,
@@ -33454,7 +33499,7 @@ async function extractClipFilmstripAndPeaks(inputPath, workDir, thumbCount = 7) 
   const safeDur = Math.max(2, probedDur);
   const count = Math.max(3, Math.min(10, thumbCount));
   const fpsVal = Math.max(0.08, count / safeDur).toFixed(4);
-  const thumbPattern = path8.join(workDir, "thumb_%02d.jpg");
+  const thumbPattern = path9.join(workDir, "thumb_%02d.jpg");
   const [, audioAnalysis] = await Promise.all([
     runFfmpegClipRender(
       [
@@ -33481,11 +33526,11 @@ async function extractClipFilmstripAndPeaks(inputPath, workDir, thumbCount = 7) 
       durationSec: Math.round(safeDur)
     }))
   ]);
-  const files = await fs10.promises.readdir(workDir).catch(() => []);
+  const files = await fs11.promises.readdir(workDir).catch(() => []);
   const thumbFiles = files.filter((f) => /^thumb_\d+\.jpg$/i.test(f)).sort();
   const thumbnails = [];
   for (const fname of thumbFiles) {
-    const bytes = await fs10.promises.readFile(path8.join(workDir, fname)).catch(() => null);
+    const bytes = await fs11.promises.readFile(path9.join(workDir, fname)).catch(() => null);
     if (bytes && bytes.length > 64) {
       thumbnails.push(`data:image/jpeg;base64,${bytes.toString("base64")}`);
     }
@@ -33675,22 +33720,22 @@ async function compileHighlightsConcatTurbo(inputPaths, outputPath, clipTitle, w
       (s) => s !== null && s.codec === first.codec && s.width === first.width && s.height === first.height && s.audioCodec === first.audioCodec
     );
     if (canStreamCopy) {
-      const listFile = path8.join(workDir, `turbo_concat_${Date.now()}.txt`);
+      const listFile = path9.join(workDir, `turbo_concat_${Date.now()}.txt`);
       const content = safeList.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n");
-      await fs10.promises.writeFile(listFile, content, "utf8");
+      await fs11.promises.writeFile(listFile, content, "utf8");
       try {
         await runFfmpegClipRender(
           ["-y", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", outputPath],
           45e3,
           { signal: options?.signal }
         );
-        if (fs10.existsSync(outputPath) && fs10.statSync(outputPath).size > 16384) {
+        if (fs11.existsSync(outputPath) && fs11.statSync(outputPath).size > 16384) {
           return;
         }
       } catch (copyErr) {
         if (options?.signal?.aborted) throw copyErr;
       } finally {
-        await fs10.promises.rm(listFile, { force: true }).catch(() => {
+        await fs11.promises.rm(listFile, { force: true }).catch(() => {
         });
       }
     }
@@ -33731,7 +33776,7 @@ async function extractClipPosterBuffer(outputPath, posterPath, durationHintSec, 
       ],
       1e4
     );
-    const jpg = await fs10.promises.readFile(posterPath);
+    const jpg = await fs11.promises.readFile(posterPath);
     if (!jpg || jpg.length < 256) return null;
     return jpg;
   } catch {
@@ -33927,9 +33972,9 @@ function buildClipFfmpegArgs(opts) {
 // server/services/teamAutoGoalDvrService.ts
 import crypto9 from "crypto";
 init_env();
-import fs14 from "fs";
+import fs15 from "fs";
 import os7 from "os";
-import path12 from "path";
+import path13 from "path";
 
 // server/services/streamSnifferService.ts
 init_logger();
@@ -33978,11 +34023,11 @@ init_distributedStore();
 init_footballLiveService();
 init_liveGoalStreamService();
 init_livePushHub();
-var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path12.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path12.join(os7.tmpdir(), "riffantv-auto-goals");
-var CLIPS_DIR = path12.resolve(STORAGE_ROOT, "clips");
-var RECAPS_DIR = path12.resolve(STORAGE_ROOT, "recaps");
-var INDEX_FILE = path12.resolve(STORAGE_ROOT, "index.json");
-var RECAPS_INDEX_FILE = path12.resolve(STORAGE_ROOT, "recaps-index.json");
+var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path13.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path13.join(os7.tmpdir(), "riffantv-auto-goals");
+var CLIPS_DIR = path13.resolve(STORAGE_ROOT, "clips");
+var RECAPS_DIR = path13.resolve(STORAGE_ROOT, "recaps");
+var INDEX_FILE = path13.resolve(STORAGE_ROOT, "index.json");
+var RECAPS_INDEX_FILE = path13.resolve(STORAGE_ROOT, "recaps-index.json");
 var MAX_STORED_CLIPS = 30;
 var MAX_STORED_RECAPS = 20;
 var MAX_CLIP_AGE_MS = 72 * 60 * 60 * 1e3;
@@ -34013,15 +34058,15 @@ var serviceStopped = false;
 async function cleanupStaleTempDirs() {
   try {
     const tmpBase = os7.tmpdir();
-    const entries = await fs14.promises.readdir(tmpBase, { withFileTypes: true });
+    const entries = await fs15.promises.readdir(tmpBase, { withFileTypes: true });
     const cutoff = Date.now() - 10 * 6e4;
     const prefixRe = /^riffan-(?:bg-goal|probe|mrecap|clip|livecap|trim|reel|thumbs|pub)-/;
     for (const entry of entries) {
       if (!prefixRe.test(entry.name)) continue;
-      const full = path12.join(tmpBase, entry.name);
-      const stat = await fs14.promises.stat(full).catch(() => null);
+      const full = path13.join(tmpBase, entry.name);
+      const stat = await fs15.promises.stat(full).catch(() => null);
       if (stat && stat.mtimeMs < cutoff) {
-        await fs14.promises.rm(full, { recursive: true, force: true }).catch(() => {
+        await fs15.promises.rm(full, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -34033,8 +34078,8 @@ async function ensureStorageReady() {
   indexInitialized = true;
   void cleanupStaleTempDirs();
   try {
-    await fs14.promises.mkdir(CLIPS_DIR, { recursive: true });
-    await fs14.promises.mkdir(RECAPS_DIR, { recursive: true });
+    await fs15.promises.mkdir(CLIPS_DIR, { recursive: true });
+    await fs15.promises.mkdir(RECAPS_DIR, { recursive: true });
     const mergedById = /* @__PURE__ */ new Map();
     const now = Date.now();
     const ingestCandidates = (items) => {
@@ -34042,14 +34087,14 @@ async function ensureStorageReady() {
       for (const rec of items) {
         if (!rec || !isValidAutoGoalClipId(rec.id)) continue;
         if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) continue;
-        const mp4Path = path12.resolve(CLIPS_DIR, `${rec.id}.mp4`);
-        if (mp4Path.startsWith(CLIPS_DIR + path12.sep) && fs14.existsSync(mp4Path)) {
+        const mp4Path = path13.resolve(CLIPS_DIR, `${rec.id}.mp4`);
+        if (mp4Path.startsWith(CLIPS_DIR + path13.sep) && fs15.existsSync(mp4Path)) {
           mergedById.set(rec.id, rec);
         }
       }
     };
-    if (fs14.existsSync(INDEX_FILE)) {
-      const raw = await fs14.promises.readFile(INDEX_FILE, "utf8");
+    if (fs15.existsSync(INDEX_FILE)) {
+      const raw = await fs15.promises.readFile(INDEX_FILE, "utf8");
       ingestCandidates(JSON.parse(raw));
     }
     const remoteIndex = await loadDistributedKey("auto-goals:index:v1").catch(() => null);
@@ -34057,15 +34102,15 @@ async function ensureStorageReady() {
       ingestCandidates(remoteIndex);
     }
     storedRecords = Array.from(mergedById.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_CLIPS);
-    if (fs14.existsSync(RECAPS_INDEX_FILE)) {
-      const rawRecaps = await fs14.promises.readFile(RECAPS_INDEX_FILE, "utf8");
+    if (fs15.existsSync(RECAPS_INDEX_FILE)) {
+      const rawRecaps = await fs15.promises.readFile(RECAPS_INDEX_FILE, "utf8");
       const parsedRecaps = JSON.parse(rawRecaps);
       if (Array.isArray(parsedRecaps)) {
         storedRecaps = parsedRecaps.filter((rec) => {
           if (!rec || !isValidAutoGoalClipId(rec.id)) return false;
           if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) return false;
-          const mp4Path = path12.resolve(RECAPS_DIR, `${rec.id}.mp4`);
-          return mp4Path.startsWith(RECAPS_DIR + path12.sep) && fs14.existsSync(mp4Path);
+          const mp4Path = path13.resolve(RECAPS_DIR, `${rec.id}.mp4`);
+          return mp4Path.startsWith(RECAPS_DIR + path13.sep) && fs15.existsSync(mp4Path);
         }).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_RECAPS);
       }
     }
@@ -34074,7 +34119,7 @@ async function ensureStorageReady() {
   }
 }
 async function persistIndexAndPrune() {
-  await fs14.promises.mkdir(CLIPS_DIR, { recursive: true });
+  await fs15.promises.mkdir(CLIPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecords].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -34089,25 +34134,25 @@ async function persistIndexAndPrune() {
   storedRecords = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path12.resolve(CLIPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path12.resolve(CLIPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(CLIPS_DIR + path12.sep)) {
-      await fs14.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path13.resolve(CLIPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path13.resolve(CLIPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(CLIPS_DIR + path13.sep)) {
+      await fs15.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(CLIPS_DIR + path12.sep)) {
-      await fs14.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(CLIPS_DIR + path13.sep)) {
+      await fs15.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${INDEX_FILE}.tmp`;
-  await fs14.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs14.promises.rename(tmpIndex, INDEX_FILE);
+  await fs15.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs15.promises.rename(tmpIndex, INDEX_FILE);
   void saveDistributedKey("auto-goals:index:v1", kept, Math.round(MAX_CLIP_AGE_MS / 1e3)).catch(() => {
   });
 }
 async function persistRecapsAndPrune() {
-  await fs14.promises.mkdir(RECAPS_DIR, { recursive: true });
+  await fs15.promises.mkdir(RECAPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecaps].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -34122,20 +34167,20 @@ async function persistRecapsAndPrune() {
   storedRecaps = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path12.resolve(RECAPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path12.resolve(RECAPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(RECAPS_DIR + path12.sep)) {
-      await fs14.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path13.resolve(RECAPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path13.resolve(RECAPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(RECAPS_DIR + path13.sep)) {
+      await fs15.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(RECAPS_DIR + path12.sep)) {
-      await fs14.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(RECAPS_DIR + path13.sep)) {
+      await fs15.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${RECAPS_INDEX_FILE}.tmp`;
-  await fs14.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs14.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
+  await fs15.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs15.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
 }
 function isMpegTsPayload(buf) {
   return buf.length >= 189 && buf[0] === 71 && buf[188] === 71;
@@ -34278,16 +34323,16 @@ async function listServerAutoGoals(filter) {
 async function getServerAutoGoalClipFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady();
-  const filePath = path12.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  if (!filePath.startsWith(CLIPS_DIR + path12.sep)) return null;
-  return fs14.existsSync(filePath) ? filePath : null;
+  const filePath = path13.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  if (!filePath.startsWith(CLIPS_DIR + path13.sep)) return null;
+  return fs15.existsSync(filePath) ? filePath : null;
 }
 async function getServerAutoGoalPosterFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady();
-  const filePath = path12.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (!filePath.startsWith(CLIPS_DIR + path12.sep)) return null;
-  return fs14.existsSync(filePath) ? filePath : null;
+  const filePath = path13.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (!filePath.startsWith(CLIPS_DIR + path13.sep)) return null;
+  return fs15.existsSync(filePath) ? filePath : null;
 }
 async function deleteServerAutoGoalClip(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return false;
@@ -34295,14 +34340,14 @@ async function deleteServerAutoGoalClip(clipId) {
   const idx = storedRecords.findIndex((r) => r.id === clipId);
   if (idx < 0) return false;
   storedRecords.splice(idx, 1);
-  const mp4Path = path12.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  const jpgPath = path12.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (mp4Path.startsWith(CLIPS_DIR + path12.sep)) {
-    await fs14.promises.rm(mp4Path, { force: true }).catch(() => {
+  const mp4Path = path13.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  const jpgPath = path13.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (mp4Path.startsWith(CLIPS_DIR + path13.sep)) {
+    await fs15.promises.rm(mp4Path, { force: true }).catch(() => {
     });
   }
-  if (jpgPath.startsWith(CLIPS_DIR + path12.sep)) {
-    await fs14.promises.rm(jpgPath, { force: true }).catch(() => {
+  if (jpgPath.startsWith(CLIPS_DIR + path13.sep)) {
+    await fs15.promises.rm(jpgPath, { force: true }).catch(() => {
     });
   }
   await persistIndexAndPrune();
@@ -34365,8 +34410,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
   const clipPaths = [];
   const validGoalClips = [];
   for (const c of orderedClips) {
-    const p = path12.resolve(CLIPS_DIR, `${c.id}.mp4`);
-    if (p.startsWith(CLIPS_DIR + path12.sep) && fs14.existsSync(p)) {
+    const p = path13.resolve(CLIPS_DIR, `${c.id}.mp4`);
+    if (p.startsWith(CLIPS_DIR + path13.sep) && fs15.existsSync(p)) {
       clipPaths.push(p);
       validGoalClips.push(c);
     }
@@ -34376,15 +34421,15 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     orderedClips.length - clipPaths.length
   );
   const recapId = `recap_${Date.now()}_${crypto9.randomUUID().slice(0, 6)}`;
-  const jobDir = path12.join(os7.tmpdir(), `riffan-mrecap-${recapId}`);
-  const tempOut = path12.join(jobDir, "recap.mp4");
-  const tempPoster = path12.join(jobDir, "poster.jpg");
+  const jobDir = path13.join(os7.tmpdir(), `riffan-mrecap-${recapId}`);
+  const tempOut = path13.join(jobDir, "recap.mp4");
+  const tempPoster = path13.join(jobDir, "poster.jpg");
   const bannerTitle = sanitizeClipText(
     recapKind === "full_match" ? `Resumen Partido ${homeTeam} vs ${awayTeam} (${scoreLabel})` : `Goles ${homeTeam} vs ${awayTeam} (${scoreLabel})`,
     48
   );
   try {
-    await fs14.promises.mkdir(jobDir, { recursive: true });
+    await fs15.promises.mkdir(jobDir, { recursive: true });
     const extraHighlightPaths = [];
     const extraHighlightLabels = [];
     if (recapKind === "full_match") {
@@ -34395,8 +34440,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const workerSnap = matchingWorker && remainingNeedSec > 20 ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (workerSnap && workerSnap.combinedBuf.length >= 16384 && workerSnap.totalSpanSec >= 18) {
-        const rawWorkerIn = path12.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs14.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
+        const rawWorkerIn = path13.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs15.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
         const sliceCount = workerSnap.totalSpanSec >= 90 ? 3 : workerSnap.totalSpanSec >= 50 ? 2 : 1;
         const perSliceDur = Math.min(60, Math.max(18, Math.floor(Math.min(remainingNeedSec, workerSnap.totalSpanSec) / sliceCount)));
         for (let idx = 0; idx < sliceCount; idx += 1) {
@@ -34407,7 +34452,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               Math.round(workerSnap.totalSpanSec * idx / Math.max(1, sliceCount))
             )
           );
-          const sliceOut = path12.join(jobDir, `hl_w_${idx}.mp4`);
+          const sliceOut = path13.join(jobDir, `hl_w_${idx}.mp4`);
           const ok = await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
               buildClipFfmpegArgs({
@@ -34416,7 +34461,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 outputPath: sliceOut,
                 aspect: aspectRatio,
                 alreadyWatermarked: false,
-                hasLogoMark: fs14.existsSync(LOGO_MARK_PATH),
+                hasLogoMark: fs15.existsSync(LOGO_MARK_PATH),
                 clipTitle: bannerTitle,
                 scoreLabel,
                 startOffsetSec: offset,
@@ -34426,7 +34471,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               }),
               7e4
             );
-            return fs14.existsSync(sliceOut) && fs14.statSync(sliceOut).size > 16384;
+            return fs15.existsSync(sliceOut) && fs15.statSync(sliceOut).size > 16384;
           }).catch(() => false);
           if (ok) {
             extraHighlightPaths.push(sliceOut);
@@ -34507,12 +34552,12 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const snap = matchingWorker ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (snap && snap.combinedBuf.length >= 16384) {
-        const rawIn = path12.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs14.promises.writeFile(rawIn, snap.combinedBuf);
+        const rawIn = path13.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs15.promises.writeFile(rawIn, snap.combinedBuf);
         const peakData = await detectAudioPeakEnvelope(rawIn, snap.inputFormat).catch(() => null);
         const targetDur = Math.min(45, Math.max(22, Math.round(snap.totalSpanSec)));
         const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > targetDur + 4 ? Math.max(0, Math.min(peakData.durationSec - targetDur, peakData.peakSec - targetDur * 0.55)) : void 0;
-        const hasLogo = fs14.existsSync(LOGO_MARK_PATH);
+        const hasLogo = fs15.existsSync(LOGO_MARK_PATH);
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRenderWithTextFallback(
             buildClipFfmpegArgs({
@@ -34589,8 +34634,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 if (bufs.length > 0) {
                   const joined = Buffer.concat(bufs);
                   hlsFormat = initBuf || !isMpegTsPayload(joined) ? "mp4" : "ts";
-                  hlsSavedPath = path12.join(jobDir, `hls_tail.${hlsFormat}`);
-                  await fs14.promises.writeFile(hlsSavedPath, joined);
+                  hlsSavedPath = path13.join(jobDir, `hls_tail.${hlsFormat}`);
+                  await fs15.promises.writeFile(hlsSavedPath, joined);
                 }
               }
             }
@@ -34600,7 +34645,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         }
         if (hlsSavedPath) {
           const peakData = await detectAudioPeakEnvelope(hlsSavedPath, hlsFormat).catch(() => null);
-          const hasLogo = fs14.existsSync(LOGO_MARK_PATH);
+          const hasLogo = fs15.existsSync(LOGO_MARK_PATH);
           const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > 38 ? Math.max(0, Math.min(peakData.durationSec - 35, peakData.peakSec - 18)) : void 0;
           await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
@@ -34674,20 +34719,20 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         throw new Error("No hay goles guardados ni se\xF1al en directo activa para este partido");
       }
     }
-    const outStat = await fs14.promises.stat(tempOut).catch(() => null);
+    const outStat = await fs15.promises.stat(tempOut).catch(() => null);
     const outDuration = await probeClipDurationSec(tempOut);
     if (!outStat || outStat.size < 16384 || !outDuration || outDuration < 3) {
       throw new Error("El v\xEDdeo resumen del partido no super\xF3 la verificaci\xF3n");
     }
     const posterBuf = await extractClipPosterBuffer(tempOut, tempPoster, outDuration);
-    const finalMp4 = path12.resolve(RECAPS_DIR, `${recapId}.mp4`);
-    const finalJpg = path12.resolve(RECAPS_DIR, `${recapId}.jpg`);
-    if (!finalMp4.startsWith(RECAPS_DIR + path12.sep)) {
+    const finalMp4 = path13.resolve(RECAPS_DIR, `${recapId}.mp4`);
+    const finalJpg = path13.resolve(RECAPS_DIR, `${recapId}.jpg`);
+    if (!finalMp4.startsWith(RECAPS_DIR + path13.sep)) {
       throw new Error("Ruta de archivo inv\xE1lida");
     }
-    await fs14.promises.copyFile(tempOut, finalMp4);
-    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path12.sep)) {
-      await fs14.promises.writeFile(finalJpg, posterBuf);
+    await fs15.promises.copyFile(tempOut, finalMp4);
+    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path13.sep)) {
+      await fs15.promises.writeFile(finalJpg, posterBuf);
     }
     const cleanName = (recapKind === "full_match" ? `RiffanTV_Resumen_Partido_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4` : `RiffanTV_Goles_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4`).replace(/[^a-zA-Z0-9._-]/g, "_");
     const record = {
@@ -34717,7 +34762,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, "match_recap_saved");
     return record;
   } finally {
-    await fs14.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs15.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -34737,16 +34782,16 @@ async function listMatchRecaps(filter) {
 async function getMatchRecapVideoFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady();
-  const p = path12.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  if (!p.startsWith(RECAPS_DIR + path12.sep)) return null;
-  return fs14.existsSync(p) ? p : null;
+  const p = path13.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  if (!p.startsWith(RECAPS_DIR + path13.sep)) return null;
+  return fs15.existsSync(p) ? p : null;
 }
 async function getMatchRecapPosterFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady();
-  const p = path12.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (!p.startsWith(RECAPS_DIR + path12.sep)) return null;
-  return fs14.existsSync(p) ? p : null;
+  const p = path13.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (!p.startsWith(RECAPS_DIR + path13.sep)) return null;
+  return fs15.existsSync(p) ? p : null;
 }
 async function deleteMatchRecap(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return false;
@@ -34754,14 +34799,14 @@ async function deleteMatchRecap(recapId) {
   const idx = storedRecaps.findIndex((r) => r.id === recapId);
   if (idx < 0) return false;
   storedRecaps.splice(idx, 1);
-  const mp4 = path12.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  const jpg = path12.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (mp4.startsWith(RECAPS_DIR + path12.sep)) {
-    await fs14.promises.rm(mp4, { force: true }).catch(() => {
+  const mp4 = path13.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  const jpg = path13.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (mp4.startsWith(RECAPS_DIR + path13.sep)) {
+    await fs15.promises.rm(mp4, { force: true }).catch(() => {
     });
   }
-  if (jpg.startsWith(RECAPS_DIR + path12.sep)) {
-    await fs14.promises.rm(jpg, { force: true }).catch(() => {
+  if (jpg.startsWith(RECAPS_DIR + path13.sep)) {
+    await fs15.promises.rm(jpg, { force: true }).catch(() => {
     });
   }
   await persistRecapsAndPrune();
@@ -34769,6 +34814,10 @@ async function deleteMatchRecap(recapId) {
 }
 
 // server/services/cineStudioV4/sourcePriority.ts
+function isInternalVodCandidate(candidate) {
+  const hint = providerHint(candidate) + " " + String(candidate.streamUrl || "").toLowerCase();
+  return /providers\/vod|belix\/vod|provider-(?:24tv|shark-pro|belix)/.test(hint);
+}
 function providerHint(c) {
   return [c.providerId, c.providerName, c.trackId ?? c.id, c.label, c.resolverType, c.pageUrl].join(" ").toLowerCase().replace(/[-_ ]/g, "");
 }
@@ -34779,6 +34828,7 @@ function priority(c) {
   if (hint.includes("gnula")) return 2;
   if (hint.includes("seriesmetro")) return 3;
   if (hint.includes("belix")) return 4;
+  if (isInternalVodCandidate(c)) return 5;
   return 9;
 }
 
@@ -34806,9 +34856,9 @@ init_tlsFetch();
 import crypto10 from "crypto";
 import { EventEmitter } from "events";
 import { execFile as execFile5 } from "child_process";
-import fs15 from "fs";
+import fs16 from "fs";
 import os8 from "os";
-import path13 from "path";
+import path14 from "path";
 init_proxyUtils();
 
 // shared/playbackRequestTiming.ts
@@ -34901,8 +34951,8 @@ function buildCinemaExtractQueryParams(input) {
 }
 
 // server/services/movieRecapService.ts
-var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path13.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path13.join(os8.tmpdir(), "riffantv-movie-recaps");
-var INDEX_FILE2 = path13.resolve(STORAGE_ROOT2, "index.json");
+var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path14.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path14.join(os8.tmpdir(), "riffantv-movie-recaps");
+var INDEX_FILE2 = path14.resolve(STORAGE_ROOT2, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
 var MAX_STORED_JOBS = 12;
@@ -35048,17 +35098,17 @@ function normalizeAspectRatio(raw) {
 }
 function getJobDir(jobId) {
   if (!isValidMovieRecapJobId(jobId)) return null;
-  const resolved = path13.resolve(STORAGE_ROOT2, jobId);
-  if (!resolved.startsWith(STORAGE_ROOT2 + path13.sep)) return null;
+  const resolved = path14.resolve(STORAGE_ROOT2, jobId);
+  if (!resolved.startsWith(STORAGE_ROOT2 + path14.sep)) return null;
   return resolved;
 }
 async function ensureStorageReady2() {
   if (storageInitialized) return;
   storageInitialized = true;
   try {
-    await fs15.promises.mkdir(STORAGE_ROOT2, { recursive: true });
-    if (fs15.existsSync(INDEX_FILE2)) {
-      const raw = await fs15.promises.readFile(INDEX_FILE2, "utf8");
+    await fs16.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+    if (fs16.existsSync(INDEX_FILE2)) {
+      const raw = await fs16.promises.readFile(INDEX_FILE2, "utf8");
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const now = Date.now();
@@ -35083,7 +35133,7 @@ async function ensureStorageReady2() {
   }
 }
 async function persistJobsAndPrune() {
-  await fs15.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+  await fs16.promises.mkdir(STORAGE_ROOT2, { recursive: true });
   const now = Date.now();
   const sorted = [...jobsCache].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -35099,13 +35149,13 @@ async function persistJobsAndPrune() {
   for (const old of evicted) {
     const dir = getJobDir(old.id);
     if (dir) {
-      await fs15.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+      await fs16.promises.rm(dir, { recursive: true, force: true }).catch(() => {
       });
     }
   }
   const tmpFile = `${INDEX_FILE2}.tmp`;
-  await fs15.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
-  await fs15.promises.rename(tmpFile, INDEX_FILE2);
+  await fs16.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
+  await fs16.promises.rename(tmpFile, INDEX_FILE2);
 }
 function getLocalOrigin() {
   const configured = String(process.env.CINESTUDIO_INTERNAL_WEB_ORIGIN || "").trim().replace(/\/+$/, "");
@@ -35954,8 +36004,8 @@ async function snapStartToKeyframeAndSceneCut(opts) {
 }
 async function synthesizeAndMixPartNarration(opts) {
   if (!opts.narrationText || opts.signal?.aborted) return;
-  const mp3Path = path13.join(opts.workDir, `nar_${opts.partKey}.mp3`);
-  const mixedPath = path13.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
+  const mp3Path = path14.join(opts.workDir, `nar_${opts.partKey}.mp3`);
+  const mixedPath = path14.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
   try {
     let audioInputPath = null;
     if (!audioInputPath) {
@@ -35978,7 +36028,7 @@ async function synthesizeAndMixPartNarration(opts) {
           new Promise((resolve) => setTimeout(() => resolve(null), 4500))
         ]);
         if (edgeBuf) {
-          await fs15.promises.writeFile(mp3Path, edgeBuf);
+          await fs16.promises.writeFile(mp3Path, edgeBuf);
           audioInputPath = mp3Path;
         }
       } catch {
@@ -36030,15 +36080,15 @@ async function synthesizeAndMixPartNarration(opts) {
       );
     }
     await runFfmpegClipRender(args, 45e3, { signal: opts.signal });
-    if (fs15.existsSync(mixedPath) && fs15.statSync(mixedPath).size > 16384) {
-      await fs15.promises.rename(mixedPath, opts.partPath);
+    if (fs16.existsSync(mixedPath) && fs16.statSync(mixedPath).size > 16384) {
+      await fs16.promises.rename(mixedPath, opts.partPath);
     }
   } catch (err) {
     logger.warn({ partKey: opts.partKey, err: err?.message }, "movie_recap_tts_mix_skipped");
   } finally {
-    await fs15.promises.rm(mp3Path, { force: true }).catch(() => {
+    await fs16.promises.rm(mp3Path, { force: true }).catch(() => {
     });
-    await fs15.promises.rm(mixedPath, { force: true }).catch(() => {
+    await fs16.promises.rm(mixedPath, { force: true }).catch(() => {
     });
   }
 }
@@ -36056,7 +36106,7 @@ async function runSceneTranscodeFfmpeg(opts) {
     signal
   } = opts;
   const safeBadge = sanitizeClipText(badgeText, 46);
-  const hasLogo = fs15.existsSync(LOGO_MARK_PATH);
+  const hasLogo = fs16.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === "9:16";
   const args = [
     "-y",
@@ -36250,11 +36300,11 @@ async function renderSceneSegmentFast(opts) {
         if (bufs.length > 0) {
           const joined = Buffer.concat(bufs);
           const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
-          const rawPath = path13.join(
+          const rawPath = path14.join(
             workDir,
             `hls_raw_${crypto10.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
           );
-          await fs15.promises.writeFile(rawPath, joined);
+          await fs16.promises.writeFile(rawPath, joined);
           try {
             if (allowStreamCopy) {
               const muxArgs = [
@@ -36280,7 +36330,7 @@ async function renderSceneSegmentFast(opts) {
               ];
               await runFfmpegClipRender(muxArgs, 25e3, { signal });
               const spec = await probeClipVideoSpec(outputPath);
-              if (fs15.existsSync(outputPath) && fs15.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+              if (fs16.existsSync(outputPath) && fs16.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
                 return;
               }
             } else {
@@ -36297,12 +36347,12 @@ async function renderSceneSegmentFast(opts) {
                 outputPath,
                 signal
               });
-              if (fs15.existsSync(outputPath) && fs15.statSync(outputPath).size > 16384) {
+              if (fs16.existsSync(outputPath) && fs16.statSync(outputPath).size > 16384) {
                 return;
               }
             }
           } finally {
-            await fs15.promises.rm(rawPath, { force: true }).catch(() => {
+            await fs16.promises.rm(rawPath, { force: true }).catch(() => {
             });
           }
         }
@@ -36347,7 +36397,7 @@ async function renderSceneSegmentFast(opts) {
         { signal }
       );
       const spec = await probeClipVideoSpec(outputPath);
-      if (fs15.existsSync(outputPath) && fs15.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+      if (fs16.existsSync(outputPath) && fs16.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
         return;
       }
     } catch (err) {
@@ -36396,7 +36446,7 @@ async function renderSceneWithSourceFailover(opts) {
 }
 async function concatMp4FilesSafe(inputFiles, outputPath, workDir, fallbackTitle, opts) {
   if (inputFiles.length === 1) {
-    await fs15.promises.copyFile(inputFiles[0], outputPath);
+    await fs16.promises.copyFile(inputFiles[0], outputPath);
     return;
   }
   const fastCopy = Boolean(opts?.fastCopy);
@@ -36425,14 +36475,14 @@ async function processMovieRecapJob(jobId, params) {
     await persistJobsAndPrune().catch(() => {
     });
   };
-  const workDir = path13.join(os8.tmpdir(), `riffan-recap-${jobId}`);
+  const workDir = path14.join(os8.tmpdir(), `riffan-recap-${jobId}`);
   const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
   const aspectRatio = normalizeAspectRatio(params.aspectRatio);
   const spoilerFree = Boolean(params.spoilerFree);
   const narrationEnabled = Boolean(params.narrationEnabled);
   try {
-    await fs15.promises.mkdir(jobDir, { recursive: true });
-    await fs15.promises.mkdir(workDir, { recursive: true });
+    await fs16.promises.mkdir(jobDir, { recursive: true });
+    await fs16.promises.mkdir(workDir, { recursive: true });
     await updateJob((j) => {
       j.status = "resolving";
       j.stageKey = "narrative_analysis";
@@ -36548,7 +36598,7 @@ async function processMovieRecapJob(jobId, params) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path13.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path14.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const cues = buildSceneSubtitleCues(
           partSubtitlePool,
           sIdx,
@@ -36576,8 +36626,8 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-      const partOutPath = path13.resolve(jobDir, `${partPlan.partKey}.mp4`);
-      if (!partOutPath.startsWith(jobDir + path13.sep)) {
+      const partOutPath = path14.resolve(jobDir, `${partPlan.partKey}.mp4`);
+      if (!partOutPath.startsWith(jobDir + path14.sep)) {
         throw new Error("Ruta de archivo inv\xE1lida");
       }
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
@@ -36589,7 +36639,7 @@ async function processMovieRecapJob(jobId, params) {
         signal: ctrl.abortController.signal
       });
       for (const sf of sceneFiles) {
-        await fs15.promises.rm(sf, { force: true }).catch(() => {
+        await fs16.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       if (narrationEnabled && narrationScripts[partPlan.partKey]) {
@@ -36602,15 +36652,15 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs15.promises.stat(partOutPath),
+        fs16.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       const plannedDur = partPlan.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
       partActualDurations[partPlan.partKey] = Math.round(partDur || plannedDur);
       let posterSaved = false;
       if (partPlan.partNumber === 1) {
-        const posterPath = path13.resolve(jobDir, "poster.jpg");
-        if (posterPath.startsWith(jobDir + path13.sep)) {
+        const posterPath = path14.resolve(jobDir, "poster.jpg");
+        if (posterPath.startsWith(jobDir + path14.sep)) {
           await runFfmpegClipRender(
             [
               "-y",
@@ -36630,7 +36680,7 @@ async function processMovieRecapJob(jobId, params) {
             { signal: ctrl.abortController.signal }
           ).catch(() => {
           });
-          posterSaved = fs15.existsSync(posterPath);
+          posterSaved = fs16.existsSync(posterPath);
         }
       }
       readyPartFiles.push(partOutPath);
@@ -36657,8 +36707,8 @@ async function processMovieRecapJob(jobId, params) {
       j.progressPct = 92;
       j.statusMessage = `4. Uniendo actos en Resumen Completo Guiado (${targetDurationMin} min)...`;
     });
-    const masterOutPath = path13.resolve(jobDir, "master.mp4");
-    if (masterOutPath.startsWith(jobDir + path13.sep) && readyPartFiles.length > 0) {
+    const masterOutPath = path14.resolve(jobDir, "master.mp4");
+    if (masterOutPath.startsWith(jobDir + path14.sep) && readyPartFiles.length > 0) {
       const useFastMasterCopy = aspectRatio === "16:9" && speedMode === "turbo";
       const cardDur = 1.5;
       const xfadeDur = 0.4;
@@ -36683,7 +36733,7 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [masterStat, masterDur] = await Promise.all([
-        fs15.promises.stat(masterOutPath),
+        fs16.promises.stat(masterOutPath),
         probeClipDurationSec(masterOutPath)
       ]);
       const chapters = [];
@@ -36739,7 +36789,7 @@ async function processMovieRecapJob(jobId, params) {
     });
   } finally {
     activeControllers.delete(jobId);
-    await fs15.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+    await fs16.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -36764,7 +36814,7 @@ async function startMovieRecapJob(params) {
       }
       if (j.status === "completed" && j.masterUrl) {
         const dir = getJobDir(j.id);
-        return Boolean(dir && fs15.existsSync(path13.join(dir, "master.mp4")));
+        return Boolean(dir && fs16.existsSync(path14.join(dir, "master.mp4")));
       }
       return false;
     });
@@ -36883,12 +36933,12 @@ async function retryMovieRecapPart(jobId, partKey) {
     j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
   enqueueRecapTask(async () => {
-    const workDir = path13.join(os8.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const workDir = path14.join(os8.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
     try {
-      await fs15.promises.mkdir(jobDir, { recursive: true });
-      await fs15.promises.mkdir(workDir, { recursive: true });
+      await fs16.promises.mkdir(jobDir, { recursive: true });
+      await fs16.promises.mkdir(workDir, { recursive: true });
       const resolved = await resolveMovieStreamForRecap(
         {
           tmdbId: target.tmdbId,
@@ -36928,7 +36978,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (sig?.aborted) throw new Error("Operaci\xF3n cancelada");
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path13.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path14.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const snappedStart = await snapStartToKeyframeAndSceneCut({
           targetStartSec: sc.startSec,
           hlsTimeline,
@@ -36961,7 +37011,7 @@ async function retryMovieRecapPart(jobId, partKey) {
         });
         sceneFiles.push(sceneOut);
       }
-      const partOutPath = path13.resolve(jobDir, `${partKey}.mp4`);
+      const partOutPath = path14.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
         resolution: aspectRatio === "9:16" ? "576p" : "720p",
@@ -36971,11 +37021,11 @@ async function retryMovieRecapPart(jobId, partKey) {
         signal: sig
       });
       for (const sf of sceneFiles) {
-        await fs15.promises.rm(sf, { force: true }).catch(() => {
+        await fs16.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs15.promises.stat(partOutPath),
+        fs16.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       await updateJob((j) => {
@@ -36990,15 +37040,15 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
       const currentJob = jobsCache.find((x) => x.id === jobId);
       if (currentJob && currentJob.parts.every((p) => p.status === "ready")) {
-        const partPaths = currentJob.parts.map((p) => path13.resolve(jobDir, `${p.partKey}.mp4`));
-        if (partPaths.every((p) => fs15.existsSync(p))) {
+        const partPaths = currentJob.parts.map((p) => path14.resolve(jobDir, `${p.partKey}.mp4`));
+        if (partPaths.every((p) => fs16.existsSync(p))) {
           await updateJob((j) => {
             j.status = "stitching";
             j.stageKey = "rendering_mp4";
             j.masterStatus = "rendering";
             j.statusMessage = "Uniendo todos los actos...";
           });
-          const masterOutPath = path13.resolve(jobDir, "master.mp4");
+          const masterOutPath = path14.resolve(jobDir, "master.mp4");
           const cardDur = 1.5;
           const xfadeDur = 0.4;
           await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
@@ -37014,7 +37064,7 @@ async function retryMovieRecapPart(jobId, partKey) {
             signal: sig
           });
           const [mStat, mDur] = await Promise.all([
-            fs15.promises.stat(masterOutPath),
+            fs16.promises.stat(masterOutPath),
             probeClipDurationSec(masterOutPath)
           ]);
           const chapters = [];
@@ -37064,7 +37114,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
     } finally {
       activeControllers.delete(jobId);
-      await fs15.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+      await fs16.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -37085,14 +37135,14 @@ async function getMovieRecapFile(jobId, fileKeyRaw) {
   const dir = getJobDir(jobId);
   if (!dir) return null;
   if (fileKeyRaw === "poster.jpg") {
-    const p = path13.resolve(dir, "poster.jpg");
-    if (!p.startsWith(dir + path13.sep) || !fs15.existsSync(p)) return null;
+    const p = path14.resolve(dir, "poster.jpg");
+    if (!p.startsWith(dir + path14.sep) || !fs16.existsSync(p)) return null;
     return { filePath: p, fileName: "poster.jpg" };
   }
   const fileKey = String(fileKeyRaw || "").replace(/\.mp4$/i, "");
   if (!isValidMovieRecapPartKey(fileKey)) return null;
-  const filePath = path13.resolve(dir, `${fileKey}.mp4`);
-  if (!filePath.startsWith(dir + path13.sep) || !fs15.existsSync(filePath)) return null;
+  const filePath = path14.resolve(dir, `${fileKey}.mp4`);
+  if (!filePath.startsWith(dir + path14.sep) || !fs16.existsSync(filePath)) return null;
   if (fileKey === "master") {
     return { filePath, fileName: job.masterFileName };
   }
@@ -37113,7 +37163,7 @@ async function deleteMovieRecapJob(jobId) {
   }
   const dir = getJobDir(jobId);
   if (dir) {
-    await fs15.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+    await fs16.promises.rm(dir, { recursive: true, force: true }).catch(() => {
     });
   }
   await persistJobsAndPrune();
@@ -37124,32 +37174,32 @@ async function deleteMovieRecapJob(jobId) {
 init_logger();
 init_localDataStore();
 import crypto11 from "crypto";
-import fs16 from "fs";
-import path14 from "path";
-var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path14.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
-var CLIPS_DIR2 = path14.resolve(SHARED_ROOT, "clips");
-var INDEX_FILE3 = path14.resolve(SHARED_ROOT, "index.json");
+import fs17 from "fs";
+import path15 from "path";
+var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path15.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
+var CLIPS_DIR2 = path15.resolve(SHARED_ROOT, "clips");
+var INDEX_FILE3 = path15.resolve(SHARED_ROOT, "index.json");
 var CLIP_ID_RE2 = /^[a-zA-Z0-9_-]{4,80}$/;
 var MAX_SHARED_CLIPS = 100;
 var MAX_AGE_MS = 48 * 60 * 60 * 1e3;
 var inMemoryIndex = null;
 function isPathInsideDir(targetPath, baseDir) {
-  const resolvedBase = path14.resolve(baseDir);
-  const resolvedTarget = path14.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path14.sep);
+  const resolvedBase = path15.resolve(baseDir);
+  const resolvedTarget = path15.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path15.sep);
 }
 async function ensureStorage() {
-  await fs16.promises.mkdir(CLIPS_DIR2, { recursive: true });
+  await fs17.promises.mkdir(CLIPS_DIR2, { recursive: true });
 }
 async function readIndex() {
   if (inMemoryIndex) return inMemoryIndex;
   try {
     await ensureStorage();
-    if (!fs16.existsSync(INDEX_FILE3)) {
+    if (!fs17.existsSync(INDEX_FILE3)) {
       inMemoryIndex = [];
       return [];
     }
-    const raw = await fs16.promises.readFile(INDEX_FILE3, "utf8");
+    const raw = await fs17.promises.readFile(INDEX_FILE3, "utf8");
     const parsed = JSON.parse(raw);
     inMemoryIndex = Array.isArray(parsed) ? parsed : [];
     return inMemoryIndex;
@@ -37166,16 +37216,16 @@ async function writeIndex(records) {
   inMemoryIndex = kept;
   try {
     await ensureStorage();
-    await fs16.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
+    await fs17.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
     for (const old of pruned) {
-      const mp4 = path14.resolve(CLIPS_DIR2, `${old.id}.mp4`);
-      const jpg = path14.resolve(CLIPS_DIR2, `${old.id}.jpg`);
+      const mp4 = path15.resolve(CLIPS_DIR2, `${old.id}.mp4`);
+      const jpg = path15.resolve(CLIPS_DIR2, `${old.id}.jpg`);
       if (isPathInsideDir(mp4, CLIPS_DIR2)) {
-        await fs16.promises.rm(mp4, { force: true }).catch(() => {
+        await fs17.promises.rm(mp4, { force: true }).catch(() => {
         });
       }
       if (isPathInsideDir(jpg, CLIPS_DIR2)) {
-        await fs16.promises.rm(jpg, { force: true }).catch(() => {
+        await fs17.promises.rm(jpg, { force: true }).catch(() => {
         });
       }
     }
@@ -37191,16 +37241,16 @@ function normalizeSafeClipId(raw) {
 async function publishSharedGoalClip(opts) {
   await ensureStorage();
   const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto11.randomBytes(3).toString("hex")}`;
-  const mp4Path = path14.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const mp4Path = path15.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(mp4Path, CLIPS_DIR2)) {
     throw new Error("Invalid shared clip path");
   }
-  await fs16.promises.writeFile(mp4Path, opts.mp4Buffer);
+  await fs17.promises.writeFile(mp4Path, opts.mp4Buffer);
   let hasPoster = false;
   if (opts.posterBuffer && opts.posterBuffer.length > 128) {
-    const posterPath = path14.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+    const posterPath = path15.resolve(CLIPS_DIR2, `${safeId}.jpg`);
     if (isPathInsideDir(posterPath, CLIPS_DIR2)) {
-      await fs16.promises.writeFile(posterPath, opts.posterBuffer);
+      await fs17.promises.writeFile(posterPath, opts.posterBuffer);
       hasPoster = true;
     }
   }
@@ -37231,16 +37281,16 @@ async function getSharedGoalRecord(clipId) {
 async function getSharedGoalVideoFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path14.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const filePath = path15.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs16.existsSync(filePath) ? filePath : null;
+  return fs17.existsSync(filePath) ? filePath : null;
 }
 async function getSharedGoalPosterFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path14.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+  const filePath = path15.resolve(CLIPS_DIR2, `${safeId}.jpg`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs16.existsSync(filePath) ? filePath : null;
+  return fs17.existsSync(filePath) ? filePath : null;
 }
 
 // server/routes/clipsRoutes.ts
@@ -37261,7 +37311,7 @@ function sanitizeDownloadFilename(raw) {
 function streamMp4WithByteRanges(filePath, fileName, req, res) {
   let stat;
   try {
-    stat = fs17.statSync(filePath);
+    stat = fs18.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Video file not accessible" });
     return;
@@ -37303,7 +37353,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs17.createReadStream(filePath, { start, end });
+    const stream2 = fs18.createReadStream(filePath, { start, end });
     req.on("close", () => {
       try {
         stream2.destroy();
@@ -37317,7 +37367,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs17.createReadStream(filePath);
+  const stream = fs18.createReadStream(filePath);
   req.on("close", () => {
     try {
       stream.destroy();
@@ -37518,24 +37568,24 @@ function registerClipsRoutes(app2) {
       const clipTitle = sanitizeClipText(String(req.query.title || ""), 46);
       const scoreLabel = sanitizeClipText(String(req.query.scoreLabel || ""), 28);
       const downloadName = sanitizeDownloadFilename(String(req.query.filename || "riffantv_goal"));
-      const hasLogoMark = fs17.existsSync(LOGO_MARK_PATH);
+      const hasLogoMark = fs18.existsSync(LOGO_MARK_PATH);
       const contentType = String(req.headers["content-type"] || "").toLowerCase();
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path15.join(os9.tmpdir(), `riffan-clip-${crypto12.randomUUID()}`);
+      const jobDir = path16.join(os9.tmpdir(), `riffan-clip-${crypto12.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
-      const inputPath = path15.join(jobDir, `input.${ext}`);
-      const audioInputPath = audioBuffer ? path15.join(jobDir, `audio.${ext}`) : null;
-      const outputPath = path15.join(jobDir, "output.mp4");
-      const posterPath = path15.join(jobDir, "poster.jpg");
+      const inputPath = path16.join(jobDir, `input.${ext}`);
+      const audioInputPath = audioBuffer ? path16.join(jobDir, `audio.${ext}`) : null;
+      const outputPath = path16.join(jobDir, "output.mp4");
+      const posterPath = path16.join(jobDir, "poster.jpg");
       let detectedAudioPeakSec = null;
       try {
         await runWithClipRenderQueue(async () => {
-          await fs17.promises.mkdir(jobDir, { recursive: true });
-          await fs17.promises.writeFile(inputPath, videoBuffer);
+          await fs18.promises.mkdir(jobDir, { recursive: true });
+          await fs18.promises.writeFile(inputPath, videoBuffer);
           if (audioBuffer && audioInputPath) {
-            await fs17.promises.writeFile(audioInputPath, audioBuffer);
+            await fs18.promises.writeFile(audioInputPath, audioBuffer);
           }
           if (autoCenterAudio && startOffsetSec === null && trimLastSec === 0) {
             const audioEnvelope = await detectAudioPeakEnvelope(
@@ -37603,7 +37653,7 @@ function registerClipsRoutes(app2) {
           }
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs17.promises.readFile(outputPath),
+          fs18.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration, 18);
@@ -37629,7 +37679,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_render_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to render MP4 clip" });
       } finally {
-        await fs17.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs18.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -37651,20 +37701,20 @@ function registerClipsRoutes(app2) {
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ""), 28);
     const minuteLabel = sanitizeClipText(String(req.body?.minuteLabel || "EN VIVO"), 24);
-    const hasLogoMark = fs17.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs18.existsSync(LOGO_MARK_PATH);
     const tail = await downloadHlsTailBuffer(streamUrl, targetDuration + 10).catch(() => null);
     if (!tail || tail.buffer.length < 4096) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path15.join(os9.tmpdir(), `riffan-livecap-${crypto12.randomUUID()}`);
-    const inputPath = path15.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
-    const outputPath = path15.join(jobDir, "output.mp4");
-    const posterPath = path15.join(jobDir, "poster.jpg");
+    const jobDir = path16.join(os9.tmpdir(), `riffan-livecap-${crypto12.randomUUID()}`);
+    const inputPath = path16.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
+    const outputPath = path16.join(jobDir, "output.mp4");
+    const posterPath = path16.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs17.promises.mkdir(jobDir, { recursive: true });
-        await fs17.promises.writeFile(inputPath, tail.buffer);
+        await fs18.promises.mkdir(jobDir, { recursive: true });
+        await fs18.promises.writeFile(inputPath, tail.buffer);
         const audioEnv = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => null);
         let startOffsetSec = null;
         if (audioEnv?.peakSec !== null && audioEnv?.peakSec !== void 0 && audioEnv.durationSec > targetDuration + 2) {
@@ -37691,7 +37741,7 @@ function registerClipsRoutes(app2) {
         await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs17.promises.readFile(outputPath),
+        fs18.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -37726,7 +37776,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_capture_live_failed");
       res.status(500).json({ ok: false, error: "Error capturando se\xF1al en vivo desde servidor" });
     } finally {
-      await fs17.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs18.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -37740,12 +37790,12 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path15.join(os9.tmpdir(), `riffan-pub-${crypto12.randomUUID()}`);
-      const mp4Temp = path15.join(jobDir, "clip.mp4");
-      const posterTemp = path15.join(jobDir, "poster.jpg");
+      const jobDir = path16.join(os9.tmpdir(), `riffan-pub-${crypto12.randomUUID()}`);
+      const mp4Temp = path16.join(jobDir, "clip.mp4");
+      const posterTemp = path16.join(jobDir, "poster.jpg");
       try {
-        await fs17.promises.mkdir(jobDir, { recursive: true });
-        await fs17.promises.writeFile(mp4Temp, mp4Buffer);
+        await fs18.promises.mkdir(jobDir, { recursive: true });
+        await fs18.promises.writeFile(mp4Temp, mp4Buffer);
         const dur = await probeClipDurationSec(mp4Temp);
         const posterBuf = await extractClipPosterBuffer(mp4Temp, posterTemp, dur);
         const rec = await publishSharedGoalClip({
@@ -37772,7 +37822,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_publish_failed");
         res.status(500).json({ ok: false, error: "Failed to publish shared goal clip" });
       } finally {
-        await fs17.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs18.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -37783,9 +37833,9 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path15.join(os9.tmpdir(), `riffan-thumbs-${crypto12.randomUUID()}`);
+      const jobDir = path16.join(os9.tmpdir(), `riffan-thumbs-${crypto12.randomUUID()}`);
       try {
-        await fs17.promises.mkdir(jobDir, { recursive: true });
+        await fs18.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -37793,8 +37843,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip source missing" });
             return;
           }
-          inputPath = path15.join(jobDir, "clip.mp4");
-          await fs17.promises.writeFile(inputPath, rawBuf);
+          inputPath = path16.join(jobDir, "clip.mp4");
+          await fs18.promises.writeFile(inputPath, rawBuf);
         }
         const analysis = await extractClipFilmstripAndPeaks(inputPath, jobDir, 7);
         res.setHeader("Cache-Control", "no-store");
@@ -37803,7 +37853,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_thumbnails_failed");
         res.status(500).json({ ok: false, error: "Unable to extract timeline thumbnails" });
       } finally {
-        await fs17.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs18.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -37817,11 +37867,11 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path15.join(os9.tmpdir(), `riffan-trim-${crypto12.randomUUID()}`);
-      const outputPath = path15.join(jobDir, "trimmed.mp4");
-      const posterPath = path15.join(jobDir, "poster.jpg");
+      const jobDir = path16.join(os9.tmpdir(), `riffan-trim-${crypto12.randomUUID()}`);
+      const outputPath = path16.join(jobDir, "trimmed.mp4");
+      const posterPath = path16.join(jobDir, "poster.jpg");
       try {
-        await fs17.promises.mkdir(jobDir, { recursive: true });
+        await fs18.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -37829,8 +37879,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip buffer missing" });
             return;
           }
-          inputPath = path15.join(jobDir, "input.mp4");
-          await fs17.promises.writeFile(inputPath, rawBuf);
+          inputPath = path16.join(jobDir, "input.mp4");
+          await fs18.promises.writeFile(inputPath, rawBuf);
         }
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRender(
@@ -37864,7 +37914,7 @@ function registerClipsRoutes(app2) {
           );
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs17.promises.readFile(outputPath),
+          fs18.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
@@ -37881,7 +37931,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_trim_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to trim MP4 clip" });
       } finally {
-        await fs17.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs18.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -37916,12 +37966,12 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path15.join(os9.tmpdir(), `riffan-reel-${crypto12.randomUUID()}`);
-    const outputPath = path15.join(jobDir, "highlights.mp4");
-    const posterPath = path15.join(jobDir, "poster.jpg");
+    const jobDir = path16.join(os9.tmpdir(), `riffan-reel-${crypto12.randomUUID()}`);
+    const outputPath = path16.join(jobDir, "highlights.mp4");
+    const posterPath = path16.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs17.promises.mkdir(jobDir, { recursive: true });
+        await fs18.promises.mkdir(jobDir, { recursive: true });
         if (resolvedFiles.length >= 2) {
           await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
             aspectRatio,
@@ -37978,7 +38028,7 @@ function registerClipsRoutes(app2) {
         }
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs17.promises.readFile(outputPath),
+        fs18.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -38015,7 +38065,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_compile_highlights_failed");
       res.status(500).json({ ok: false, error: "Unable to compile highlights MP4" });
     } finally {
-      await fs17.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs18.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -38509,7 +38559,7 @@ function createGracefulShutdownHandler(deps) {
 }
 
 // server/mediaServer.ts
-init_dvbTranscoder();
+init_dvbLiveSessionStore();
 dns4.setDefaultResultOrder("ipv4first");
 var MEDIA_PORT = Number(process.env.MEDIA_PORT || 3001);
 var app = express4();
@@ -38565,7 +38615,7 @@ var shutdown = createGracefulShutdownHandler({
   httpServer,
   cleanupSessions: [
     () => {
-      destroyAllLiveDvbSessions();
+      shutdownDvbLiveSessions();
       stopTeamAutoGoalDvrService();
     }
   ]

@@ -1,0 +1,32 @@
+{
+  "jobId": "job_my7tz4mx_df1382f1",
+  "projectId": "qtest_my7tz4mw",
+  "idempotencyKey": "qtest_my7tz4mw:6aea98502160dbff",
+  "kind": "refpack_v3",
+  "status": "running",
+  "phase": "queued",
+  "progressPct": 1,
+  "message": "Cancelando extracción y limpiando temporales…",
+  "createdAt": 1798495820601,
+  "updatedAt": 1798495820639,
+  "elapsedMs": 0,
+  "processedUpToMs": 0,
+  "totalDurationMs": 0,
+  "validFramesCount": 0,
+  "provisionalCoveragePct": 0,
+  "failedBlocksCount": 0,
+  "speedX": null,
+  "etaSec": null,
+  "cacheStatus": "unknown",
+  "phaseTimingsMs": {},
+  "cancelRequested": true,
+  "attempts": 1,
+  "maxAttempts": 3,
+  "payload": {
+    "profile": "balanced"
+  },
+  "startedAt": 1798495820607,
+  "leaseOwner": "vmi3831597-63637-12b77c",
+  "leaseExpiresAt": 1798495815611,
+  "heartbeatAt": 1798495820607
+}
