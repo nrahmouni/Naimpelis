@@ -29,6 +29,7 @@ import {
   freeAiCascadeModels,
   freeAiConfigured,
 } from './freeAiProvider.ts';
+import { routeAiChat, type AiChatMessage, type AiChatTask } from './riffanAiHubService.ts';
 
 export class CineStudioFallbackAiError extends Error {
   constructor(public readonly status: number, message: string, public readonly retryAfterSec?: number) {
@@ -638,6 +639,28 @@ export function studioAttempts(primary?: string) {
 }
 
 const studioPauses = new Map<string,number>();
+let aiGatewayDownUntil = 0;
+
+function isAiGatewayEnabled(): boolean {
+  if (process.env.RIFFAN_AI_GATEWAY_ENABLED === 'false') return false;
+  if (process.env.NODE_ENV === 'test' && !process.env.RIFFAN_AI_GATEWAY_URL) return false;
+  return Date.now() >= aiGatewayDownUntil;
+}
+
+function inferGatewayTask(
+  messages: Array<{ role: string; content: unknown }>,
+  maxTokens: number,
+): AiChatTask {
+  const hasImage = messages.some(
+    (m) =>
+      Array.isArray(m.content) &&
+      m.content.some((part) => typeof part === 'object' && part !== null && 'image_url' in part),
+  );
+  if (hasImage) return 'vision';
+  if (maxTokens <= 650) return 'fast';
+  return 'code';
+}
+
 export async function cineStudioFreeCascadeChat(opts: {
   messages: AmdMessage[] | Array<{ role: 'system' | 'assistant' | 'user'; content: unknown }>;
   maxTokens: number;
@@ -648,6 +671,36 @@ export async function cineStudioFreeCascadeChat(opts: {
   validate?: (text: string) => void;
   routing?: StudioRouting;
 }): Promise<{ text: string; model: string; provider: FreeCascadeProviderId }> {
+  // Tier 0: Private Contabo Unified AI Gateway (12-key NVIDIA NIM rotation + AMD TokenLab fallback)
+  if (isAiGatewayEnabled()) {
+    try {
+      opts.signal?.throwIfAborted();
+      const task = inferGatewayTask(opts.messages, opts.maxTokens);
+      const gw = await routeAiChat({
+        task,
+        messages: opts.messages as AiChatMessage[],
+        maxTokens: opts.maxTokens,
+        temperature: 0.2,
+        timeoutMs: Math.min(opts.timeoutMs, 28_000),
+      });
+      const text = String(gw.content || '').trim();
+      if (gw.ok && text) {
+        opts.validate?.(text);
+        const mappedProvider: FreeCascadeProviderId =
+          gw.provider === 'amd-tokenlab' ? 'amd' : 'nvidia';
+        return {
+          text,
+          model: gw.model || 'nvidia/nemotron-3-ultra-550b-a55b',
+          provider: mappedProvider,
+        };
+      }
+    } catch (gwErr) {
+      if (opts.signal?.aborted) throw gwErr;
+      // Trip brief cooldown if gateway is unreachable so existing cascade runs immediately
+      aiGatewayDownUntil = Date.now() + 30_000;
+    }
+  }
+
   const route = opts.routing;
   const attempts = (route ? studioAttempts(opts.amdModel) : listFreeCascadeAttempts(opts.amdModel)).filter((attempt) => !(opts.skipAmd && attempt.provider === 'amd'));
   if (route) {
