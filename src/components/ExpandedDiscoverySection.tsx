@@ -261,7 +261,7 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
                     })}
                   </p>
                 </div>
-                {onClearProvider && (
+                {activeProvider !== 'all' && onClearProvider && (
                   <button
                     type="button"
                     onClick={onClearProvider}
