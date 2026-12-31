@@ -303,16 +303,16 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
 
         <div className="flex items-center gap-1.5 shrink-0">
           <details className="rtv-tv-dial relative">
-            <summary className="min-h-11 px-3 sm:px-3.5 rounded-xl bg-[#12121A] hover:bg-[#1a1a24] flex items-center gap-1.5 text-[13px] font-semibold text-zinc-200 hover:text-white cursor-pointer list-none transition-colors">
+            <summary className="min-h-11 px-3 sm:px-3.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer list-none transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)]">
               <Hash size={14} aria-hidden="true" />
               <span className="sm:hidden">{pickLang(lang, { es: 'Dial', ca: 'Dial', en: 'Dial', zh: '频道号', rif: 'Uṭṭun' })}</span>
               <span className="hidden sm:inline">{pickLang(lang, { es: 'Ir al canal', ca: 'Anar al canal', en: 'Go to channel', zh: '跳转频道', rif: 'Raḥ ɣer lkanal' })}</span>
             </summary>
             <form
               onSubmit={handleDirectDialSubmit}
-              className="mt-2 absolute right-0 top-full z-20 flex w-52 items-center gap-1.5 rounded-xl bg-[#0B0B10] ring-1 ring-white/[0.12] focus-within:ring-white/30 px-2.5 min-h-11 shadow-2xl transition-all"
+              className="mt-2 absolute right-0 top-full z-20 flex w-52 items-center gap-1.5 rounded-xl bg-[var(--bg-obsidian)] ring-1 ring-[var(--border-subtle)] focus-within:ring-[var(--brand-glow)] px-2.5 min-h-11 shadow-2xl transition-all"
             >
-              <Hash aria-hidden="true" className="w-3.5 h-3.5 text-[#C2C6D4] shrink-0" />
+              <Hash aria-hidden="true" className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
               <label htmlFor="rtv-direct-dial-input" className="sr-only">
                 {pickLang(lang, { es: 'Número de canal', ca: 'Número de canal', en: 'Channel number' })}
               </label>
@@ -325,7 +325,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                 value={dialInput}
                 onChange={(e) => setDialInput(e.target.value.replace(/\D/g, '').slice(0, 3))}
                 placeholder={pickLang(lang, { es: 'Ej. 54', ca: 'Ex. 54', en: 'e.g. 54' })}
-                className="flex-1 min-w-0 bg-transparent text-[13px] font-semibold text-white placeholder:text-[#8E93A6] focus:outline-none tabular-nums"
+                className="flex-1 min-w-0 bg-transparent text-[13px] font-semibold text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none tabular-nums"
               />
               <button
                 type="submit"
@@ -346,8 +346,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             }}
             className={`min-h-11 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors ${
               tvFilterCount > 0
-                ? 'bg-white text-black'
-                : 'bg-[#12121A] hover:bg-[#1a1a24] text-zinc-200 hover:text-white'
+                ? 'bg-[var(--cta-primary-bg)] text-[var(--cta-primary-fg)]'
+                : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             <SlidersHorizontal className="w-4 h-4 text-current" />
@@ -403,7 +403,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               <button
                 type="button"
                 onClick={resetAllFilters}
-                className="text-xs font-semibold text-[#C4B5FD] hover:text-white shrink-0 cursor-pointer"
+                className="text-xs font-semibold text-[var(--brand-primary)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
               >
                 {pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Clear' })}
               </button>
@@ -432,8 +432,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                 }}
                 className={`min-h-11 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
                   active
-                    ? 'bg-white text-black'
-                    : 'bg-[#121218] text-zinc-300 hover:bg-[#1a1a22] hover:text-white'
+                    ? 'bg-[var(--cta-primary-bg)] text-[var(--cta-primary-fg)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <FlagBadgeSvg code={ctry.flagCode} className="w-3.5 h-2.5 shrink-0" />
@@ -449,7 +449,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         <section className="space-y-2">
           <div className="flex items-center gap-1.5 px-1">
             <Clock className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-            <h3 className="font-display text-lg sm:text-xl font-bold text-white">
+            <h3 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
               {pickLang(lang, { es: 'Vistos recientemente', ca: 'Vistos recentment', en: 'Recently watched' })}
             </h3>
           </div>
@@ -464,18 +464,18 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   key={`recent-${ch.id}`}
                   type="button"
                   onClick={() => handlePlayAndRecord(ch, chEpg?.now?.title)}
-                  className={`min-h-[76px] min-w-[164px] px-4 py-3 rounded-2xl shrink-0 snap-start flex items-center gap-3 cursor-pointer active:scale-95 transition-all ${
+                  className={`min-h-[76px] min-w-[164px] px-4 py-3 rounded-2xl shrink-0 snap-start flex items-center gap-3 cursor-pointer active:scale-95 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)] ${
                     isPlaying
-                      ? 'bg-[#1A1629] ring-1 ring-[#9146FF]/60 text-white'
-                      : 'bg-[#121218] hover:bg-[#1a1a22] text-zinc-200'
+                      ? 'bg-[var(--bg-elevated)] ring-1 ring-[var(--brand-primary)]/60 text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
                   }`}
                 >
                   <ChannelLogoBadge channel={ch} size="sm" />
                   <div className="text-left">
-                    <div className="text-xs font-bold text-white leading-tight whitespace-nowrap">
+                    <div className="text-xs font-bold text-[var(--text-primary)] leading-tight whitespace-nowrap">
                       {ch.name}
                     </div>
-                    <div className="text-[11px] text-zinc-400 font-mono tabular-nums">
+                    <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
                       Dial {ch.dial}
                     </div>
                   </div>
@@ -491,13 +491,13 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
         <section className="space-y-2.5" aria-label={pickLang(lang, { es: 'En antena ahora', ca: 'En antena ara', en: 'On air now' })}>
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#E50914] shrink-0" aria-hidden="true" />
-              <h3 className="font-display text-base sm:text-lg font-bold text-white tracking-tight">
+              <span className="w-2 h-2 rounded-full bg-[var(--semantic-live)] shrink-0" aria-hidden="true" />
+              <h3 className="font-display text-base sm:text-lg font-bold text-[var(--text-primary)] tracking-tight">
                 {pickLang(lang, { es: 'En antena ahora', ca: 'En antena ara', en: 'On air now' })}
               </h3>
             </div>
             {epgMadridClock && (
-              <span className="text-[13px] font-medium text-[#C2C6D4] tabular-nums">
+              <span className="text-[13px] font-medium text-[var(--text-secondary)] tabular-nums">
                 {pickLang(lang, {
                   es: `Ahora, ${epgMadridClock}`,
                   ca: `Ara, ${epgMadridClock}`,
@@ -508,7 +508,9 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           </div>
           <div className="rtv-scroll-fade-x flex items-stretch gap-3 overflow-x-auto snap-x no-scrollbar pb-1">
             {liveSpotlightChannels.map(({ ch, epg }) => {
-              const tone = ch.brandTone || '#9146FF';
+              const toneGlow = ch.brandTone
+                ? `${ch.brandTone}2A`
+                : 'color-mix(in srgb, var(--brand-primary) 16%, transparent)';
               const pct = Number.isFinite(epg.progressPct)
                 ? Math.max(4, Math.min(100, Math.round(epg.progressPct)))
                 : 35;
@@ -517,28 +519,28 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                   key={`spot-${ch.id}`}
                   type="button"
                   onClick={() => handlePlayAndRecord(ch, epg.now?.title)}
-                  className="group relative min-w-[230px] sm:min-w-[260px] max-w-[280px] shrink-0 snap-start rounded-2xl overflow-hidden ring-1 ring-white/[0.05] hover:ring-white/[0.14] bg-[#121218] p-3.5 text-left flex flex-col justify-between gap-3 cursor-pointer active:scale-[0.99] transition-all"
+                  className="group relative min-w-[230px] sm:min-w-[260px] max-w-[280px] shrink-0 snap-start rounded-2xl overflow-hidden ring-1 ring-white/[0.05] hover:ring-white/[0.14] bg-[var(--bg-surface)] p-3.5 text-left flex flex-col justify-between gap-3 cursor-pointer active:scale-[0.99] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)]"
                   style={{
-                    backgroundImage: `radial-gradient(120% 90% at 100% 0%, ${tone}2A 0%, rgba(18,18,24,0.96) 62%, #121218 100%)`,
+                    backgroundImage: `radial-gradient(120% 90% at 100% 0%, ${toneGlow} 0%, var(--bg-surface) 62%, var(--bg-surface) 100%)`,
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <ChannelLogoBadge channel={ch} size="sm" />
                       <div className="min-w-0">
-                        <div className="font-display text-sm font-bold text-white truncate">{ch.name}</div>
-                        <div className="text-[11px] font-medium text-[#B0B3C0] tabular-nums">
+                        <div className="font-display text-sm font-bold text-[var(--text-primary)] truncate">{ch.name}</div>
+                        <div className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
                           {epg.now?.startLabel}–{epg.now?.stopLabel}
                         </div>
                       </div>
                     </div>
-                    <span className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                    <span className="w-8 h-8 rounded-full bg-[var(--cta-primary-bg)] text-[var(--cta-primary-fg)] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ring-1 ring-black/10 shadow-sm">
                       <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                     </span>
                   </div>
 
                   <div className="space-y-2">
-                    <p className="text-sm font-semibold text-white leading-snug line-clamp-2">
+                    <p className="text-sm font-semibold text-[var(--text-primary)] leading-snug line-clamp-2">
                       {epg.now?.title}
                     </p>
                     <div
@@ -581,8 +583,8 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             }}
           />
         ) : (
-          <div className="py-10 px-4 rounded-2xl bg-[#121218] text-center space-y-3">
-            <p className="text-sm font-semibold text-zinc-200">
+          <div className="py-10 px-4 rounded-2xl bg-[var(--bg-surface)] text-center space-y-3">
+            <p className="text-sm font-semibold text-[var(--text-secondary)]">
               {tvFavOnly
                 ? pickLang(lang, {
                     es: 'Todavía no tienes canales favoritos guardados.',
@@ -599,7 +601,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               <button
                 type="button"
                 onClick={resetAllFilters}
-                className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-sm font-semibold text-black cursor-pointer active:scale-95 transition-all"
+                className="min-h-11 px-4 rounded-xl bg-[var(--cta-primary-bg)] hover:bg-white/90 text-sm font-semibold text-[var(--cta-primary-fg)] cursor-pointer active:scale-95 transition-all"
               >
                 {pickLang(lang, {
                   es: 'Ver todos los canales',
@@ -635,7 +637,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
             <section className="space-y-3">
               <div className="flex items-center gap-2 px-1">
                 <Star className="w-4 h-4 text-[var(--text-secondary)] fill-current" />
-                <h3 className="text-sm font-bold text-white">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
                   {pickLang(lang, { es: 'Favoritos', ca: 'Favorits', en: 'Favorites' })}
                 </h3>
               </div>
@@ -648,7 +650,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
           {displayedRemaining.length > 0 && (
             <section className="space-y-3">
               {pinnedFavorites.length > 0 && (
-                <h3 className="font-display text-xl sm:text-2xl font-bold text-white">
+                <h3 className="font-display text-xl sm:text-2xl font-bold text-[var(--text-primary)]">
                   {pickLang(lang, {
                     es: 'Todos los canales',
                     ca: 'Tots els canals',
@@ -668,7 +670,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                       triggerHaptic('light');
                       setVisibleLimit((prev) => prev + CHANNELS_BATCH_SIZE);
                     }}
-                    className="min-h-12 px-6 rounded-xl bg-[#121218] hover:bg-[#1a1a22] text-xs sm:text-sm font-bold text-white inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                    className="min-h-12 px-6 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs sm:text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand-glow)]"
                   >
                     <span>
                       {pickLang(lang, {
