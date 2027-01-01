@@ -280,7 +280,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
       )}
 
       {playerToast && !isMinimized && !isExtracting && !streamError && !activeLanguagePopup && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[#18181B]/95 border border-white/15 text-xs font-medium text-white shadow-xl text-center max-w-[90%]">
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-xl bg-[#18181B]/95 border border-white/15 text-xs font-medium text-white shadow-xl text-center max-w-[90%]"
+        >
           {playerToast}
         </div>
       )}

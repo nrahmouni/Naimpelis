@@ -681,7 +681,11 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
       )}
 
       {lockNoticeToast && (
-        <div className="fixed top-17 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-lg bg-[var(--bg-surface)]/95 border border-white/[0.08] text-zinc-100 text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none animate-fade-in">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-17 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-lg bg-[var(--bg-surface)]/95 border border-white/[0.08] text-zinc-100 text-xs font-semibold shadow-2xl flex items-center gap-2 pointer-events-none animate-fade-in"
+        >
           <Lock className="w-3.5 h-3.5 text-[var(--brand-glow)] shrink-0" />
           <span>{lockNoticeToast}</span>
         </div>

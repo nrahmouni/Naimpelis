@@ -188,7 +188,9 @@
   --bg-elevated: #eeece5;
   --text-primary: #101118;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  /* MEJORA 51 (AA): #64748b sobre #f7f6f2 = 4.40:1 < 4.5 → oscurecido a
+     #5b6779 (~4.8:1). Resto de tokens auditados y compliant (≥7.3:1). */
+  --text-muted: #5b6779;
   --glass-bg: rgba(255, 255, 255, 0.84);
   --glass-border: 1px solid rgba(16, 17, 24, 0.12);
   --border-subtle: rgba(16, 17, 24, 0.1);

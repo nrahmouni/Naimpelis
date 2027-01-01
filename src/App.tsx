@@ -6,6 +6,7 @@ import { pickLang } from './utils/i18n';
 import { socketService } from './services/socket';
 import { triggerHaptic } from './utils/haptics';
 import { showAppShareToast } from './utils/shareDedicatedLink';
+import { FirstUseHint } from './components/onboarding/FirstUseHint';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { PreviewAutoEscapeBanner } from './components/player/PreviewAutoEscapeBanner';
 import { AppWorkspaceModalsBridge } from './components/AppWorkspaceModalsBridge';
@@ -378,6 +379,11 @@ export function App() {
           <SkipToContentLink lang={lang} />
           <PreviewAutoEscapeBanner variant="bar" />
           <OfflineIndicator lang={lang} />
+        <FirstUseHint
+          lang={lang}
+          isPlayerActive={isPlayerActive}
+          isPlayerFullscreenStage={isPlayerFullscreenStage}
+        />
 
           {showCinemaOverlay && (
             <div

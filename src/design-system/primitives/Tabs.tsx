@@ -12,14 +12,26 @@ export interface TabsProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   className?: string;
+  /** MEJORA 53: label accesible real para el tablist (nunca un id interno). */
+  ariaLabel?: string;
+  /** Id del panel de contenido asociado (aria-controls en cada tab). */
+  panelId?: string;
 }
 
-export function Tabs<T extends string>({ items, value, onChange, className = '' }: TabsProps<T>) {
+export function Tabs<T extends string>({
+  items,
+  value,
+  onChange,
+  className = '',
+  ariaLabel,
+  panelId,
+}: TabsProps<T>) {
   const listId = useId();
   return (
     <div
       role="tablist"
-      aria-label={listId}
+      aria-label={ariaLabel || undefined}
+      aria-labelledby={ariaLabel ? undefined : listId}
       className={`flex items-center gap-1.5 border-b border-[var(--border-subtle)] overflow-x-auto no-scrollbar ${className}`}
     >
       {items.map((item) => {
@@ -29,7 +41,10 @@ export function Tabs<T extends string>({ items, value, onChange, className = '' 
             key={item.id}
             role="tab"
             type="button"
+            id={`${listId}-tab-${item.id}`}
             aria-selected={active}
+            aria-controls={panelId}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(item.id)}
             className={`relative min-h-11 px-4 py-2 text-xs sm:text-sm font-display font-bold whitespace-nowrap inline-flex items-center gap-2 cursor-pointer transition-colors ${
               active
