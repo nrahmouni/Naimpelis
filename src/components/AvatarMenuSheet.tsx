@@ -157,7 +157,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
           onClick: onOpenNotifications,
           badge:
             unreadNotificationsCount > 0 ? (
-              <span className="min-w-6 h-6 px-1.5 rounded-full bg-[var(--brand-primary)] text-white text-xs font-bold flex items-center justify-center tabular-nums">
+              <span className="min-w-6 h-6 px-1.5 rounded-full bg-[var(--brand-primary)] text-[var(--cta-primary-fg)] text-xs font-bold flex items-center justify-center tabular-nums">
                 {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
               </span>
             ) : null,
@@ -181,7 +181,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
           ? [
               {
                 id: 'install-app',
-                iconEl: <RiffanDownloadIcon size={20} animate="hover" className="shrink-0 text-zinc-200" />,
+                iconEl: <RiffanDownloadIcon size={20} animate="hover" className="shrink-0 text-[var(--text-secondary)]" />,
                 label: pickLang(lang, {
                   es: 'Instalar aplicación',
                   ca: 'Instal·lar aplicació',
@@ -207,7 +207,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
           ? [
               {
                 id: 'google-drive',
-                iconEl: <HardDrive className="w-5 h-5 text-zinc-300 shrink-0" />,
+                iconEl: <HardDrive className="w-5 h-5 text-[var(--text-muted)] shrink-0" />,
                 label: pickLang(lang, {
                   es: 'Mi Drive y resúmenes',
                   ca: 'El meu Drive i resums',
@@ -221,7 +221,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
           ? [
               {
                 id: 'admin-console',
-                iconEl: <ShieldCheck className="w-5 h-5 text-zinc-300 shrink-0" />,
+                iconEl: <ShieldCheck className="w-5 h-5 text-[var(--text-muted)] shrink-0" />,
                 label: pickLang(lang, {
                   es: 'Panel de administración',
                   ca: 'Panell d’administració',
@@ -253,11 +253,11 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
     >
       <div className="space-y-4 pb-2">
         {/* Profile Header + Clear Guest CTA (T-16) */}
-        <div className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3.5 space-y-3">
+        <div className="rounded-xl bg-[var(--bg-elevated)]/50 border border-[var(--border-subtle)] p-3.5 space-y-3">
           <div className="flex items-center gap-3">
             <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center text-base font-bold text-white shrink-0 border border-white/15"
-              style={{ backgroundColor: color || '#7C3AED' }}
+              className="w-12 h-12 rounded-xl flex items-center justify-center text-base font-bold text-white shrink-0 border border-[var(--border-strong)]"
+              style={{ backgroundColor: color || 'var(--brand-primary)' }}
             >
               {authUser?.photoURL && !avatarFailed ? (
                 <img
@@ -277,7 +277,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-white break-words leading-snug">{displayName}</p>
-              <p className="text-[13px] text-[#C2C6D4] break-words">
+              <p className="text-[13px] text-[var(--text-secondary)] break-words">
                 {authUser
                   ? authUser.email || pickLang(lang, { es: 'Sesión iniciada', ca: 'Sessió iniciada', en: 'Signed in' })
                   : pickLang(lang, { es: 'Perfil invitado · Guardado en este dispositivo', ca: 'Perfil convidat · Desat en aquest dispositiu', en: 'Guest profile · Saved on this device' })}
@@ -294,7 +294,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                   onClose();
                   void requestLocalAuthModal('login');
                 }}
-                className="flex-1 min-h-11 px-3.5 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="flex-1 min-h-11 px-3.5 rounded-xl bg-[var(--cta-primary-bg)] hover:bg-[var(--cta-primary-bg)]/90 text-[var(--cta-primary-fg)] text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-obsidian)]"
               >
                 <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>{pickLang(lang, { es: 'Iniciar sesión', ca: 'Iniciar sessió', en: 'Sign in' })}</span>
@@ -306,7 +306,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                   onClose();
                   void requestLocalAuthModal('register');
                 }}
-                className="min-h-11 px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-sm font-semibold text-white cursor-pointer transition-colors"
+                className="min-h-11 px-3.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--bg-surface)] text-[var(--text-primary)] text-sm font-semibold cursor-pointer transition-colors border border-[var(--border-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-obsidian)]"
               >
                 {pickLang(lang, { es: 'Crear cuenta', ca: 'Crear compte', en: 'Sign up' })}
               </button>
@@ -320,7 +320,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
             .filter((g) => g.items.length > 0)
             .map((group) => (
               <div key={group.id} className="space-y-1">
-                <p className="px-2 text-xs font-semibold uppercase tracking-[0.06em] text-[#A1A6B8]">
+                <p className="px-2 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                   {group.title}
                 </p>
                 <div className="space-y-1">
@@ -329,7 +329,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => runAction(item.onClick)}
-                      className="group w-full min-h-12 px-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-transparent hover:border-white/[0.08] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150"
+                      className="group w-full min-h-12 px-3.5 rounded-xl bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-elevated)] border border-transparent hover:border-[var(--border-subtle)] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-obsidian)]"
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         {item.iconEl}
@@ -349,12 +349,12 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
         </nav>
 
         {((sessionMode === 'solo' && onUpgradeSoloToParty) || (inRoom && onLeaveRoom) || (onLeaveRoom && sessionMode === 'solo') || (authUser && onSignOut)) && (
-          <div className="pt-3 border-t border-white/[0.08] space-y-2">
+          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
             {sessionMode === 'solo' && onUpgradeSoloToParty && (
               <button
                 type="button"
                 onClick={() => runAction(onUpgradeSoloToParty)}
-                className="w-full min-h-11 px-3.5 rounded-xl bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/28 border border-[#8B5CF6]/45 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/28 border border-[var(--brand-primary)]/45 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-obsidian)]"
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <RiffanUsersIcon size={16} animate="hover" className="shrink-0" />
@@ -372,11 +372,11 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
               <button
                 type="button"
                 onClick={() => runAction(onLeaveRoom)}
-                className="w-full min-h-11 px-3.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-[var(--semantic-error)]/10 hover:bg-[var(--semantic-error)]/20 border border-[var(--semantic-error)]/25 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--semantic-error)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-obsidian)]"
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <RiffanLogoutIcon size={16} animate="hover" className="shrink-0" />
-                  <span className="text-sm font-semibold text-rose-200 break-words leading-snug">
+                  <span className="text-sm font-semibold text-[var(--semantic-error)] break-words leading-snug">
                     {sessionMode === 'solo'
                       ? pickLang(lang, {
                           es: 'Volver a Inicio',
@@ -400,10 +400,10 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                   onClose();
                   void onSignOut();
                 }}
-                className="w-full min-h-11 px-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] flex items-center gap-3 text-left cursor-pointer transition-colors duration-150"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-[var(--bg-elevated)]/50 hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)] flex items-center gap-3 text-left cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-obsidian)]"
               >
                 <RiffanLogoutIcon size={16} animate="hover" className="shrink-0" />
-                <span className="text-sm font-semibold text-zinc-300 break-words">
+                <span className="text-sm font-semibold text-[var(--text-secondary)] break-words">
                   {pickLang(lang, { es: 'Cerrar sesión', ca: 'Tancar sessió', en: 'Sign out' })}
                 </span>
               </button>

@@ -27783,7 +27783,7 @@ var init_dvbLiveSessionStore = __esm({
     init_streamStabilityTracker();
     DVB_LIVE_ROOT = "/tmp/naim-dvb-live";
     MAX_LIVE_DVB_SESSIONS = 6;
-    DVB_SESSION_IDLE_MS = 9e4;
+    DVB_SESSION_IDLE_MS = 45e3;
     liveDvbSessions = /* @__PURE__ */ new Map();
     dvbSessionUpstreamMeta = new LruTtlCache(
       200,
@@ -56312,22 +56312,81 @@ var init_apkBuilderService = __esm({
 // server/routes/catalog/apkDownloadHelper.ts
 import fs19 from "fs";
 import path17 from "path";
+function validateApkIntegrity(apk) {
+  if (!apk || apk.length < 120) return { ok: false, reason: "too_small" };
+  if (!(apk[0] === 80 && apk[1] === 75 && apk[2] === 3 && apk[3] === 4)) {
+    return { ok: false, reason: "missing_zip_magic" };
+  }
+  const tailStart = Math.max(0, apk.length - 66e3);
+  let hasEocd = false;
+  for (let i = apk.length - 22; i >= tailStart; i--) {
+    if (apk[i] === 80 && apk[i + 1] === 75 && apk[i + 2] === 5 && apk[i + 3] === 6) {
+      hasEocd = true;
+      break;
+    }
+  }
+  if (!hasEocd) return { ok: false, reason: "missing_eocd" };
+  if (apk.indexOf("dex\n035\0") === -1) return { ok: false, reason: "missing_dex" };
+  return { ok: true };
+}
+function validateApkFileQuick(filePath) {
+  let fd = null;
+  try {
+    const st = fs19.statSync(filePath);
+    if (st.size < 120) return false;
+    fd = fs19.openSync(filePath, "r");
+    const head = Buffer.alloc(4);
+    if (fs19.readSync(fd, head, 0, 4, 0) !== 4) return false;
+    if (!(head[0] === 80 && head[1] === 75 && head[2] === 3 && head[3] === 4)) {
+      return false;
+    }
+    const tailLen = Math.min(st.size, 66e3);
+    const tail = Buffer.alloc(tailLen);
+    fs19.readSync(fd, tail, 0, tailLen, st.size - tailLen);
+    for (let i = tail.length - 22; i >= 0; i--) {
+      if (tail[i] === 80 && tail[i + 1] === 75 && tail[i + 2] === 5 && tail[i + 3] === 6) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs19.closeSync(fd);
+      } catch {
+      }
+    }
+  }
+}
 function sendApkPackageResponse(req, res, opts) {
   const candidates = [];
   for (const name of opts.candidateFilenames) {
     candidates.push(path17.resolve(opts.rootDir, "public", name));
     candidates.push(path17.resolve(opts.rootDir, "dist", name));
   }
-  const target = candidates.find((p) => fs19.existsSync(p));
+  const validTarget = candidates.find((p) => fs19.existsSync(p) && validateApkFileQuick(p));
+  const corruptTarget = candidates.find(
+    (p) => fs19.existsSync(p) && !validateApkFileQuick(p)
+  );
+  if (corruptTarget) {
+    logger.warn({ path: corruptTarget, variant: opts.variant }, "apk_file_failed_integrity_check");
+  }
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
   res.setHeader("Content-Disposition", `attachment; filename="${opts.filename}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
-  if (target) {
-    return res.sendFile(target);
+  if (validTarget) {
+    return res.sendFile(validTarget);
   }
   try {
     const apkBuf = buildSignedApkBuffer(opts.variant, opts.getPublicOrigin(req));
+    const integrity = validateApkIntegrity(apkBuf);
+    if (!integrity.ok) {
+      logger.error({ reason: integrity.reason, variant: opts.variant }, "apk_build_failed_integrity_check");
+      return res.status(500).json({ error: opts.errorMessage });
+    }
     res.setHeader("Content-Length", String(apkBuf.length));
     return res.send(apkBuf);
   } catch (err) {
@@ -61648,12 +61707,13 @@ var init_vodCatalogRoutes = __esm({
 function isVodSearch(mediaType, tmdbId, rawInput, title, resolverType) {
   return resolverType !== "sports_channel" && (mediaType === "movie" || mediaType === "tv" || Boolean(tmdbId) || !rawInput && Boolean(title));
 }
-var VOD_SERVER_SEARCH_TIMEOUT_MS, VOD_CLIENT_SEARCH_TIMEOUT_MS, DEFAULT_STREAM_SEARCH_TIMEOUT_MS;
+var VOD_SERVER_SEARCH_TIMEOUT_MS, VOD_CLIENT_SEARCH_TIMEOUT_MS, DEFAULT_STREAM_SEARCH_TIMEOUT_MS, SECONDARY_SOURCE_PROBE_TIMEOUT_MS;
 var init_playbackRequestTiming = __esm({
   "shared/playbackRequestTiming.ts"() {
     VOD_SERVER_SEARCH_TIMEOUT_MS = 12e3;
     VOD_CLIENT_SEARCH_TIMEOUT_MS = 17e3;
     DEFAULT_STREAM_SEARCH_TIMEOUT_MS = 1e4;
+    SECONDARY_SOURCE_PROBE_TIMEOUT_MS = 3500;
   }
 });
 
@@ -64214,12 +64274,42 @@ var init_tdtDaznSportsChannels = __esm({
   }
 });
 
+// server/data/deadHeadendSignals.ts
+function isDeadHeadendUrl(url) {
+  const s = String(url ?? "");
+  if (!s) return false;
+  return s.includes(DEAD_TDT_HEADEND_MARKER);
+}
+function stripDeadHeadendSignals(channels) {
+  let mutated = false;
+  const out = [];
+  for (const ch of channels) {
+    const list2 = Array.isArray(ch.channels) ? ch.channels : [];
+    const kept = list2.filter((sig) => !isDeadHeadendUrl(sig?.sourceUrl));
+    if (kept.length === list2.length) {
+      out.push(ch);
+      continue;
+    }
+    mutated = true;
+    if (kept.length === 0) continue;
+    out.push({ ...ch, channels: kept });
+  }
+  return mutated ? out : channels;
+}
+var DEAD_TDT_HEADEND_MARKER;
+var init_deadHeadendSignals = __esm({
+  "server/data/deadHeadendSignals.ts"() {
+    DEAD_TDT_HEADEND_MARKER = "90.163.85.113";
+  }
+});
+
 // server/data/tdtNationalAndPayChannels.ts
-var TDT_NATIONAL_AND_PAY_CHANNELS;
+var TDT_NATIONAL_AND_PAY_CHANNELS_RAW, TDT_NATIONAL_AND_PAY_CHANNELS;
 var init_tdtNationalAndPayChannels = __esm({
   "server/data/tdtNationalAndPayChannels.ts"() {
     init_tdtDaznSportsChannels();
-    TDT_NATIONAL_AND_PAY_CHANNELS = [
+    init_deadHeadendSignals();
+    TDT_NATIONAL_AND_PAY_CHANNELS_RAW = [
       {
         id: "tdt-la1",
         dial: 1,
@@ -65514,6 +65604,9 @@ var init_tdtNationalAndPayChannels = __esm({
         ]
       }
     ];
+    TDT_NATIONAL_AND_PAY_CHANNELS = stripDeadHeadendSignals(
+      TDT_NATIONAL_AND_PAY_CHANNELS_RAW
+    );
   }
 });
 
@@ -66573,10 +66666,11 @@ var init_tdtAmericasSportsChannels = __esm({
 });
 
 // server/data/tdtThematicAndRegionalChannels.ts
-var TDT_THEMATIC_AND_REGIONAL_CHANNELS;
+var TDT_THEMATIC_AND_REGIONAL_CHANNELS_RAW, TDT_THEMATIC_AND_REGIONAL_CHANNELS;
 var init_tdtThematicAndRegionalChannels = __esm({
   "server/data/tdtThematicAndRegionalChannels.ts"() {
-    TDT_THEMATIC_AND_REGIONAL_CHANNELS = [
+    init_deadHeadendSignals();
+    TDT_THEMATIC_AND_REGIONAL_CHANNELS_RAW = [
       {
         id: "tdt-neox",
         dial: 8,
@@ -67420,6 +67514,9 @@ var init_tdtThematicAndRegionalChannels = __esm({
         ]
       }
     ];
+    TDT_THEMATIC_AND_REGIONAL_CHANNELS = stripDeadHeadendSignals(
+      TDT_THEMATIC_AND_REGIONAL_CHANNELS_RAW
+    );
   }
 });
 
@@ -72076,18 +72173,9 @@ var init_epgService = __esm({
         sourceUrl: "/api/providers/live/shark-pro/742685.m3u8",
         resolverType: "tdt_hls"
       },
-      "tdt-cuatro": {
-        label: "Cuatro HD",
-        lang: "ES",
-        sourceUrl: "http://90.163.85.113:8093/stream/4/index.m3u8",
-        resolverType: "tdt_hls"
-      },
-      "tdt-telecinco": {
-        label: "Telecinco HD",
-        lang: "ES",
-        sourceUrl: "http://90.163.85.113:8093/stream/5/index.m3u8",
-        resolverType: "tdt_hls"
-      },
+      // #1 (auditoría 100 puntos): las señales de tdt-cuatro y tdt-telecinco que
+      // apuntaban al headend muerto 90.163.85.113:8093 se han erradicado; ambos
+      // canales se resuelven por las señales sanas del catálogo TDT nacional.
       "tdt-gol": {
         label: "GOL PLAY FHD \xB7 Shark Pro",
         lang: "ES",
@@ -90053,10 +90141,10 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
     const st = h?.status === "healthy" ? "up" : h?.status;
     return st === "up" && (h?.failCount ?? 0) === 0 && (h?.qoeFailures ?? 0) === 0;
   });
-  const isDeadHeadendUrl = (u) => /90\.163\.85\.113(?:%3a|:)8093/i.test(u);
+  const isDeadHeadendUrl2 = (u) => /90\.163\.85\.113(?:%3a|:)8093/i.test(u);
   const isFastDirectTdtTrack = (tr) => {
     const u = String(tr.sourceUrl || "");
-    return u.startsWith("/api/dvb-live") || tr.resolverType === "tdt_hls" && !isDeadHeadendUrl(u) && !u.startsWith("/api/providers/") && !u.startsWith("/api/belix/");
+    return u.startsWith("/api/dvb-live") || tr.resolverType === "tdt_hls" && !isDeadHeadendUrl2(u) && !u.startsWith("/api/providers/") && !u.startsWith("/api/belix/");
   };
   const hasFastVerifiedNativeTdt = channelId.startsWith("tdt-") && activeTracks.some((tr) => {
     if (!isFastDirectTdtTrack(tr)) return false;
@@ -90108,7 +90196,7 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       const degradedPenalty = healthStatus === "degraded" ? -8500 : recentFailCount > 0 ? -4e3 : 0;
       const upBonus = healthStatus === "up" && recentFailCount === 0 ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10))) : 0;
       const verifiedUpBonus = healthStatus === "up" && recentFailCount === 0 ? 4e3 + upBonus : 0;
-      if (isManualPriorityChannelTrack(channelId, src) && healthStatus !== "degraded" && recentFailCount === 0 && !isDeadHeadendUrl(src)) {
+      if (isManualPriorityChannelTrack(channelId, src) && healthStatus !== "degraded" && recentFailCount === 0 && !isDeadHeadendUrl2(src)) {
         return 25e4 + upBonus + latencyPenalty + rebufferPenalty;
       }
       const isHevcTrack = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
@@ -90129,7 +90217,7 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       }
       const isEs = String(tr.lang || "").toUpperCase() === "ES" ? 1e4 : 0;
       const isProviderFeed = src.startsWith("/api/providers/");
-      const isNativeTdt = isBelix || src.startsWith("/api/dvb-live") || tr.resolverType === "tdt_hls" && !isDeadHeadendUrl(src) && /(?:rtvelivestream\.rtve\.es|otteravision\.com|ottera\.tv|lovetv\.es|samsung\.wurl\.tv|plex\.tv|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresmedia|mediaset|dvb-live)/i.test(
+      const isNativeTdt = isBelix || src.startsWith("/api/dvb-live") || tr.resolverType === "tdt_hls" && !isDeadHeadendUrl2(src) && /(?:rtvelivestream\.rtve\.es|otteravision\.com|ottera\.tv|lovetv\.es|samsung\.wurl\.tv|plex\.tv|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresmedia|mediaset|dvb-live)/i.test(
         src
       );
       const isScraper = tr.resolverType === "sports_channel" || /streamxhd|footunder|rojadirectv|tilinhd/i.test(src);
@@ -135274,6 +135362,26 @@ async function healFlagshipTdtAndSportsChannels() {
     }
   }
 }
+function purgeStaleSessionDirs(dirPath, maxAgeMs) {
+  let removed = 0;
+  try {
+    if (!fs48.existsSync(dirPath)) return 0;
+    const now = Date.now();
+    for (const entry of fs48.readdirSync(dirPath, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const full = path45.join(dirPath, entry.name);
+      try {
+        const st = fs48.statSync(full);
+        if (now - st.mtimeMs < maxAgeMs) continue;
+        fs48.rmSync(full, { recursive: true, force: true });
+        removed += 1;
+      } catch {
+      }
+    }
+  } catch {
+  }
+  return removed;
+}
 function guardMemoryAndDisk() {
   const mem = process.memoryUsage();
   const rssMb = Math.round(mem.rss / (1024 * 1024));
@@ -135301,6 +135409,15 @@ function guardMemoryAndDisk() {
         `Auto-purged ${totalReclaimedMb} MB of stale temporary cache files`
       );
     }
+  }
+  const removedDvbDirs = purgeStaleSessionDirs(DVB_LIVE_ROOT, 12 * 3600 * 1e3);
+  if (removedDvbDirs > 0) {
+    recordHealingAction(
+      "disk_cleanup",
+      "dvb-live-tmp",
+      "orphan_dvb_session_dirs",
+      `Auto-purged ${removedDvbDirs} orphan DVB live session directories (>12h stale)`
+    );
   }
 }
 async function runSelfHealingCycle(options) {
@@ -135413,6 +135530,7 @@ var init_selfHealingSupervisor = __esm({
     init_vodHostCircuitBreaker();
     init_liveManifestWarmCache();
     init_iptvPlaylistService();
+    init_dvbLiveSessionStore();
     init_liveChannelsRepository();
     init_tdtDaznSportsChannels();
     init_backgroundLoadGuard();
@@ -135430,9 +135548,9 @@ var init_selfHealingSupervisor = __esm({
       "tdt-neox",
       "tdt-nova",
       "tdt-mega",
-      "tdt-fdf",
       "tdt-energy",
-      "tdt-divinity",
+      // #1/#6: tdt-fdf y tdt-divinity retirados del catálogo (su única señal era el
+      // headend muerto 90.163.85.113:8093) — ya no se auto-reparan ni se contabilizan.
       "tdt-boing",
       "mplus-laliga",
       "mplus-champions",
@@ -172610,18 +172728,6 @@ async function resolveTrackPlaybackUncached(params, durationSec, key2) {
   let result;
   if (alternatives.length > 0) {
     const primary = alternatives[0];
-    if (params.previewUrl) {
-      alternatives.push({
-        id: "preview-hd",
-        sourceType: "preview",
-        sourceLabel: "Preview HD (30s)",
-        streamUrl: params.previewUrl,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(params.previewUrl)}`,
-        bitrateKbps: 128,
-        fullLength: false,
-        provider: "Preview"
-      });
-    }
     result = {
       sourceType: primary.sourceType,
       sourceLabel: primary.sourceLabel,
@@ -172657,18 +172763,7 @@ async function resolveTrackPlaybackUncached(params, durationSec, key2) {
       );
       if (dzMatch?.preview) fallbackPreview = String(dzMatch.preview);
     }
-    const ytAlts = fallbackPreview ? [
-      {
-        id: "preview-hd",
-        sourceType: "preview",
-        sourceLabel: "Preview WebAudio DSP (30s)",
-        streamUrl: fallbackPreview,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}`,
-        bitrateKbps: 128,
-        fullLength: false,
-        provider: "Preview DSP"
-      }
-    ] : [];
+    const ytAlts = [];
     result = {
       sourceType: "youtube",
       sourceLabel: "Audio Completo HD",
@@ -172760,26 +172855,13 @@ async function resolveTrackPlaybackUncached(params, durationSec, key2) {
       }
       result = {
         sourceType: "preview",
-        sourceLabel: fallbackPreview ? "Preview HD (30s)" : "No Audio Stream",
-        streamUrl: fallbackPreview,
-        proxiedUrl: fallbackPreview ? `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}` : void 0,
+        sourceLabel: fallbackPreview ? "Solo preview 30s \u2014 sin fuente completa" : "No Audio Stream",
         youtubeMvId: mvId,
         previewUrl: fallbackPreview,
         fullLength: false,
-        bitrateKbps: fallbackPreview ? 128 : void 0,
+        previewOnly: Boolean(fallbackPreview),
         provider: "Preview",
-        alternatives: fallbackPreview ? [
-          {
-            id: "preview-hd",
-            sourceType: "preview",
-            sourceLabel: "Preview HD (30s)",
-            streamUrl: fallbackPreview,
-            proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}`,
-            bitrateKbps: 128,
-            fullLength: false,
-            provider: "Preview"
-          }
-        ] : []
+        alternatives: []
       };
     }
   }
@@ -189105,6 +189187,7 @@ var init_aichat = __esm({
       "vaaya"
     ];
     AICHAT_OPTIONAL_PROVIDER_ENV = {
+      ornith: "RIFFAN_ORNITH_API_KEY",
       "riffan-qwen": "RIFFAN_QWEN_API_KEY",
       requesty: "REQUESTY_API_KEY",
       openrouter: "OPENROUTER_API_KEY",
@@ -189238,6 +189321,7 @@ function collectConfiguredSecrets() {
     "CINESTUDIO_TOKENLAB_API_KEY",
     "FREEAI_API_KEY",
     "AMD_TOKEN_FACTORY_API_KEY",
+    "RIFFAN_ORNITH_API_KEY",
     "RIFFAN_QWEN_API_KEY",
     "KAGGLE_TPU_API_KEY",
     "REQUESTY_API_KEY",
@@ -189331,10 +189415,12 @@ function cloudflareImageRunUrl(modelId) {
   return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${cleanModel}`;
 }
 function isOptionalProvider(providerId) {
-  return providerId === "riffan-qwen" || AICHAT_AUTO_EXTRAS.includes(providerId);
+  return providerId === "ornith" || providerId === "riffan-qwen" || AICHAT_AUTO_EXTRAS.includes(providerId);
 }
 function isProviderConfigured(providerId) {
   switch (providerId) {
+    case "ornith":
+      return envValue("RIFFAN_ORNITH_API_KEY").length >= 24;
     case "riffan-qwen":
       return envValue("RIFFAN_QWEN_API_KEY").length >= 24;
     case "kaggle":
@@ -189443,6 +189529,18 @@ function ovhModels() {
 }
 function draftsForProvider(providerId) {
   switch (providerId) {
+    case "ornith":
+      return [{
+        providerId,
+        providerLabel: "Ornith privado",
+        modelId: "Ornith-1.5-9B",
+        label: "Ornith 1.5 9B \xB7 Q4_K_M",
+        capabilities: ["text"],
+        contextWindow: 16384,
+        contextLabel: "16k",
+        priority: 100,
+        tags: ["GGUF", "Privado"]
+      }];
     case "riffan-qwen":
       return [{
         providerId,
@@ -189665,6 +189763,16 @@ function resolveRuntimeTarget(providerId, modelId) {
   const vision = selected.capabilities.includes("vision");
   const imageGen = selected.capabilities.includes("image-gen");
   switch (providerId) {
+    case "ornith":
+      return {
+        providerId,
+        providerLabel: selected.providerLabel,
+        modelId: selected.modelId,
+        baseUrl: envValue("RIFFAN_ORNITH_LOCAL") === "1" ? "http://127.0.0.1:18761/v1" : "http://riffan-ornith:8080/v1",
+        apiKey: envValue("RIFFAN_ORNITH_API_KEY"),
+        anonymous: false,
+        vision: false
+      };
     case "riffan-qwen":
       return {
         providerId,
@@ -189894,7 +190002,7 @@ function publicProviderHealthSkeleton() {
   });
 }
 function isKnownProviderId(value) {
-  return value === "auto" || value === "riffan-qwen" || value === "kaggle" || value === "nvidia" || value === "freeai" || value === "groq" || value === "cloudflare" || value === "amd" || value === "amd-factory" || value === "requesty" || value === "openrouter" || value === "zai" || value === "kilo" || value === "vaaya" || value === "ovhcloud";
+  return value === "auto" || value === "ornith" || value === "riffan-qwen" || value === "kaggle" || value === "nvidia" || value === "freeai" || value === "groq" || value === "cloudflare" || value === "amd" || value === "amd-factory" || value === "requesty" || value === "openrouter" || value === "zai" || value === "kilo" || value === "vaaya" || value === "ovhcloud";
 }
 var NVIDIA_BASE_URL2, GROQ_BASE_URL2, AMD_BASE_URL, KILO_BASE_URL2, OVH_BASE_URL2, REQUESTY_BASE_URL2, OPENROUTER_BASE_URL2, ZAI_DEFAULT_BASE_URL2, VAAYA_DEFAULT_BASE_URL2, NVIDIA_VISION_MODEL, NVIDIA_LIGHTNING_MODEL, GROQ_DEFAULT_MODEL2, GROQ_FAST_MODEL, GROQ_QWEN_MODEL, CLOUDFLARE_DEFAULT_MODEL2, CLOUDFLARE_IMAGE_MODEL, CLOUDFLARE_IMAGE_MODELS, KILO_DEFAULT_MODEL2, OVH_DEFAULT_MODEL2, OVH_VISION_MODEL2, KAGGLE_MODELS, GROQ_FREE_MODELS, NVIDIA_FREE_MODELS, REQUESTY_FREE_MODELS2, ZAI_FREE_MODELS2, OVH_FREE_MODELS2, OVH_DEFAULT_MODELS, catalogProviders;
 var init_aichatCatalog = __esm({
@@ -189958,7 +190066,7 @@ var init_aichatCatalog = __esm({
       OVH_VISION_MODEL2
     ]);
     OVH_DEFAULT_MODELS = [OVH_DEFAULT_MODEL2, OVH_VISION_MODEL2];
-    catalogProviders = [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS, "riffan-qwen"];
+    catalogProviders = [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS, "riffan-qwen", "ornith"];
   }
 });
 
@@ -190698,7 +190806,7 @@ async function callTarget(target, opts) {
   const started = Date.now();
   const stream = Boolean(opts.stream || opts.deepReasoning);
   const initialTimeout = stream ? ttftTimeoutMs() : timeoutOverrides?.ttftMs != null ? timeoutOverrides.ttftMs : Math.max(ttftTimeoutMs(), 6e4);
-  const timeouts = new StreamTimeoutController(opts.signal, initialTimeout);
+  const timeouts = new StreamTimeoutController(opts.signal, target.providerId === "ornith" ? maxDurationMs() : initialTimeout);
   const headers2 = { "Content-Type": "application/json" };
   if (!target.anonymous && target.apiKey) {
     headers2.Authorization = `Bearer ${target.apiKey}`;
@@ -203285,6 +203393,10 @@ async function handleCatalogMediaExtract(params) {
   const fullDiscoveryPromise = all.then(() => {
     allDiscoverySettled = true;
   });
+  if (params.moreSources) {
+    const remaining = extractStartedAt + 6500 - Date.now();
+    if (remaining > 0) await withExtractTimeout2(fullDiscoveryPromise, remaining, void 0);
+  }
   const deadUrls = new Set(excludedUrlSet);
   let orderedTracks = [];
   let resolvedSelection = null;
@@ -204049,6 +204161,7 @@ function registerStreamExtractRoute(app2, deps2) {
           episodeTitleHint,
           isSandboxedFrame,
           forceExtract: effectiveForceExtract,
+          moreSources: forceExtract && req.query.moreSources === "1",
           excludeUrls,
           directOnly,
           skipSubtitlesWait,
@@ -204269,7 +204382,8 @@ function registerStreamExtractRoute(app2, deps2) {
       const probeRes = await streamingFetch2(effectiveTarget, {
         method: "GET",
         headers: { Range: "bytes=0-4095", "User-Agent": "VLC/3.0.20 LibVLC/3.0.20" },
-        timeoutMs: 5500
+        // #11: sondeo de fuente secundaria en la franja 2.5–3.5s (antes 5500ms).
+        timeoutMs: SECONDARY_SOURCE_PROBE_TIMEOUT_MS
       });
       const latencyMs = Date.now() - started;
       const contentType = String(probeRes.headers.get("content-type") || "").toLowerCase();

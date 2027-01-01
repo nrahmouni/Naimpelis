@@ -10663,7 +10663,7 @@ var init_dvbLiveSessionStore = __esm({
     init_streamStabilityTracker();
     DVB_LIVE_ROOT = "/tmp/naim-dvb-live";
     MAX_LIVE_DVB_SESSIONS = 6;
-    DVB_SESSION_IDLE_MS = 9e4;
+    DVB_SESSION_IDLE_MS = 45e3;
     liveDvbSessions = /* @__PURE__ */ new Map();
     dvbSessionUpstreamMeta = new LruTtlCache(
       200,
