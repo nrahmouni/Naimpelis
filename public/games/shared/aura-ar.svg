@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0%" stop-color="#0b1f3a"/>
+      <stop offset="55%" stop-color="#070b18"/>
+      <stop offset="100%" stop-color="#03050a"/>
+    </radialGradient>
+    <linearGradient id="neon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00f2fe"/>
+      <stop offset="50%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#ff2e93"/>
+    </linearGradient>
+    <radialGradient id="orb" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="30%" stop-color="#00f2fe" stop-opacity="0.85"/>
+      <stop offset="70%" stop-color="#7c3aed" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="640" height="360" fill="url(#bg)"/>
+
+  <!-- Subtle futuristic grid -->
+  <g stroke="#00f2fe" stroke-opacity="0.08" stroke-width="1">
+    <path d="M0 60 H640 M0 120 H640 M0 180 H640 M0 240 H640 M0 300 H640"/>
+    <path d="M80 0 V360 M160 0 V360 M240 0 V360 M320 0 V360 M400 0 V360 M480 0 V360 M560 0 V360"/>
+  </g>
+
+  <!-- Mandala / AR Rings -->
+  <g transform="translate(320,162)" filter="url(#glow)">
+    <circle r="118" fill="none" stroke="url(#neon)" stroke-width="2.5" stroke-dasharray="14 8" opacity="0.7"/>
+    <circle r="86" fill="none" stroke="#00f2fe" stroke-width="1.8" stroke-dasharray="6 10" opacity="0.8"/>
+    <circle r="54" fill="none" stroke="#ff2e93" stroke-width="2" opacity="0.75"/>
+    <circle r="38" fill="url(#orb)"/>
+  </g>
+
+  <!-- Neon Targets (Mode 7) -->
+  <g filter="url(#glow)">
+    <circle cx="155" cy="112" r="22" fill="#00f2fe" fill-opacity="0.16" stroke="#00f2fe" stroke-width="2.5"/>
+    <circle cx="155" cy="112" r="7" fill="#00f2fe"/>
+    <circle cx="490" cy="102" r="26" fill="#ff2e93" fill-opacity="0.18" stroke="#ff2e93" stroke-width="2.5"/>
+    <circle cx="490" cy="102" r="8" fill="#ff2e93"/>
+    <circle cx="468" cy="216" r="18" fill="#a855f7" fill-opacity="0.2" stroke="#c084fc" stroke-width="2.2"/>
+    <circle cx="468" cy="216" r="5" fill="#e9d5ff"/>
+  </g>
+
+  <!-- Hand tracking skeleton nodes (left & right energy arcs) -->
+  <g stroke="#00f2fe" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.9" filter="url(#glow)">
+    <path d="M185 215 L212 178 L235 162 L262 152"/>
+    <path d="M212 178 L225 142 L245 128"/>
+    <path d="M212 178 L242 184 L272 176"/>
+    <circle cx="212" cy="178" r="4" fill="#fff"/>
+    <circle cx="235" cy="162" r="3.5" fill="#00f2fe"/>
+    <circle cx="262" cy="152" r="4" fill="#ff2e93"/>
+    <circle cx="245" cy="128" r="3.5" fill="#00f2fe"/>
+    <circle cx="272" cy="176" r="3.5" fill="#00f2fe"/>
+  </g>
+
+  <!-- Bottom label bar matching Riffan Games style -->
+  <rect x="0" y="270" width="640" height="90" fill="#060913" fill-opacity="0.88"/>
+  <rect x="0" y="270" width="640" height="2" fill="url(#neon)" opacity="0.85"/>
+  <text x="32" y="302" fill="#00f2fe" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="800" letter-spacing="2.4">RIFFAN AR / HAND TRACKING 3D</text>
+  <text x="32" y="336" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="900" letter-spacing="0.5">AURA AR 3.0 PRO</text>
+  <rect x="498" y="294" width="112" height="32" rx="16" fill="#7c3aed" fill-opacity="0.28" stroke="#00f2fe" stroke-width="1.5"/>
+  <text x="554" y="315" text-anchor="middle" fill="#e0f2fe" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="800" letter-spacing="1">7 MODOS</text>
+</svg>
