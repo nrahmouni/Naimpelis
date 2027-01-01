@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Loader2, Sparkles, X } from 'lucide-react';
+import { ChevronRight, Loader2, SearchX, Sparkles, X } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, RoomQueueItem } from '../types';
 import { pickLang } from '../utils/i18n';
 import { safeFetchJson } from '../utils/safeFetchJson';
@@ -239,15 +239,39 @@ export const ExpandedDiscoverySection: React.FC<ExpandedDiscoverySectionProps> =
               </span>
             </div>
           ) : discoverItems.length === 0 ? (
-            <div className="py-8 text-center space-y-2">
-              <Sparkles className="w-6 h-6 text-zinc-500 mx-auto" />
-              <p className="text-xs text-zinc-400">
-                {pickLang(lang, {
-                  es: 'No hay títulos para esta combinación de filtros.',
-                  ca: 'No hi ha títols per a aquesta combinació de filtres.',
-                  en: 'No titles match these filters.',
-                })}
-              </p>
+            <div className="py-8 animate-scale-in">
+              <div className="mx-auto max-w-md mg-glass rounded-2xl p-6 sm:p-8 text-center space-y-4">
+                <div className="relative flex items-center justify-center mx-auto w-14 h-14 rounded-full bg-white/[0.04] border border-white/[0.06]">
+                  <div className="absolute inset-0 rounded-full bg-gradient-to-br from-[#7C3AED]/20 to-transparent opacity-50 blur-xl" aria-hidden="true" />
+                  <Sparkles className="w-7 h-7 text-zinc-400 relative" aria-hidden="true" />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="font-semibold text-sm text-white">
+                    {pickLang(lang, {
+                      es: 'Sin resultados',
+                      ca: 'Sense resultats',
+                      en: 'No results',
+                    })}
+                  </p>
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    {pickLang(lang, {
+                      es: 'No hay títulos para esta combinación de filtros.',
+                      ca: 'No hi ha títols per a aquesta combinació de filtres.',
+                      en: 'No titles match these filters.',
+                    })}
+                  </p>
+                </div>
+                {activeProvider !== 'all' && onClearProvider && (
+                  <button
+                    type="button"
+                    onClick={onClearProvider}
+                    className="mg-glass-pill min-h-10 px-5 py-2 rounded-xl border border-white/[0.1] text-xs font-semibold text-[#A78BFA] hover:text-white hover:bg-white/[0.07] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <SearchX className="w-3.5 h-3.5" />
+                    <span>{pickLang(lang, { es: 'Restablecer filtros', ca: 'Restablir filtres', en: 'Reset filters' })}</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
