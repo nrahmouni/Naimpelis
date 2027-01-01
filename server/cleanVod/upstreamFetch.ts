@@ -176,10 +176,9 @@ export async function fetchCleanUpstream(opts: {
   allowStealth?: boolean;
   preferStealth?: boolean;
 }): Promise<SafeUpstreamResponse> {
-  const timeoutMs = opts.timeoutMs ?? (opts.isManifest ? 12_000 : 16_000);
-  const allowStealth = opts.allowStealth ?? true;
+  const timeoutMs = opts.timeoutMs ?? (opts.isManifest ? 12_000 : 28_000);
+  const allowStealth = opts.allowStealth ?? !opts.rangeHeader;
   const stageHint = opts.isManifest ? 'manifest_http' : 'segment_http';
-  const bodyIdleTimeoutMs = opts.isManifest ? 8_000 : 9_500;
   const startedAt = Date.now();
 
   const safeInitial = await assertSafeCleanVodUrl(opts.url);
@@ -213,7 +212,6 @@ export async function fetchCleanUpstream(opts: {
         timeoutMs: remainingMs,
         connectTimeoutMs: Math.min(8_000, remainingMs),
         readTimeoutMs: remainingMs,
-        bodyIdleTimeoutMs,
         signal: callerSignal,
         rejectUnauthorized: !shouldRelaxStreamingTls(new URL(urlStr).hostname),
         stageHint,

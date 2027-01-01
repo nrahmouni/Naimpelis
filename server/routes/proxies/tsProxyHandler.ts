@@ -538,12 +538,13 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
       targetUrl
     );
-  // stealthHttpClient uses zero-copy streaming (gotScraping.stream -> Web ReadableStream)
-  // and resolves on TTFB/headers, so progressive multi-GB .mp4 files with 206 Partial Content
-  // stream safely without buffering in RAM.
-  const allowSegmentStealth = !isInitialByteZeroRangeProbe;
+  // Stealth HTTP/2 (got-scraping) buffers the full HLS segment before returning the Response;
+  // allow up to 28s on VOD segments so slow 1080p chunks aren't aborted mid-download while
+  // direct sockets still enforce segHdrTimeoutMs on headers internally in streamingFetch.
+  const allowSegmentStealth = !isUrlMp4 && !isInitialByteZeroRangeProbe;
   const segHdrTimeoutMs = !replayChannelId && !isLiveSportsStreamHost ? 14_000 : 10_000;
-  const segAbortBudgetMs = segHdrTimeoutMs;
+  const segAbortBudgetMs =
+    allowSegmentStealth && !replayChannelId && !isLiveSportsStreamHost ? 28_000 : segHdrTimeoutMs;
 
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
@@ -975,7 +976,6 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       }
     };
 
-    const idleReadLimitMs = isUrlMp4 ? 30_000 : 15_000;
     const armIdleTimer = () => {
       if (isPausedForBackpressure) return;
       clearIdleTimer();
@@ -994,7 +994,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           recordVodHostOutcome(targetUrl, false, Math.max(1, Date.now() - reqStartedMs));
         }
         nodeStream.destroy();
-      }, idleReadLimitMs);
+      }, 30_000);
       streamIdleTimer.unref?.();
     };
     armIdleTimer();
