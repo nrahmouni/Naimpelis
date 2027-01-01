@@ -212,9 +212,6 @@ export function App() {
         } else if (tab === 'juegos') {
           setShowWatchlistOnly(false);
           enterWorld('juegos');
-        } else if (tab === 'moneyprinter' || tab === 'cinetic' || tab === 'aichat' || tab === 'world2code') {
-          setShowWatchlistOnly(false);
-          enterWorld(tab);
         } else if (tab === 'servidores') {
           setShowWatchlistOnly(false);
           useAppStore.getState().setActiveServerId('all');

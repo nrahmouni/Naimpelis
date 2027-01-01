@@ -43,10 +43,6 @@ export type ClipboxTabKey =
   | 'music'
   | 'trailers'
   | 'juegos'
-  | 'moneyprinter'
-  | 'cinetic'
-  | 'aichat'
-  | 'world2code'
   | 'servidores'
   | 'mi_lista'
   | 'sala';
@@ -65,10 +61,6 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'trailers') return 'trailers';
   if (activeWorld === 'juegos') return 'juegos';
-  if (activeWorld === 'moneyprinter') return 'moneyprinter';
-  if (activeWorld === 'cinetic') return 'cinetic';
-  if (activeWorld === 'aichat') return 'aichat';
-  if (activeWorld === 'world2code') return 'world2code';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
   if (activeWorld === 'sala') return 'sala';
@@ -475,34 +467,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     subtitle: string;
     Icon: React.FC<RiffanIconProps>;
   }> = [
-    ...(isOwner
-      ? [
-          {
-            world: 'moneyprinter' as const,
-            label: 'MoneyPrinter Turbo',
-            subtitle: pickLang(lang, { es: 'Vídeos cortos automáticos gratis', ca: 'Vídeos curts automàtics gratuïts', en: 'Automatic free short videos' }),
-            Icon: Clapperboard,
-          },
-          {
-            world: 'cinetic' as const,
-            label: 'Cinetic Studio',
-            subtitle: pickLang(lang, { es: 'Anima la idea, monta música y edita el código', ca: 'Anima la idea, munta música i edita el codi', en: 'Animate the idea, score it, edit the code' }),
-            Icon: Clapperboard,
-          },
-          {
-            world: 'aichat' as const,
-            label: 'AICHAT',
-            subtitle: pickLang(lang, { es: 'Chat con todas tus IAs gratuitas', ca: 'Xat amb totes les teves IAs gratuïtes', en: 'Chat with every free AI model' }),
-            Icon: Bot,
-          },
-        ]
-      : []),
-    {
-      world: 'world2code',
-      label: 'World2Code',
-      subtitle: pickLang(lang, { es: 'Mundos 3D jugables y estudio con IA', ca: 'Mons 3D jugables i estudi amb IA', en: 'Playable 3D worlds and AI studio' }),
-      Icon: RiffanGamesIcon,
-    },
     {
       world: 'sala',
       label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
@@ -765,10 +729,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
   const isMoreSectionActive =
     moreOpen ||
-    activeTab === 'moneyprinter' ||
-    activeTab === 'cinetic' ||
-    activeTab === 'aichat' ||
-    activeTab === 'world2code' ||
     (isOwner && activeTab === 'music') ||
     activeTab === 'trailers' ||
     activeTab === 'juegos' ||
@@ -790,50 +750,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     subtitle: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
-    ...(isOwner
-      ? [
-          {
-            id: 'moneyprinter' as const,
-            label: 'MoneyPrinter Turbo',
-            subtitle: pickLang(lang, {
-              es: 'Guion IA + stock + voz → MP4',
-              ca: 'Guió IA + stock + veu → MP4',
-              en: 'AI script + stock + voice → MP4',
-            }),
-            Icon: Clapperboard,
-          },
-          {
-            id: 'cinetic' as const,
-            label: 'Cinetic Studio',
-            subtitle: pickLang(lang, {
-              es: 'Idea → animación, música y código',
-              ca: 'Idea → animació, música i codi',
-              en: 'Idea → animation, music and code',
-            }),
-            Icon: Clapperboard,
-          },
-          {
-            id: 'aichat' as const,
-            label: 'AICHAT',
-            subtitle: pickLang(lang, {
-              es: 'Prueba todos tus modelos de IA gratuitos',
-              ca: 'Prova tots els teus models d\'IA gratuïts',
-              en: 'Test every free AI model you have',
-            }),
-            Icon: Bot,
-          },
-        ]
-      : []),
-    {
-      id: 'world2code',
-      label: 'World2Code',
-      subtitle: pickLang(lang, {
-        es: 'Mundos 3D jugables, Replay, Take over y estudio IA',
-        ca: 'Mons 3D jugables, Replay, Take over i estudi IA',
-        en: 'Playable 3D worlds, Replay, Take over & AI studio',
-      }),
-      Icon: RiffanGamesIcon,
-    },
     {
       id: 'music',
       label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),

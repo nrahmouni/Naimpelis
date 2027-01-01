@@ -91,13 +91,9 @@ export function DesktopNavigationRail({
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
     { id: 'music', icon: Music, text: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
     { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
-    { id: 'world2code', icon: Box, text: 'World2Code' },
     ...(isOwner
       ? [
           { id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
-          { id: 'moneyprinter' as const, icon: Video, text: 'MoneyPrinter' },
-          { id: 'cinetic' as const, icon: Sparkles, text: 'Cinetic' },
-          { id: 'aichat' as const, icon: Bot, text: 'AICHAT' },
         ]
       : []),
   ] as const;
@@ -164,17 +160,8 @@ export function DesktopNavigationRail({
         </div>
 
         <nav className="rtv-rail-group" aria-label={pickLang(lang, { es: 'Explorar', ca: 'Explorar', en: 'Explore' })}>
-          {destinations.filter(({ id }) => id !== 'moneyprinter' && id !== 'cinetic' && id !== 'aichat').map(renderDestination)}
+          {destinations.map(renderDestination)}
         </nav>
-
-        {isOwner && (
-          <nav className="rtv-rail-group rtv-rail-create" aria-label={pickLang(lang, { es: 'Crear', ca: 'Crear', en: 'Create' })}>
-            <p className="rtv-rail-heading">
-              {pickLang(lang, { es: 'Crear', ca: 'Crear', en: 'Create' })}
-            </p>
-            {destinations.filter(({ id }) => id === 'moneyprinter' || id === 'cinetic' || id === 'aichat').map(renderDestination)}
-          </nav>
-        )}
 
         <nav className="rtv-rail-group" aria-label={pickLang(lang, { es: 'Tu espacio', ca: 'El teu espai', en: 'Your space' })}>
           <p className="rtv-rail-heading">

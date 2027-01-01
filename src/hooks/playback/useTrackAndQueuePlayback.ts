@@ -671,7 +671,7 @@ export function createTrackAndQueuePlaybackHandlers(
     );
 
     try {
-      if (rawUrl.startsWith('/api/moneyprinter/') || rawUrl.startsWith('/api/clips/')) {
+      if (rawUrl.startsWith('/api/clips/')) {
         const headRes = await fetch(rawUrl, { method: 'HEAD', signal }).catch(() => null);
         if (reqSeq !== extractionReqSeqRef.current) return;
         if (!headRes || !headRes.ok) {

@@ -201,36 +201,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
       ),
       accentClass: 'hover:border-white/25',
     },
-    {
-      id: 'moneyprinter',
-      title: 'MoneyPrinter Turbo',
-      subtitle: pickLang(lang, {
-        es: 'Shorts 1 clic con IA y stock gratis',
-        ca: 'Shorts 1 clic amb IA i stock gratuït',
-        en: '1-click shorts with free AI & stock',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-lime-500/15 text-lime-300 flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-lime-400/50',
-    },
-    {
-      id: 'cinetic',
-      title: 'Cinetic Studio',
-      subtitle: pickLang(lang, {
-        es: 'Idea → animación IA, música y código editable',
-        ca: 'Idea → animació IA, música i codi editable',
-        en: 'Idea → AI animation, music & editable code',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-violet-500/15 text-violet-300 flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-violet-400/50',
-    },
   ];
 
   const platformTiles: Array<{

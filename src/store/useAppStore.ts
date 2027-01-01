@@ -45,10 +45,6 @@ export type PrimaryWorldId =
   | 'server'
   | 'mas'
   | 'drive'
-  | 'moneyprinter'
-  | 'cinetic'
-  | 'aichat'
-  | 'world2code'
   | 'especial'
   | 'mi_lista';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
@@ -122,10 +118,6 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'server',
   'mas',
   'drive',
-  'moneyprinter',
-  'cinetic',
-  'aichat',
-  'world2code',
   'especial',
   'mi_lista',
 ];

@@ -171,51 +171,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       accentBorder: 'hover:border-sky-400/60',
     },
     {
-      id: 'moneyprinter',
-      title: 'MoneyPrinter Turbo',
-      subtitle: pickLang(lang, {
-        es: 'Vídeos cortos 1 clic: guion IA, voz, stock y FFmpeg 100% gratis',
-        ca: 'Vídeos curts 1 clic: guió IA, veu, stock i FFmpeg 100% gratuït',
-        en: '1-click shorts: free AI script, voice, stock clips & FFmpeg',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-lime-500/15 border border-lime-400/35 flex items-center justify-center text-lime-300 shrink-0">
-          <Banknote className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-lime-400/60',
-    },
-    {
-      id: 'cinetic',
-      title: 'Cinetic Studio',
-      subtitle: pickLang(lang, {
-        es: 'Idea → película animada con música y código editable',
-        ca: 'Idea → pel·lícula animada amb música i codi editable',
-        en: 'Idea → animated film with music and editable code',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-violet-500/15 border border-violet-400/35 flex items-center justify-center text-violet-300 shrink-0">
-          <Sparkles className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-violet-400/60',
-    },
-    {
-      id: 'world2code',
-      title: 'World2Code',
-      subtitle: pickLang(lang, {
-        es: 'Mundos 3D jugables, Replay, Take over y estudio IA',
-        ca: 'Mons 3D jugables, Replay, Take over i estudi IA',
-        en: 'Playable 3D worlds, Replay, Take over & AI studio',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center text-teal-300 shrink-0">
-          <Box className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-teal-400/60',
-    },
-    {
       id: 'rbtv',
       title: 'RBTV+ Deportes',
       subtitle: pickLang(lang, {
@@ -336,75 +291,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
 
   return (
     <div className="rtv-more-hub space-y-6 pb-8">
-      <button
-        type="button"
-        data-tv-focusable="true"
-        onPointerEnter={() => onPreloadWorld?.('aichat')}
-        onClick={(e) => handleWorldClick('aichat', e)}
-        className="w-full min-h-[88px] p-4 rounded-2xl bg-gradient-to-r from-[#9146FF]/22 via-[#151822] to-[#0e1016] border border-[#9146FF]/40 hover:border-[#9146FF]/70 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-all tv-focus-ring"
-      >
-        <span className="w-12 h-12 rounded-2xl bg-[#9146FF]/20 border border-[#9146FF]/40 flex items-center justify-center text-[#C4B5FD] shrink-0">
-          <Bot className="w-6 h-6" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-display font-bold text-lg text-white">AICHAT</p>
-          <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">
-            {pickLang(lang, {
-              es: 'Chat y laboratorio de todas tus IAs 100% gratuitas',
-              ca: 'Xat i laboratori de totes les teves IAs 100% gratuïtes',
-              en: 'Chat playground for every 100% free AI model',
-            })}
-          </p>
-        </div>
-        <ChevronRight className="w-5 h-5 text-[#C4B5FD] shrink-0" />
-      </button>
-
-      <button
-        type="button"
-        data-tv-focusable="true"
-        onPointerEnter={() => onPreloadWorld?.('moneyprinter')}
-        onClick={(e) => handleWorldClick('moneyprinter', e)}
-        className="w-full min-h-[88px] p-4 rounded-2xl bg-gradient-to-r from-lime-500/18 via-[#151822] to-[#0e1016] border border-lime-400/35 hover:border-lime-400/65 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-all tv-focus-ring"
-      >
-        <span className="w-12 h-12 rounded-2xl bg-lime-500/18 border border-lime-400/40 flex items-center justify-center text-lime-300 shrink-0">
-          <Banknote className="w-6 h-6" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-display font-bold text-lg text-white">MoneyPrinter Turbo</p>
-          <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">
-            {pickLang(lang, {
-              es: 'Tema → guion editable → clips de stock + voz Edge → MP4 listo',
-              ca: 'Tema → guió editable → clips stock + veu Edge → MP4 llest',
-              en: 'Topic → editable script → stock clips + Edge voice → ready MP4',
-            })}
-          </p>
-        </div>
-        <ChevronRight className="w-5 h-5 text-lime-300 shrink-0" />
-      </button>
-
-      <button
-        type="button"
-        data-tv-focusable="true"
-        onPointerEnter={() => onPreloadWorld?.('cinetic')}
-        onClick={(e) => handleWorldClick('cinetic', e)}
-        className="w-full min-h-[88px] p-4 rounded-2xl bg-gradient-to-r from-violet-500/18 via-[#151822] to-[#0e1016] border border-violet-400/35 hover:border-violet-400/65 flex items-center gap-3.5 text-left cursor-pointer active:scale-[0.99] transition-all tv-focus-ring"
-      >
-        <span className="w-12 h-12 rounded-2xl bg-violet-500/18 border border-violet-400/40 flex items-center justify-center text-violet-300 shrink-0">
-          <Sparkles className="w-6 h-6" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-display font-bold text-lg text-white">Cinetic Studio</p>
-          <p className="text-xs sm:text-sm text-zinc-300 mt-0.5">
-            {pickLang(lang, {
-              es: 'Idea → animación IA → música + código editable → MP4',
-              ca: 'Idea → animació IA → música + codi editable → MP4',
-              en: 'Idea → AI animation → music + editable code → MP4',
-            })}
-          </p>
-        </div>
-        <ChevronRight className="w-5 h-5 text-violet-300 shrink-0" />
-      </button>
-
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">

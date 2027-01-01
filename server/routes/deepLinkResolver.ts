@@ -1168,14 +1168,6 @@ export async function resolveDeepLinkTarget(
         drive: isEnRoute
           ? 'My Google Drive — Goals, Match Recaps & Movie Recaps'
           : 'Mi Google Drive — Goles, Resúmenes de Partidos y Películas 10 min',
-        aichat: isEnRoute
-          ? 'AICHAT — Free AI playground for every configured model'
-          : 'AICHAT — Laboratorio de chat con todas las IAs gratuitas',
-        world2code: isEnRoute
-          ? 'World2Code — Playable 3D worlds and AI world studio'
-          : 'World2Code — Mundos 3D jugables y estudio de mundos con IA',
-        moneyprinter: 'MoneyPrinter Turbo — Generador cortos 100% gratis',
-        cinetic: 'Cinetic Studio — Animación IA, música y código editable',
         especial: 'Especial Champions League — Directo y Señales Verificadas',
         mi_lista: 'Mi lista — Películas, Series y Canales Guardados',
       };
