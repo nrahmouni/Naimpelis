@@ -101,6 +101,11 @@ const World2CodeWorldView = lazyWithRetry(() =>
     default: m.World2CodeWorldView,
   }))
 );
+const ScultaWorldView = lazyWithRetry(() =>
+  import('./sculta/ScultaWorldView').then((m) => ({
+    default: m.ScultaWorldView,
+  }))
+);
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
   import('./sports/SpecialMatchRoomWorldView').then((m) => ({
     default: m.SpecialMatchRoomWorldView,
@@ -1285,6 +1290,28 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }}
           onPlayCustomUrl={playback.handlePlayCustomUrl}
         />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'sculta') {
+    return (
+      <WorldShell
+        world="sculta"
+        title="Sculta"
+        hideHeader
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <ScultaWorldView lang={lang} />
       </WorldShell>
     );
   }

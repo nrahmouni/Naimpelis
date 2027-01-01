@@ -51,6 +51,7 @@ export type PrimaryWorldId =
   | 'cinetic'
   | 'aichat'
   | 'world2code'
+  | 'sculta'
   | 'especial'
   | 'mi_lista';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
