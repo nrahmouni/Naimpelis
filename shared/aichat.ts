@@ -28,6 +28,7 @@ export type AiChatLiveStatus =
 
 export type AiChatProviderId =
   | 'auto'
+  | 'ornith'
   | 'riffan-qwen'
   | 'kaggle'
   | 'nvidia'
@@ -120,6 +121,7 @@ export const AICHAT_AUTO_EXTRAS: Array<Exclude<AiChatProviderId, 'auto'>> = [
 ];
 
 export const AICHAT_OPTIONAL_PROVIDER_ENV: Partial<Record<Exclude<AiChatProviderId, 'auto'>, string>> = {
+  ornith: 'RIFFAN_ORNITH_API_KEY',
   'riffan-qwen': 'RIFFAN_QWEN_API_KEY',
   requesty: 'REQUESTY_API_KEY',
   openrouter: 'OPENROUTER_API_KEY',

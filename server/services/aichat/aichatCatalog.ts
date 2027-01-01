@@ -177,14 +177,16 @@ export function cloudflareImageRunUrl(modelId: string): string {
 }
 
 // Private inference is opt-in. Never send automatic or fallback traffic here.
-const catalogProviders = [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS, 'riffan-qwen'] as const;
+const catalogProviders = [...AICHAT_AUTO_CASCADE, ...AICHAT_AUTO_EXTRAS, 'riffan-qwen', 'ornith'] as const;
 
 export function isOptionalProvider(providerId: Exclude<AiChatProviderId, 'auto'>): boolean {
-  return providerId === 'riffan-qwen' || AICHAT_AUTO_EXTRAS.includes(providerId);
+  return providerId === 'ornith' || providerId === 'riffan-qwen' || AICHAT_AUTO_EXTRAS.includes(providerId);
 }
 
 export function isProviderConfigured(providerId: Exclude<AiChatProviderId, 'auto'>): boolean {
   switch (providerId) {
+    case 'ornith':
+      return envValue('RIFFAN_ORNITH_API_KEY').length >= 24;
     case 'riffan-qwen':
       return envValue('RIFFAN_QWEN_API_KEY').length >= 24;
     case 'kaggle':
@@ -304,6 +306,10 @@ function ovhModels(): string[] {
 
 function draftsForProvider(providerId: Exclude<AiChatProviderId, 'auto'>): ModelDraft[] {
   switch (providerId) {
+    case 'ornith':
+      return [{ providerId, providerLabel: 'Ornith privado', modelId: 'Ornith-1.5-9B',
+        label: 'Ornith 1.5 9B · Q4_K_M', capabilities: ['text'],
+        contextWindow: 16384, contextLabel: '16k', priority: 100, tags: ['GGUF', 'Privado'] }];
     case 'riffan-qwen':
       return [{ providerId, providerLabel: 'Riffan VPS', modelId: 'qwen36-27b',
         label: 'Qwen3.6 27B Abliterated · Q4_K_XL', capabilities: ['text'],
@@ -547,6 +553,10 @@ export function resolveRuntimeTarget(
   const vision = selected.capabilities.includes('vision');
   const imageGen = selected.capabilities.includes('image-gen');
   switch (providerId) {
+    case 'ornith':
+      return { providerId, providerLabel: selected.providerLabel, modelId: selected.modelId,
+        baseUrl: envValue('RIFFAN_ORNITH_LOCAL') === '1' ? 'http://127.0.0.1:18761/v1' : 'http://riffan-ornith:8080/v1', apiKey: envValue('RIFFAN_ORNITH_API_KEY'),
+        anonymous: false, vision: false };
     case 'riffan-qwen':
       return { providerId, providerLabel: selected.providerLabel, modelId: selected.modelId,
         baseUrl: 'http://riffan-qwen:8080/v1', apiKey: envValue('RIFFAN_QWEN_API_KEY'),
@@ -784,6 +794,7 @@ export function publicProviderHealthSkeleton(): AiChatProviderHealth[] {
 export function isKnownProviderId(value: unknown): value is AiChatProviderId {
   return (
     value === 'auto' ||
+    value === 'ornith' ||
     value === 'riffan-qwen' ||
     value === 'kaggle' ||
     value === 'nvidia' ||

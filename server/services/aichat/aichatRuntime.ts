@@ -464,7 +464,7 @@ async function callTarget(
     : timeoutOverrides?.ttftMs != null
       ? timeoutOverrides.ttftMs
       : Math.max(ttftTimeoutMs(), 60_000);
-  const timeouts = new StreamTimeoutController(opts.signal, initialTimeout);
+  const timeouts = new StreamTimeoutController(opts.signal, target.providerId === 'ornith' ? maxDurationMs() : initialTimeout);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (!target.anonymous && target.apiKey) {
     headers.Authorization = `Bearer ${target.apiKey}`;

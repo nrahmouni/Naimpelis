@@ -54,6 +54,7 @@ export function collectConfiguredSecrets(): string[] {
     'CINESTUDIO_TOKENLAB_API_KEY',
     'FREEAI_API_KEY',
     'AMD_TOKEN_FACTORY_API_KEY',
+    'RIFFAN_ORNITH_API_KEY',
     'RIFFAN_QWEN_API_KEY',
     'KAGGLE_TPU_API_KEY',
     'REQUESTY_API_KEY',

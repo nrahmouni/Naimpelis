@@ -1,0 +1,32 @@
+services:
+  riffan-ornith:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    restart: "no"
+    environment:
+      LLAMA_API_KEY: ${RIFFAN_ORNITH_API_KEY:?Set a private key}
+    volumes:
+      - ornith-cache:/models
+    command:
+      - --model-url
+      - https://huggingface.co/ornith-ai/Ornith-1.5-9B-GGUF/resolve/abdd624b12ebf020b767fff532ff44fe552b28c3/Ornith-1.5-9B-Q4_K_M.gguf
+      - --model
+      - /models/ornith.gguf
+      - --alias
+      - Ornith-1.5-9B
+      - --ctx-size
+      - "16384"
+      - --parallel
+      - "1"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --jinja
+    networks:
+      - private
+volumes:
+  ornith-cache:
+networks:
+  private:
+    external: true
+    name: ${RIFFAN_PRIVATE_NETWORK:?Use a private network shared with Riffan and OpenCode}

@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 PORT = 18761
-models = {'Coder':'Qwen3 Coder 30B', 'Coder-Huihui':'Huihui Coder 30B', 'Qwen36-Huihui':'Huihui Qwen3.6 27B'}
+models = {'Ornith-1.5-9B':'Ornith 1.5 9B · Q4_K_M', 'Coder':'Qwen3 Coder 30B', 'Coder-Huihui':'Huihui Coder 30B', 'Qwen36-Huihui':'Huihui Qwen3.6 27B'}
 session = 'riffan-' + secrets.token_hex(4)
 endpoint = 'http://127.0.0.1:18761/v1'
 key = ROOT/'key'
@@ -20,9 +20,14 @@ def install():
         settings=dict(baseURL=endpoint,apiKey=key.read_text(),timeout=600000),
         models={k:dict(name=v,limit=dict(context=16384,output=3072)) for k,v in models.items()})
     old = cfg['providers'].get('riffan-colab')
-    if old and old!=provider: raise ValueError('Provider already exists')
+    if old:
+        if old.get('package') != provider['package'] or any(
+            old.get('settings', {}).get(k) != provider['settings'][k] for k in ('baseURL','apiKey')
+        ):
+            raise ValueError('Provider already exists with different connection settings')
+        provider = dict(old, models={**provider['models'], **old.get('models', {})})
     cfg['providers']['riffan-colab']=provider
-    if not old:
+    if old != provider:
         with (path.parent/('before-colab-'+str(time.time_ns())+'.bak')).open('xb') as f:
             f.write(path.read_bytes())
         temp=path.with_suffix('.riffan-tmp')
@@ -47,6 +52,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length',str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+    def do_GET(self):
+        if urlparse(self.path).path!='/v1/models':return self.send(404,{})
+        if not secrets.compare_digest(self.headers.get('Authorization',''),'Bearer '+key.read_text()):
+            return self.send(401,{})
+        self.send(200,dict(object='list',data=[dict(id=k,object='model',owned_by='riffan') for k in models]))
 
     def do_POST(self):
         if urlparse(self.path).path!='/v1/chat/completions':return self.send(404,{})
