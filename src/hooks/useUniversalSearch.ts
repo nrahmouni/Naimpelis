@@ -159,6 +159,9 @@ export function useUniversalSearch(options: UseUniversalSearchOptions): UseUnive
       }
     }
 
+    setMovies(EMPTY_MOVIES);
+    setSeries(EMPTY_MOVIES);
+    setLive(EMPTY_LIVE);
     setLoadingFast(true);
     setLoadingExternal(true);
     setComplete(false);

@@ -1,3 +1,4 @@
+import { openCatalogSeries } from '../../utils/openCatalogSeries';
 import React from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { useAppStore, type WorldId } from '../../store/useAppStore';
@@ -289,28 +290,9 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
         movies={quickPool.movies}
         series={quickPool.series}
         tdtChannels={quickPool.tdt}
-        onSelectCatalogItem={async (item) => {
-          if (item.mediaType === 'tv' && item.tmdbId) {
-            setCatalogSection('series');
-            try {
-              const seasonNum = item.seasonNumber || 1;
-              const res = await fetch(
-                `/api/catalog/tv/${item.tmdbId}?season=${seasonNum}&lang=${lang}`
-              );
-              const data = await res.json();
-              if (data?.details?.episodes?.length > 0) {
-                await onPlaySeriesEpisode(
-                  data.details as TvSeriesDetails,
-                  data.details.episodes[0] as TvEpisodeItem,
-                  'ES'
-                );
-              }
-            } catch {
-              // fallback already focused series section
-            }
-          } else {
-            await onPlayMovie(item, 'ES');
-          }
+        onSelectCatalogItem={(item) => {
+          if (item.mediaType === 'tv') openCatalogSeries(item);
+          else void onPlayMovie(item, 'ES');
         }}
         onSelectChannel={onPlayChannel}
         onSearchWithAi={(query, mediaType = 'all') => {

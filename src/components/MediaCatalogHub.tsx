@@ -25,7 +25,7 @@ import type {
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { isSameCatalogItem } from '../utils/storage';
-import { extractValidTmdbId } from '../shared/universalSearch';
+import { openCatalogSeries } from '../utils/openCatalogSeries';
 import { useAppStore, type FutbolSubTab, type PlaybackReturnContext } from '../store/useAppStore';
 import {
   normalizeCatalogPillar,
@@ -306,32 +306,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           ? 'tv'
           : 'movie';
       if (resolvedKind === 'tv') {
-        if (item.xtreamProviderId && item.xtreamSeriesId) {
-          const validTmdbId = extractValidTmdbId(item);
-          store.setRequestedMovieModal(null);
-          store.setRequestedSeriesModal(null);
-          store.setRequestedProviderSeriesModal({
-            id: item.id,
-            seriesId: item.xtreamSeriesId,
-            providerId: item.xtreamProviderId,
-            name: item.title,
-            providerName: item.platform || 'Servidor VIP',
-            categoryId: '',
-            categoryName: item.genres?.[0] || 'Series',
-            poster: item.poster,
-            rating: item.rating,
-            year: item.year,
-            plot: item.overview,
-            ...(validTmdbId > 0 ? { tmdbId: String(validTmdbId) } : {}),
-          });
-          return;
-        }
-        const tmdbId = extractValidTmdbId(item);
-        store.setRequestedMovieModal(null);
-        store.setRequestedSeriesModal({
-          series: { ...item, ...(tmdbId > 0 ? { tmdbId } : {}), mediaType: 'tv' },
-          season: item.seasonNumber || 1,
-        });
+        openCatalogSeries(item);
         return;
       }
       store.setRequestedSeriesModal(null);

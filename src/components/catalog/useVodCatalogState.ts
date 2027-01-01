@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppLanguage,
   CatalaCatalogItem,
@@ -46,24 +46,7 @@ export function useVodCatalogState({
   const [homeQuery, setHomeQuery] = useState(initialCineSearch);
   const [debouncedHomeQuery, setDebouncedHomeQuery] = useState(initialHomeDebounced);
   const [homeSearchRetryNonce, setHomeSearchRetryNonce] = useState(0);
-  const [settledHomeQuery, setSettledHomeQuery] = useState('');
-  const [homeMovieResults, setHomeMovieResults] = useState<CatalogMovie[]>([]);
-  const [homeSeriesResults, setHomeSeriesResults] = useState<CatalogMovie[]>([]);
-  const [loadingHomeMovies, setLoadingHomeMovies] = useState(initialHomeDebounced.length >= 2);
-  const [loadingHomeSeries, setLoadingHomeSeries] = useState(initialHomeDebounced.length >= 2);
   const effectiveRawHomeQuery = (externalSearchQuery ?? homeQuery).trim();
-  const isHomeSearchPendingDebounce =
-    effectiveRawHomeQuery.length >= 2 &&
-    !/^https?:\/\//i.test(effectiveRawHomeQuery) &&
-    effectiveRawHomeQuery !== debouncedHomeQuery;
-  const isHomeSearchAwaitingEffect =
-    debouncedHomeQuery.length >= 2 &&
-    settledHomeQuery !== `${debouncedHomeQuery}#${homeSearchRetryNonce}` &&
-    (effectiveCineTab === 'series' ? homeSeriesResults.length === 0 : homeMovieResults.length === 0);
-  const loadingHomeSearch =
-    isHomeSearchPendingDebounce ||
-    isHomeSearchAwaitingEffect ||
-    (effectiveCineTab === 'series' ? loadingHomeSeries : loadingHomeMovies);
   const retryHomeSearch = useCallback(() => {
     setHomeSearchRetryNonce((n) => n + 1);
   }, []);
@@ -263,13 +246,14 @@ export function useVodCatalogState({
     (worldMode === 'cine' && !effectiveCineCastellano && (cineAudioOverride === 'EN' || seriesLangMode === 'EN' || seriesLangMode === 'VOSE'));
 
   const unifiedHomeSearch = useUniversalSearch({
-    query: debouncedHomeQuery,
-    enabled: activeForHomeSearch,
+    query: effectiveRawHomeQuery,
+    enabled: (worldMode === 'cine' || activeSection === 'home') &&
+      effectiveRawHomeQuery.length >= 2 && !/^https?:\/\//i.test(effectiveRawHomeQuery),
     type: 'all',
     lang: useEnglishHomeSearch ? 'en' : lang,
     limit: 20,
     prefer4k: movieSort === '4k' || seriesSort === '4k',
-    debounceMs: 0,
+    debounceMs: 120,
     retryNonce: homeSearchRetryNonce,
   });
 
@@ -277,7 +261,7 @@ export function useVodCatalogState({
   const [clipboxSeries, setClipboxSeries] = useState<CatalogMovie[]>([]);
 
   useEffect(() => {
-    if (!activeForHomeSearch) {
+    if (!activeForHomeSearch || effectiveRawHomeQuery !== debouncedHomeQuery) {
       setClipboxMovies((prev) => (prev.length === 0 ? prev : []));
       setClipboxSeries((prev) => (prev.length === 0 ? prev : []));
       return;
@@ -337,64 +321,19 @@ export function useVodCatalogState({
       active = false;
       controller.abort();
     };
-  }, [activeForHomeSearch, debouncedHomeQuery, homeSearchRetryNonce]);
+  }, [activeForHomeSearch, debouncedHomeQuery, effectiveRawHomeQuery, homeSearchRetryNonce]);
 
-  useEffect(() => {
-    if (!activeForHomeSearch) {
-      setHomeMovieResults((prev) => (prev.length === 0 ? prev : []));
-      setHomeSeriesResults((prev) => (prev.length === 0 ? prev : []));
-      setLoadingHomeMovies((prev) => (prev ? false : prev));
-      setLoadingHomeSeries((prev) => (prev ? false : prev));
-      setSettledHomeQuery((prev) => (prev ? '' : prev));
-      return;
-    }
-
-    const mergedMovies = mergeAndRankCatalogResults(
-      unifiedHomeSearch.movies,
-      clipboxMovies,
-      debouncedHomeQuery,
-      {
-        limit: 20,
-        prefer4k: movieSort === '4k',
-        minLocalScore: 20,
-        expectedMediaType: 'movie',
-      }
-    );
-    const mergedSeries = mergeAndRankCatalogResults(
-      unifiedHomeSearch.series,
-      clipboxSeries,
-      debouncedHomeQuery,
-      {
-        limit: 20,
-        prefer4k: seriesSort === '4k',
-        minLocalScore: 20,
-        expectedMediaType: 'tv',
-      }
-    );
-
-    setHomeMovieResults(mergedMovies);
-    setHomeSeriesResults(mergedSeries);
-
-    const stillLoadingMovies = unifiedHomeSearch.loading && mergedMovies.length === 0;
-    const stillLoadingSeries = unifiedHomeSearch.loading && mergedSeries.length === 0;
-    setLoadingHomeMovies(stillLoadingMovies);
-    setLoadingHomeSeries(stillLoadingSeries);
-
-    if (!unifiedHomeSearch.loading) {
-      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
-    }
-  }, [
-    activeForHomeSearch,
-    unifiedHomeSearch.movies,
-    unifiedHomeSearch.series,
-    unifiedHomeSearch.loading,
-    clipboxMovies,
-    clipboxSeries,
-    debouncedHomeQuery,
-    homeSearchRetryNonce,
-    movieSort,
-    seriesSort,
-  ]);
+  // Local matches are available on the first keystrokes, before remote search settles.
+  const homeMovieResults = useMemo(() => effectiveRawHomeQuery.length < 2 ? [] :
+    mergeAndRankCatalogResults(unifiedHomeSearch.movies, [...clipboxMovies, ...homeShowcaseMovies],
+      effectiveRawHomeQuery, { limit: 20, prefer4k: movieSort === '4k', minLocalScore: 40, expectedMediaType: 'movie' }),
+    [effectiveRawHomeQuery, unifiedHomeSearch.movies, clipboxMovies, homeShowcaseMovies, movieSort]);
+  const homeSeriesResults = useMemo(() => effectiveRawHomeQuery.length < 2 ? [] :
+    mergeAndRankCatalogResults(unifiedHomeSearch.series, [...clipboxSeries, ...homeShowcaseSeries],
+      effectiveRawHomeQuery, { limit: 20, prefer4k: seriesSort === '4k', minLocalScore: 40, expectedMediaType: 'tv' }),
+    [effectiveRawHomeQuery, unifiedHomeSearch.series, clipboxSeries, homeShowcaseSeries, seriesSort]);
+  const loadingHomeSearch = (unifiedHomeSearch.loading || effectiveRawHomeQuery !== debouncedHomeQuery) &&
+    (effectiveCineTab === 'series' ? homeSeriesResults : homeMovieResults).length === 0;
 
   // Fetch Movies (skip while Cine unified search already handles the query)
   useEffect(() => {

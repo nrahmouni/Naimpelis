@@ -212,7 +212,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     if (action.kind === 'channel') {
       onSelectChannel?.(action.channel);
     } else {
-      onSelectCatalogItem(action.item);
+      onSelectCatalogItem(action.kind === 'series' ? { ...action.item, mediaType: 'tv' } : action.item);
     }
     onClose();
   };
@@ -507,7 +507,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => {
                           recordQuery(query || item.title);
-                          onSelectCatalogItem(item);
+                          onSelectCatalogItem({ ...item, mediaType: 'tv' });
                           onClose();
                         }}
                         className={`p-2 rounded-xl flex items-center gap-3.5 text-left cursor-pointer transition-colors ${
