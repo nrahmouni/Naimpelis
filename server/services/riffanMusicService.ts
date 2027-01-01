@@ -122,6 +122,8 @@ export interface ResolvedTrackPlayback {
   youtubeAltIds?: string[];
   previewUrl?: string;
   fullLength: boolean;
+  /** #22: true cuando solo existe un preview ≤45s y NUNCA debe sonar como fuente final. */
+  previewOnly?: boolean;
   spatial8dYtFallback?: boolean;
   youtube8dId?: string;
   youtubeKaraokeId?: string;
@@ -2143,18 +2145,9 @@ async function resolveTrackPlaybackUncached(
 
   if (alternatives.length > 0) {
     const primary = alternatives[0];
-    if (params.previewUrl) {
-      alternatives.push({
-        id: 'preview-hd',
-        sourceType: 'preview',
-        sourceLabel: 'Preview HD (30s)',
-        streamUrl: params.previewUrl,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(params.previewUrl)}`,
-        bitrateKbps: 128,
-        fullLength: false,
-        provider: 'Preview',
-      });
-    }
+    // #22 (auditoría 100 puntos): el preview de 30s NO se inyecta como candidato;
+    // las alternativas son solo fuentes de versión completa. El previewUrl se
+    // conserva únicamente como metadato del resultado.
     result = {
       sourceType: primary.sourceType,
       sourceLabel: primary.sourceLabel,
@@ -2193,20 +2186,9 @@ async function resolveTrackPlaybackUncached(
       );
       if (dzMatch?.preview) fallbackPreview = String(dzMatch.preview);
     }
-    const ytAlts: PlaybackSourceCandidate[] = fallbackPreview
-      ? [
-          {
-            id: 'preview-hd',
-            sourceType: 'preview',
-            sourceLabel: 'Preview WebAudio DSP (30s)',
-            streamUrl: fallbackPreview,
-            proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}`,
-            bitrateKbps: 128,
-            fullLength: false,
-            provider: 'Preview DSP',
-          },
-        ]
-      : [];
+    // #22: fallbackPreview queda solo como metadato (previewUrl); ninguna
+    // alternativa reproducible de 30s.
+    const ytAlts: PlaybackSourceCandidate[] = [];
     result = {
       sourceType: 'youtube',
       sourceLabel: 'Audio Completo HD',
@@ -2305,32 +2287,21 @@ async function resolveTrackPlaybackUncached(
         const hitPreview = itMatch?.previewUrl || dzMatch?.preview;
         if (hitPreview) fallbackPreview = String(hitPreview);
       }
+      // #22 (auditoría 100 puntos): regla estricta de canción completa — los
+      // previews de 30s de iTunes/Deezer son solo metadatos (previewUrl) y NUNCA
+      // se devuelven como fuente de audio final. El cliente muestra un error
+      // honesto en lugar de sonar un fragmento.
       result = {
         sourceType: 'preview',
-        sourceLabel: fallbackPreview ? 'Preview HD (30s)' : 'No Audio Stream',
-        streamUrl: fallbackPreview,
-        proxiedUrl: fallbackPreview
-          ? `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}`
-          : undefined,
+        sourceLabel: fallbackPreview
+          ? 'Solo preview 30s — sin fuente completa'
+          : 'No Audio Stream',
         youtubeMvId: mvId,
         previewUrl: fallbackPreview,
         fullLength: false,
-        bitrateKbps: fallbackPreview ? 128 : undefined,
+        previewOnly: Boolean(fallbackPreview),
         provider: 'Preview',
-        alternatives: fallbackPreview
-          ? [
-              {
-                id: 'preview-hd',
-                sourceType: 'preview',
-                sourceLabel: 'Preview HD (30s)',
-                streamUrl: fallbackPreview,
-                proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(fallbackPreview)}`,
-                bitrateKbps: 128,
-                fullLength: false,
-                provider: 'Preview',
-              },
-            ]
-          : [],
+        alternatives: [],
       };
     }
   }

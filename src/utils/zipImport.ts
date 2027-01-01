@@ -79,7 +79,13 @@ export async function extractTextFilesFromZip(file: File): Promise<ExtractedZipT
     if (cleanBase.startsWith('.') || !SUPPORTED_EXT_RE.test(cleanBase)) {
       continue;
     }
-    if (uncompSize > 12 * 1024 * 1024 || compSize === 0xffffffff) {
+    // #59: el watch-history.json real de Google Takeout supera con holgura 12 MB;
+    // se permite un tope mayor solo para exportaciones de texto conocidas,
+    // manteniendo la guarda de RAM para el resto de entradas.
+    const sizeCapBytes = /^(watch-history|music-library-songs|separator)\.(json|csv)$/i.test(cleanBase)
+      ? 64 * 1024 * 1024
+      : 12 * 1024 * 1024;
+    if (uncompSize > sizeCapBytes || compSize === 0xffffffff) {
       continue;
     }
     if (localHeaderOffset + 30 > bytes.length) continue;

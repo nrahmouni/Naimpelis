@@ -125,16 +125,26 @@ test('sortTdtTracksForProfile demotes 4K/HEVC on tdt-lasexta for TV while preser
   assert.equal(tvConnectedBelix[tvConnectedBelix.length - 1].id, 'lasexta-vod-4k');
 });
 
-test('Boing DVB primary track uses /api/hls-proxy with aac=1 and direct_hls', () => {
+test('Boing keeps healthy signals after dead TDT headend eradication (#1)', () => {
   const boing = TDT_THEMATIC_AND_REGIONAL_CHANNELS.find((ch) => ch.id === 'tdt-boing');
   assert.ok(boing, 'tdt-boing channel should exist');
-  const dvbTrack = boing.channels.find((tr) => tr.id === 'boing-dvb-hd');
-  assert.ok(dvbTrack, 'boing-dvb-hd track should exist');
+  // #1 (auditoría 100 puntos): la señal DVB del headend muerto
+  // 90.163.85.113:8093 (boing-dvb-hd) se erradicó del catálogo.
   assert.equal(
-    dvbTrack.sourceUrl,
-    '/api/hls-proxy?url=http%3A%2F%2F90.163.85.113%3A8093%2Fstream%2F19%2Findex.m3u8&aac=1'
+    boing.channels.find((tr) => tr.id === 'boing-dvb-hd'),
+    undefined,
+    'boing-dvb-hd dead headend track must be eradicated'
   );
-  assert.equal(dvbTrack.resolverType, 'direct_hls');
+  assert.equal(
+    boing.channels.some((tr) => String(tr.sourceUrl).includes('90.163.85.113')),
+    false,
+    'no dead headend signal may remain in Boing'
+  );
+  // Señales sanas conservadas: Belix FHD + Shark Pro + Octopus TV (742508)
+  assert.ok(boing.channels.length >= 3, 'Boing must keep at least 3 healthy signals');
+  assert.ok(boing.channels.some((tr) => tr.sourceUrl === '/api/belix/stream/742508.m3u8'));
+  assert.ok(boing.channels.some((tr) => String(tr.sourceUrl).includes('shark-pro/742508')));
+  assert.ok(boing.channels.some((tr) => String(tr.sourceUrl).includes('octopus-tv/742508')));
 });
 
 test('buildDvbLiveFfmpegArgs enforces stereo AAC on multichannel sources and yadif on interlaced DVB field orders', () => {

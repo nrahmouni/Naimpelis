@@ -282,18 +282,9 @@ export const EPG_CHANNEL_STREAM_INFO: Record<
     sourceUrl: '/api/providers/live/shark-pro/742685.m3u8',
     resolverType: 'tdt_hls',
   },
-  'tdt-cuatro': {
-    label: 'Cuatro HD',
-    lang: 'ES',
-    sourceUrl: 'http://90.163.85.113:8093/stream/4/index.m3u8',
-    resolverType: 'tdt_hls',
-  },
-  'tdt-telecinco': {
-    label: 'Telecinco HD',
-    lang: 'ES',
-    sourceUrl: 'http://90.163.85.113:8093/stream/5/index.m3u8',
-    resolverType: 'tdt_hls',
-  },
+  // #1 (auditoría 100 puntos): las señales de tdt-cuatro y tdt-telecinco que
+  // apuntaban al headend muerto 90.163.85.113:8093 se han erradicado; ambos
+  // canales se resuelven por las señales sanas del catálogo TDT nacional.
   'tdt-gol': {
     label: 'GOL PLAY FHD · Shark Pro',
     lang: 'ES',

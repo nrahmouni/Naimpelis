@@ -43,7 +43,12 @@ export interface DvbSessionUpstreamRecord {
 
 export const DVB_LIVE_ROOT = '/tmp/naim-dvb-live';
 export const MAX_LIVE_DVB_SESSIONS = 6;
-export const DVB_SESSION_IDLE_MS = 90_000;
+/**
+ * #15 (auditoría 100 puntos): 45s sin peticiones de segmentos ⇒ el reaper mata
+ * el proceso FFmpeg con SIGKILL limpio y purga el directorio de sesión, evitando
+ * procesos huérfanos y disco lleno en ejecuciones prolongadas.
+ */
+export const DVB_SESSION_IDLE_MS = 45_000;
 
 export const liveDvbSessions = new Map<string, LiveDvbRelaySession>();
 export const dvbSessionUpstreamMeta = new LruTtlCache<string, DvbSessionUpstreamRecord>(

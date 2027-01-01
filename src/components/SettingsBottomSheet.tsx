@@ -792,6 +792,36 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
                 <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
               </button>
             )}
+
+            {/* #100 (auditoría 100 puntos): acceso directo a la descarga del
+                informe completo de revisión, corrección y mejora desde la UI. */}
+            <a
+              href="/api/audit/100-points"
+              download="auditoria-riffantv-100-puntos.md"
+              onClick={() => triggerHaptic('light')}
+              className={`${rowClass} cursor-pointer active:scale-[0.98]`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Download className="w-5 h-5 text-zinc-400 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-zinc-200">
+                    {pickLang(lang, {
+                      es: 'Auditoría · 100 puntos de mejora',
+                      ca: 'Auditoria · 100 punts de millora',
+                      en: 'Audit · 100 improvement points',
+                    })}
+                  </span>
+                  <span className="block text-xs text-zinc-400">
+                    {pickLang(lang, {
+                      es: 'Descargar informe completo (Markdown) · TDT, música, APK, seguridad',
+                      ca: 'Baixar informe complet (Markdown) · TDT, música, APK, seguretat',
+                      en: 'Download the full report (Markdown) · TDT, music, APK, security',
+                    })}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+            </a>
           </section>
 
           {/* Cerrar sesión */}

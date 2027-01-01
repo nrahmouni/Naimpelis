@@ -68,9 +68,20 @@ export function computeUserTasteSummary(input: TasteScoreInput): ComputedTasteSu
     addArtistScore(t.artist.name, Math.max(1.5, 4.5 - idx * 0.12));
   });
 
-  // Play counts + completions/skips fine-tune affinity
+  // #48 (auditoría 100 puntos): decaimiento temporal — las escuchas recientes
+  // pesan más que las antiguas (vida media ≈ 31 días) y el hábito histórico
+  // Conserva solo una línea base reducida para que el algoritmo evolucione.
+  const nowMs = Date.now();
+  Object.values(input.listeningStats.trackPlayCounts || {}).forEach((st) => {
+    const ageDays = Math.max(0, (nowMs - Number(st.lastPlayedAt || nowMs)) / 86_400_000);
+    const decay = Math.exp(-ageDays / 45);
+    addArtistScore(st.artist, Math.min(6, st.count * 1.4 * decay));
+  });
+  // Línea base histórica reducida a propósito: el hábito antiguo debe pesar
+  // mucho menos que las escuchas recientes (que decaen despacio) para que el
+  // algoritmo evolucione y no reconstruya la burbuja de gustos.
   Object.values(input.listeningStats.artistPlayCounts || {}).forEach((st) => {
-    addArtistScore(st.name, Math.min(12, st.count * 1.4));
+    addArtistScore(st.name, Math.min(4, st.count * 0.4));
   });
 
   const skippedCountByArtist = new Map<string, number>();
@@ -153,6 +164,57 @@ function canonicalVariantKey(t: MusicTrack): string {
   return `${norm(cleanTitle)}|${norm(primaryArtist(t.artist?.name || ''))}`;
 }
 
+/**
+ * #49 (auditoría 100 puntos): trenzado determinista exploración/explotación.
+ * Mantiene ~`exploitRatio` de las ranuras para pistas alineadas con el gusto
+ * declarado e intercala el resto como descubrimiento para que ningún carrusel
+ * sea una burbuja repetitiva. Puro y testeable.
+ */
+export function weaveExploitExplore<T>(exploit: T[], explore: T[], exploitRatio = 0.7): T[] {
+  const total = exploit.length + explore.length;
+  const out: T[] = [];
+  if (total === 0) return out;
+  const ratio = Math.min(0.95, Math.max(0.5, exploitRatio));
+  const exploreTarget = Math.min(explore.length, Math.round(total * (1 - ratio)));
+  const gap =
+    exploreTarget > 0
+      ? Math.max(1, Math.round(exploit.length / exploreTarget))
+      : Number.POSITIVE_INFINITY;
+  let ei = 0;
+  let xi = 0;
+  let sinceExplore = 0;
+  while (out.length < total) {
+    if (xi < explore.length && (ei >= exploit.length || sinceExplore >= gap)) {
+      out.push(explore[xi++]);
+      sinceExplore = 0;
+    } else if (ei < exploit.length) {
+      out.push(exploit[ei++]);
+      sinceExplore += 1;
+    } else if (xi < explore.length) {
+      out.push(explore[xi++]);
+    } else {
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * #42 (auditoría 100 puntos): una pista solo cuenta como "completada" para el
+ * motor de gustos cuando se escuchó al menos el 75% (o quedó a menos de 3s del
+ * final, tolerando el redondeo del progress loop). Duración desconocida se
+ * confía al evento de fin real del motor.
+ */
+export function shouldCountTrackCompletion(
+  elapsedSec: number | undefined | null,
+  durationSec: number | undefined | null
+): boolean {
+  if (!durationSec || durationSec <= 0) return true;
+  if (elapsedSec === undefined || elapsedSec === null || Number.isNaN(Number(elapsedSec))) return true;
+  const elapsed = Number(elapsedSec);
+  return elapsed >= durationSec * 0.75 || elapsed >= durationSec - 3;
+}
+
 export function rankTracksByTaste(tracks: MusicTrack[], input: TasteScoreInput): MusicTrack[] {
   const summary = computeUserTasteSummary(input);
   const artistWeightMap = new Map<string, number>();
@@ -177,12 +239,36 @@ export function rankTracksByTaste(tracks: MusicTrack[], input: TasteScoreInput):
   });
 
   const seenVariants = new Set<string>();
-  return sorted.filter((t) => {
+  const deduped = sorted.filter((t) => {
     const vk = canonicalVariantKey(t);
     if (seenVariants.has(vk)) return false;
     seenVariants.add(vk);
     return true;
   });
+
+  // #49: balance exploración/explotación ~70/30. Los artistas ignorados (>=2
+  // saltos tempranos y 0 escuchas completas) siempre caen a la cola; el ~70%
+  // son pistas alineadas con el gusto y el ~30% restante es descubrimiento
+  // intercalado para evitar burbujas repetitivas.
+  const exploit: MusicTrack[] = [];
+  const explore: MusicTrack[] = [];
+  const tail: MusicTrack[] = [];
+  for (const t of deduped) {
+    const artKey = norm(primaryArtist(t.artist.name));
+    if (skippedSet.has(artKey)) {
+      tail.push(t);
+      continue;
+    }
+    const sig = input.listeningStats.trackSignals?.[t.id];
+    const isExploit =
+      artistWeightMap.has(artKey) ||
+      likedIds.has(t.id) ||
+      playlistIds.has(t.id) ||
+      Boolean(sig?.completions || sig?.skips);
+    if (isExploit) exploit.push(t);
+    else explore.push(t);
+  }
+  return [...weaveExploitExplore(exploit, explore, 0.7), ...tail];
 }
 
 export async function fetchTasteRecommendationsFromServer(

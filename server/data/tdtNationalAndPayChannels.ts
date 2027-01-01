@@ -1,7 +1,8 @@
 import type { SpanishTdtChannelDef } from './tdtTypes.ts';
 import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from './tdtDaznSportsChannels.ts';
+import { stripDeadHeadendSignals } from './deadHeadendSignals.ts';
 
-export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
+const TDT_NATIONAL_AND_PAY_CHANNELS_RAW: SpanishTdtChannelDef[] = [
   {
     id: 'tdt-la1',
     dial: 1,
@@ -1296,3 +1297,9 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
     ],
   },
 ];
+
+// #1 (auditoría 100 puntos): erradicación del headend muerto 90.163.85.113:8093
+// en carga de módulo; curlAndH2Client mantiene el bloqueo en runtime.
+export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = stripDeadHeadendSignals(
+  TDT_NATIONAL_AND_PAY_CHANNELS_RAW
+);

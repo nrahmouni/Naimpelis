@@ -53,19 +53,20 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
     expect(merged.channels.length).toBeGreaterThanOrEqual(a3.channels.length);
   });
 
-  it('propagates /api/hls-proxy health state so down DVB stream skips its proxied duplicates and falls back to Belix', () => {
+  it('propagates health state to /api/hls-proxy duplicates and sinks down DVB below Belix (#1 fixture)', () => {
+    // #1 (auditoría 100 puntos): el headend muerto 90.163.85.113:8093 ya está
+    // erradicado de las listas reales de canales, así que la propagación de
+    // salud se verifica con un fixture sintético. El bloqueo en runtime de
+    // curlAndH2Client queda cubierto por los tests de host-keys de este archivo.
     const monitor = new ChannelHealthMonitor();
-    monitor.setTrackHealth('http://90.163.85.113:8093/stream/20/index.m3u8', {
+    const rawDead = 'http://90.163.85.113:8093/stream/20/index.m3u8';
+    const proxiedDead =
+      '/api/hls-proxy?url=http%3A%2F%2F90.163.85.113%3A8093%2Fstream%2F20%2Findex.m3u8&aac=1';
+    monitor.setTrackHealth(rawDead, {
       status: 'down',
       statusCode: 502,
       latencyMs: 0,
       failCount: 3,
-      checkedAt: Date.now(),
-    });
-    monitor.setTrackHealth('/api/belix/stream/531071.m3u8', {
-      status: 'up',
-      latencyMs: 650,
-      failCount: 0,
       checkedAt: Date.now(),
     });
     monitor.setTrackHealth('/api/belix/stream/743023.m3u8', {
@@ -75,14 +76,41 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       checkedAt: Date.now(),
     });
 
-    const a3 = TDT_NATIONAL_AND_PAY_CHANNELS.find((c) => c.id === 'tdt-antena3')!;
-    const [prioritized] = monitor.prioritizeChannels([a3]);
-    expect(prioritized.channels[0]?.sourceUrl).toBe('/api/belix/stream/743056.m3u8');
-    // Both direct DVB and /api/hls-proxy wrapping 90.163.85.113:8093/stream/20 should mark down
-    const remuxTrack = prioritized.channels.find((t) =>
-      t.sourceUrl.startsWith('/api/hls-proxy')
-    );
+    const [prioritized] = monitor.prioritizeChannels([
+      {
+        id: 'fixture-a3',
+        channels: [
+          { id: 'fx-raw', label: 'DVB raw', lang: 'ES', sourceUrl: rawDead, resolverType: 'tdt_hls' },
+          {
+            id: 'fx-prox',
+            label: 'DVB prox',
+            lang: 'ES',
+            sourceUrl: proxiedDead,
+            resolverType: 'direct_hls',
+          },
+          {
+            id: 'fx-bel',
+            label: 'Belix FHD',
+            lang: 'ES',
+            sourceUrl: '/api/belix/stream/743023.m3u8',
+            resolverType: 'direct_hls',
+          },
+        ],
+      },
+    ]);
+    // Both direct DVB and /api/hls-proxy wrapping the dead stream mark down
+    const remuxTrack = prioritized.channels.find((t) => t.sourceUrl === proxiedDead);
     expect(remuxTrack?.health?.status).toBe('down');
+    // Belix sano lidera; el DVB muerto (raw y proxy) hunde por debajo
+    const belixIdx = prioritized.channels.findIndex(
+      (t) => t.sourceUrl === '/api/belix/stream/743023.m3u8'
+    );
+    expect(prioritized.channels[0]?.sourceUrl).toBe('/api/belix/stream/743023.m3u8');
+    expect(belixIdx).toBe(0);
+    expect(prioritized.channels.findIndex((t) => t.sourceUrl === rawDead)).toBeGreaterThan(belixIdx);
+    expect(prioritized.channels.findIndex((t) => t.sourceUrl === proxiedDead)).toBeGreaterThan(
+      belixIdx
+    );
   });
 
   it('supports SSRF-safe Multi-Xtream backup portal registration & cleanup in RAM', async () => {
@@ -108,23 +136,34 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
     expect(getBelixBackupPortals()).toHaveLength(0);
   });
 
-  it('leads Antena 3 with Belix HD (743056) and laSexta with Belix FHD (743002) while preserving fallbacks when connected', () => {
+  it('keeps Antena 3 and laSexta lead signals healthy with Belix fallbacks present while connected (#1 eradication)', () => {
     const a3 = TDT_NATIONAL_AND_PAY_CHANNELS.find((c) => c.id === 'tdt-antena3')!;
     const laSexta = TDT_NATIONAL_AND_PAY_CHANNELS.find((c) => c.id === 'tdt-lasexta')!;
 
     const withBelix = applySyncedStreamsToChannels([a3, laSexta], true);
-    expect(withBelix[0]?.channels[0]?.sourceUrl).toBe('/api/belix/stream/743056.m3u8');
-    expect(withBelix[1]?.channels[0]?.sourceUrl).toBe('/api/belix/stream/743002.m3u8');
-    expect(withBelix[0]?.channels.some((t) => t.sourceUrl.includes('90.163.85.113:8093'))).toBe(
-      true
-    );
+    // Señal líder actual (orden de datos preservado por applySyncedStreamsToChannels): VOD 4K
+    expect(withBelix[0]?.channels[0]?.sourceUrl).toBe('/api/providers/live/vod-4k/397606.m3u8');
+    expect(withBelix[1]?.channels[0]?.sourceUrl).toBe('/api/providers/live/vod-4k/397599.m3u8');
+    // Fallbacks Belix HD/FHD se mantienen cuando Belix está conectado
+    expect(
+      withBelix[0]?.channels.some((t) => t.sourceUrl === '/api/belix/stream/743056.m3u8')
+    ).toBe(true);
+    expect(
+      withBelix[1]?.channels.some((t) => t.sourceUrl === '/api/belix/stream/743002.m3u8')
+    ).toBe(true);
+    // #1: el headend muerto 90.163.85.113:8093 ya no está en ninguna señal
+    const hasDead = (ch: { channels?: { sourceUrl?: string }[] }) =>
+      (ch.channels || []).some((t) => String(t.sourceUrl || '').includes('90.163.85.113'));
+    expect(hasDead(withBelix[0]!)).toBe(false);
+    expect(hasDead(withBelix[1]!)).toBe(false);
 
+    // Con Belix desconectado se retiran sus pistas y el líder se conserva
     const withoutBelix = applySyncedStreamsToChannels([a3], false);
     expect(withoutBelix[0]?.channels.some((t) => t.sourceUrl.includes('/api/belix/stream/'))).toBe(
       false
     );
     expect(withoutBelix[0]?.channels[0]?.sourceUrl).toBe(
-      'http://90.163.85.113:8093/stream/20/index.m3u8'
+      '/api/providers/live/vod-4k/397606.m3u8'
     );
   });
 
@@ -132,7 +171,7 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
     expect(isAnyBelixConnected()).toBe(true);
   });
 
-  it('keeps Antena 3 Belix HD (743056) first when all tracks are up, and promotes Direct DVB if all Belix tracks are down', () => {
+  it('keeps Antena 3 Belix HD (743056) first when all tracks are up, and falls back to a healthy provider when all Belix tracks are down (#1)', () => {
     const monitor = new ChannelHealthMonitor();
     monitor.setTrackHealth('http://90.163.85.113:8093/stream/20/index.m3u8', {
       status: 'up',
@@ -162,11 +201,11 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
     const a3 = TDT_NATIONAL_AND_PAY_CHANNELS.find((c) => c.id === 'tdt-antena3')!;
     const [prioritized] = monitor.prioritizeChannels([a3]);
     expect(prioritized.channels[0]?.sourceUrl).toBe('/api/belix/stream/743056.m3u8');
+    // #1: el headend muerto ya está erradicado del catálogo — la señal DVB
+    // directa ya no existe y ningún signal debe apuntar a 90.163.85.113.
     expect(
-      prioritized.channels.some(
-        (t) => t.sourceUrl === 'http://90.163.85.113:8093/stream/20/index.m3u8'
-      )
-    ).toBe(true);
+      prioritized.channels.some((t) => String(t.sourceUrl).includes('90.163.85.113'))
+    ).toBe(false);
 
     monitor.setTrackHealth('http://90.163.85.113:8093/stream/20/index.m3u8', {
       status: 'down',
@@ -206,8 +245,12 @@ describe('Antena 3, laSexta & Direct Spanish DVB Failover Architecture', () => {
       checkedAt: Date.now(),
     });
     const [dvbFallbackPrioritized] = monitor.prioritizeChannels([a3]);
-    expect(dvbFallbackPrioritized.channels[0]?.sourceUrl).toBe(
-      'http://90.163.85.113:8093/stream/20/index.m3u8'
+    // #1: con todos los Belix caídos, el lider cae sobre una señal sana de
+    // proveedor — nunca sobre el headend muerto, que ya no existe en el catálogo.
+    expect(dvbFallbackPrioritized.channels[0]?.sourceUrl).toBeTruthy();
+    expect(String(dvbFallbackPrioritized.channels[0]?.sourceUrl)).not.toContain('90.163.85.113');
+    expect(String(dvbFallbackPrioritized.channels[0]?.sourceUrl)).not.toContain(
+      '/api/belix/stream/'
     );
   });
 

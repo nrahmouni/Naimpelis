@@ -218,6 +218,51 @@ describe('runtime stability fixes', () => {
       return out;
     };
 
+    // Heurística para no confundir literales regex con división/comentarios:
+    // un `/` inicia regex si el carácter significativo anterior es un operador
+    // de apertura/asignación o una palabra clave (return, typeof, ...).
+    const REGEX_PRECEDING_KEYWORDS = /^(return|typeof|instanceof|in|of|new|delete|void|case|do|else|yield|await)$/;
+    const isRegexLiteralAt = (text: string, slashIdx: number): boolean => {
+      let k = slashIdx - 1;
+      while (k >= 0 && /\s/.test(text[k])) k--;
+      if (k < 0) return true;
+      const prev = text[k];
+      if ('(,=:[!&|?{};+-*%~^'.includes(prev)) return true;
+      if (/[\w$]/.test(prev)) {
+        let ws = k;
+        while (ws >= 0 && /[\w$]/.test(text[ws])) ws--;
+        return REGEX_PRECEDING_KEYWORDS.test(text.slice(ws + 1, k + 1));
+      }
+      return false;
+    };
+    // Devuelve el índice del `/` final del literal regex (o -1 si no termina en
+    // la misma línea). Respeta escapes y clases de caracteres `[...]`.
+    const skipRegexLiteral = (text: string, startIdx: number): number => {
+      let j = startIdx + 1;
+      let inClass = false;
+      while (j < text.length) {
+        const c = text[j];
+        if (c === '\\') {
+          j += 2;
+          continue;
+        }
+        if (c === '\n') return -1;
+        if (inClass) {
+          if (c === ']') inClass = false;
+          j++;
+          continue;
+        }
+        if (c === '[') {
+          inClass = true;
+          j++;
+          continue;
+        }
+        if (c === '/') return j;
+        j++;
+      }
+      return -1;
+    };
+
     const missingDeps: string[] = [];
     for (const file of walk(srcRoot)) {
       const src = fs.readFileSync(file, 'utf8');
@@ -259,6 +304,13 @@ describe('runtime stability fixes', () => {
             inComment = 'block';
             i++;
             continue;
+          }
+          if (c === '/' && isRegexLiteralAt(src, i)) {
+            const end = skipRegexLiteral(src, i);
+            if (end > 0) {
+              i = end;
+              continue;
+            }
           }
           if (c === '"' || c === "'" || c === '`') {
             inStr = c;
@@ -307,6 +359,13 @@ describe('runtime stability fixes', () => {
             inComment = 'block';
             j++;
             continue;
+          }
+          if (c === '/' && isRegexLiteralAt(callBody, j)) {
+            const end = skipRegexLiteral(callBody, j);
+            if (end > 0) {
+              j = end;
+              continue;
+            }
           }
           if (c === '"' || c === "'" || c === '`') {
             inStr = c;

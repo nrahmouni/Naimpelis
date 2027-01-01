@@ -1194,22 +1194,11 @@ export const MusicAudioEngine: React.FC = () => {
           );
         } else if (ytId) {
           const previewCandidate = data?.previewUrl || currentTrack.previewUrl;
+          // #22: no se inyectan candidatos preview — las alternativas son solo
+          // fuentes de versión completa devueltas por el servidor.
           const alts =
             Array.isArray(data?.alternatives) && data.alternatives.length > 0
               ? data.alternatives
-              : previewCandidate
-              ? [
-                  {
-                    id: 'preview-hd',
-                    sourceType: 'preview' as const,
-                    sourceLabel: 'Preview WebAudio DSP (30s)',
-                    streamUrl: previewCandidate,
-                    proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(previewCandidate)}`,
-                    bitrateKbps: 128,
-                    fullLength: false,
-                    provider: 'Preview DSP',
-                  },
-                ]
               : [];
           ytBaseVideoIdRef.current[expectedTrackId] = ytId;
           useMusicStore.getState().setResolvedPlayback(
@@ -1229,25 +1218,15 @@ export const MusicAudioEngine: React.FC = () => {
             },
             expectedTrackId
           );
-        } else if (currentTrack.previewUrl) {
-          useMusicStore.getState().setResolvedPlayback(
-            {
-              trackId: expectedTrackId,
-              sourceType: 'preview',
-              sourceLabel: 'Preview HD (30s)',
-              streamUrl: currentTrack.previewUrl,
-              proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`,
-              youtubeMvId: data?.youtubeMvId || currentTrack.youtubeVideoId,
-              previewUrl: currentTrack.previewUrl,
-              bitrateKbps: 128,
-              provider: 'deezer',
-              fullLength: false,
-            },
-            expectedTrackId
-          );
         } else {
+          // #22 (auditoría 100 puntos): regla estricta de canción completa —
+          // nunca se reproduce automáticamente un preview de 30s como fuente final.
           useMusicStore.getState().setResolvingTrack(false);
-          useMusicStore.getState().setPlaybackError('No encontramos un stream verificado exacto para esta canción.');
+          useMusicStore.getState().setPlaybackError(
+            currentTrack.previewUrl
+              ? 'Solo existe un avance de 30 s de esta canción y Riffan Music no reproduce previews. Busca la versión completa.'
+              : 'No encontramos un stream verificado exacto para esta canción.'
+          );
         }
       } catch {
         if (cancelled || useMusicStore.getState().currentTrack?.id !== expectedTrackId) return;
@@ -1266,23 +1245,8 @@ export const MusicAudioEngine: React.FC = () => {
             },
             expectedTrackId
           );
-        } else if (currentTrack.previewUrl) {
-          useMusicStore.getState().setResolvedPlayback(
-            {
-              trackId: expectedTrackId,
-              sourceType: 'preview',
-              sourceLabel: 'Preview HD (30s)',
-              streamUrl: currentTrack.previewUrl,
-              proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(currentTrack.previewUrl)}`,
-              youtubeMvId: currentTrack.youtubeVideoId,
-              previewUrl: currentTrack.previewUrl,
-              bitrateKbps: 128,
-              provider: 'deezer',
-              fullLength: false,
-            },
-            expectedTrackId
-          );
         } else {
+          // #22: tampoco hay fallback silencioso a preview de 30s en errores de red.
           useMusicStore.getState().setResolvingTrack(false);
           useMusicStore.getState().setPlaybackError('Error de conexión con fuente de audio');
         }
@@ -1586,24 +1550,12 @@ export const MusicAudioEngine: React.FC = () => {
             },
             currentTrack.id
           );
-        } else if (resolvedPlayback.previewUrl || currentTrack.previewUrl) {
-          const prevUrl = (resolvedPlayback.previewUrl || currentTrack.previewUrl)!;
-          curState.setResolvedPlayback(
-            {
-              trackId: currentTrack.id,
-              sourceType: 'preview',
-              sourceLabel: 'Preview HD (30s)',
-              streamUrl: prevUrl,
-              proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(prevUrl)}`,
-              previewUrl: prevUrl,
-              bitrateKbps: 128,
-              provider: 'Preview',
-              fullLength: false,
-            },
-            currentTrack.id
-          );
         } else {
-          curState.setPlaybackError('No se pudo reproducir el audio completo de esta pista.');
+          // #22: todos los candidatos de versión completa fallaron — error
+          // honesto en lugar de degradar a un preview de 30s.
+          curState.setPlaybackError(
+            'No se pudo reproducir el audio completo de esta pista (sin versión completa verificada).'
+          );
         }
       };
 
@@ -1846,23 +1798,15 @@ export const MusicAudioEngine: React.FC = () => {
                 },
                 currentTrack.id
               );
-            } else if (resolvedPlayback.previewUrl) {
-              curState.setResolvedPlayback(
-                {
-                  trackId: currentTrack.id,
-                  sourceType: 'preview',
-                  sourceLabel: 'Preview HD (30s)',
-                  streamUrl: resolvedPlayback.previewUrl,
-                  proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(resolvedPlayback.previewUrl)}`,
-                  previewUrl: resolvedPlayback.previewUrl,
-                  bitrateKbps: 128,
-                  provider: 'deezer',
-                  fullLength: false,
-                },
-                currentTrack.id
-              );
             } else {
-              curState.setPlaybackError('Error al cargar el audio. Prueba otro servidor.');
+              // #22 (auditoría 100 puntos): regla estricta de canción completa —
+              // una fuente completa caída sin alternativa verificada nunca degrada
+              // a un preview de 30s.
+              curState.setPlaybackError(
+                resolvedPlayback.previewUrl
+                  ? 'No se pudo cargar la versión completa del audio; solo existe un avance de 30 s y Riffan Music no reproduce previews.'
+                  : 'Error al cargar el audio. Prueba otro servidor.'
+              );
             }
           }
         });
@@ -2445,28 +2389,13 @@ export const MusicAudioEngine: React.FC = () => {
       return;
     }
 
-    if (activeTrack.previewUrl && activePlayback?.sourceType !== 'preview') {
-      const errTrackId = activeTrack.id;
-      st.setResolvedPlayback(
-        {
-          trackId: errTrackId,
-          sourceType: 'preview',
-          sourceLabel: 'Preview HD (30s)',
-          streamUrl: activeTrack.previewUrl,
-          proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(activeTrack.previewUrl)}`,
-          youtubeMvId: activePlayback?.youtubeMvId || activeTrack.youtubeVideoId,
-          previewUrl: activeTrack.previewUrl,
-          bitrateKbps: 128,
-          provider: 'deezer',
-          fullLength: false,
-        },
-        errTrackId
-      );
-      return;
-    }
-
+    // #22: regla estricta de canción completa — sin degradación a preview de 30s.
     st.setResolvingTrack(false);
-    st.setPlaybackError('No se pudo reproducir el stream exacto de esta canción.');
+    st.setPlaybackError(
+      activeTrack.previewUrl
+        ? 'No se pudo reproducir la versión completa de esta canción; solo existe un avance de 30 s y Riffan Music no reproduce previews.'
+        : 'No se pudo reproducir el stream exacto de esta canción.'
+    );
   };
 
   return (

@@ -134,9 +134,14 @@ describe('Signed Android APK Builder Service', () => {
     );
     expect(entries.get('resources.arsc')!.data.toString('utf16le')).toContain('RiffanTV');
 
-    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
-    expect(serverSrc).toContain("'/RIFFAN-TV.apk'");
-    expect(serverSrc).toContain("'/RIFFAN-TV-TV.apk'");
+    // Modularización F12: las rutas APK viven en systemMiscRoutes.ts, no en
+    // el entrypoint server.ts.
+    const miscRoutesSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/routes/systemMiscRoutes.ts'),
+      'utf8'
+    );
+    expect(miscRoutesSrc).toContain("'/RIFFAN-TV.apk'");
+    expect(miscRoutesSrc).toContain("'/RIFFAN-TV-TV.apk'");
   });
 
   it('rejects text/html SPA fallback responses in triggerApkDownload', async () => {

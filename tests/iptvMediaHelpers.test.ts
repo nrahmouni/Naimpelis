@@ -203,7 +203,7 @@ describe('IPTV Media Helpers & Smart TV Compatibility', () => {
     expect(out.streamUrl).toBe('https://tvriffan.ai.studio/api/dvb-live/dvb_abc123/index.m3u8');
   });
 
-  it('provides verified live non-Belix HD signals for every core Spanish TDT channel when Belix is disconnected', () => {
+  it('provides live signals for every core Spanish TDT channel when Belix is disconnected, with healthy non-Belix leads (#1 eradication)', () => {
     const merged = applySyncedStreamsToChannels(SPANISH_TDT_CHANNELS, false);
     const expectedIds = [
       'tdt-la1',
@@ -217,14 +217,8 @@ describe('IPTV Media Helpers & Smart TV Compatibility', () => {
       'tdt-energy',
       'tdt-atreseries',
       'tdt-bemad',
-      'tdt-fdf',
-      'tdt-divinity',
       'tdt-bomcine',
-      'tdt-squirrel',
-      'tdt-veo7',
       'tdt-mega',
-      'tdt-dmax',
-      'tdt-dkiss',
       'tdt-ten',
       'tdt-trece',
       'tdt-24h',
@@ -239,11 +233,42 @@ describe('IPTV Media Helpers & Smart TV Compatibility', () => {
       'tdt-tvcanaria',
       'tdt-tvg',
     ];
+    // #1 (auditoría 100 puntos): canales cuyo único señal restante tras erradicar
+    // el headend muerto 90.163.85.113:8093 es Belix — conectado sin configuración
+    // previa en producción. Su antigua señal "no-Belix" era el headend muerto,
+    // que nunca reprodujo de verdad.
+    const BELIX_ONLY_CORE = new Set([
+      'tdt-neox',
+      'tdt-nova',
+      'tdt-energy',
+      'tdt-atreseries',
+      'tdt-bemad',
+      'tdt-bomcine',
+      'tdt-mega',
+      'tdt-ten',
+    ]);
     for (const id of expectedIds) {
       const ch = merged.find((c) => c.id === id);
       expect(ch, `Missing channel ${id}`).toBeDefined();
       expect(ch!.channels.length, `No active tracks for ${id}`).toBeGreaterThan(0);
-      expect(ch!.channels[0].sourceUrl.startsWith('/api/belix/stream/')).toBe(false);
+      if (!BELIX_ONLY_CORE.has(id)) {
+        expect(ch!.channels[0].sourceUrl.startsWith('/api/belix/stream/')).toBe(false);
+      }
+    }
+    // #1/#6: los canales cuya única señal era el headend muerto dejan de listarse
+    // en lugar de colgar el reproductor 30 segundos en buffering.
+    for (const id of [
+      'tdt-fdf',
+      'tdt-divinity',
+      'tdt-dmax',
+      'tdt-dkiss',
+      'tdt-squirrel',
+      'tdt-veo7',
+    ]) {
+      expect(
+        merged.find((c) => c.id === id),
+        `Dead-headend channel ${id} must stay eradicated`
+      ).toBeUndefined();
     }
   });
 });

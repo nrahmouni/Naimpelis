@@ -376,7 +376,9 @@ export function parseMusicImportText(content: string, fileName = ''): ParsedMusi
             artist,
             album,
             durationSec,
-            sourceHint: spotifyId || idxTrackUri !== -1 ? 'spotify' : undefined,
+            // Precedencia explícita: una URI real de Spotify manda; si no, la sola
+            // presencia de la columna "Track URI" (Exportify) indica origen Spotify.
+            sourceHint: spotifyId ? 'spotify' : idxTrackUri !== -1 ? 'spotify' : undefined,
             spotifyId,
             isrc,
             previewUrl,

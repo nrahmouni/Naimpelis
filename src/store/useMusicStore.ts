@@ -36,6 +36,7 @@ import {
   getTrackDedupeKey,
   isSameMusicTrackVariant,
 } from '../utils/musicDedupe';
+import { shouldCountTrackCompletion } from '../services/musicTasteEngine';
 import {
   getSpatialPresetConfig,
   normalizeSpatialPresetId,
@@ -579,7 +580,7 @@ export interface MusicStoreState extends PersistedLibrary {
   removeSearchHistory: (query: string) => void;
   clearSearchHistory: () => void;
   recordListeningTick: (track: MusicTrack, deltaSec: number) => void;
-  recordTrackComplete: (track: MusicTrack) => void;
+  recordTrackComplete: (track: MusicTrack, opts?: { elapsedSec?: number; durationSec?: number }) => void;
   recordTrackSkip: (track: MusicTrack, elapsedSec?: number) => void;
   dislikeTrack: (track: MusicTrack) => void;
 
@@ -1146,7 +1147,11 @@ export const useMusicStore = create<MusicStoreState>((set, get) => ({
   advanceAfterTrackEnd: () => {
     const state = get();
     if (state.currentTrack) {
-      state.recordTrackComplete(state.currentTrack);
+      // #42: se pasa el contexto real para que la regla del 75% se aplique.
+      state.recordTrackComplete(state.currentTrack, {
+        elapsedSec: state.currentTime,
+        durationSec: state.duration,
+      });
     }
     if (state.queue.length === 0) return;
     if (state.repeatMode === 'one' && state.currentTrack) {
@@ -2105,8 +2110,13 @@ export const useMusicStore = create<MusicStoreState>((set, get) => ({
       return next;
     }),
 
-  recordTrackComplete: (track) =>
+  recordTrackComplete: (track, opts) =>
     set((prev) => {
+      // #42 (auditoría 100 puntos): solo cuenta como completada (y suma +3.5 al
+      // gusto del artista) si se escuchó ≥75% de la pista.
+      const elapsedSec = opts?.elapsedSec ?? prev.currentTime;
+      const durationSec = opts?.durationSec ?? prev.duration;
+      if (!shouldCountTrackCompletion(elapsedSec, durationSec)) return prev;
       const prevSignals = prev.listeningStats.trackSignals || {};
       const cur = prevSignals[track.id] || {};
       const nextStats: ListeningStats = {

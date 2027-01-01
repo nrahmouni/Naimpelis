@@ -1,6 +1,6 @@
 import { detectVodAudioLanguage } from '../../shared/vodAudioLanguage.ts';
 import crypto from 'crypto';
-import { VOD_SERVER_SEARCH_TIMEOUT_MS, DEFAULT_STREAM_SEARCH_TIMEOUT_MS, isVodSearch } from '../../shared/playbackRequestTiming.ts';
+import { VOD_SERVER_SEARCH_TIMEOUT_MS, DEFAULT_STREAM_SEARCH_TIMEOUT_MS, SECONDARY_SOURCE_PROBE_TIMEOUT_MS, isVodSearch } from '../../shared/playbackRequestTiming.ts';
 import express from 'express';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
@@ -582,7 +582,8 @@ export function registerStreamExtractRoute(
       const probeRes = await streamingFetch(effectiveTarget, {
         method: 'GET',
         headers: { Range: 'bytes=0-4095', 'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20' },
-        timeoutMs: 5500,
+        // #11: sondeo de fuente secundaria en la franja 2.5–3.5s (antes 5500ms).
+        timeoutMs: SECONDARY_SOURCE_PROBE_TIMEOUT_MS,
       });
       const latencyMs = Date.now() - started;
       const contentType = String(probeRes.headers.get('content-type') || '').toLowerCase();

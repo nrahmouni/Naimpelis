@@ -24,6 +24,7 @@ import {
   trimWarmSegmentCacheForMemoryRelief,
 } from '../routes/proxies/liveManifestWarmCache.ts';
 import { applySyncedStreamsToChannels } from './iptvPlaylistService.ts';
+import { DVB_LIVE_ROOT } from './dvbLiveSessionStore.ts';
 import { getLiveChannelsFromRegistry } from './liveChannelsRepository.ts';
 import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from '../data/tdtDaznSportsChannels.ts';
 import { isServerUnderMediaLoad, shouldRunBackgroundWorkerTasks } from './backgroundLoadGuard.ts';
@@ -84,9 +85,9 @@ const CORE_SELF_HEAL_CHANNEL_IDS = [
   'tdt-neox',
   'tdt-nova',
   'tdt-mega',
-  'tdt-fdf',
   'tdt-energy',
-  'tdt-divinity',
+  // #1/#6: tdt-fdf y tdt-divinity retirados del catálogo (su única señal era el
+  // headend muerto 90.163.85.113:8093) — ya no se auto-reparan ni se contabilizan.
   'tdt-boing',
   'mplus-laliga',
   'mplus-champions',
@@ -270,6 +271,34 @@ async function healFlagshipTdtAndSportsChannels(): Promise<void> {
   }
 }
 
+/**
+ * #20 (auditoría 100 puntos): borra directorios de sesión DVB huérfanos.
+ * Las sesiones activas reescriben su playlist cada pocos segundos, por lo que
+ * solo se eliminan las que llevan más de `maxAgeMs` sin tocarse.
+ */
+function purgeStaleSessionDirs(dirPath: string, maxAgeMs: number): number {
+  let removed = 0;
+  try {
+    if (!fs.existsSync(dirPath)) return 0;
+    const now = Date.now();
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dirPath, entry.name);
+      try {
+        const st = fs.statSync(full);
+        if (now - st.mtimeMs < maxAgeMs) continue;
+        fs.rmSync(full, { recursive: true, force: true });
+        removed += 1;
+      } catch {
+        // ignore single directory errors
+      }
+    }
+  } catch {
+    // ignore missing dir
+  }
+  return removed;
+}
+
 function guardMemoryAndDisk(): void {
   const mem = process.memoryUsage();
   const rssMb = Math.round(mem.rss / (1024 * 1024));
@@ -298,6 +327,19 @@ function guardMemoryAndDisk(): void {
         `Auto-purged ${totalReclaimedMb} MB of stale temporary cache files`
       );
     }
+  }
+
+  // #20: purga incondicional de residuos del headend DVB en cada ciclo de
+  // auto-reparación (complementa la purga al arrancar de ensureDvbLiveRootReady
+  // y el borrado del directorio de sesión al cerrar cada transcodificación).
+  const removedDvbDirs = purgeStaleSessionDirs(DVB_LIVE_ROOT, 12 * 3600 * 1000);
+  if (removedDvbDirs > 0) {
+    recordHealingAction(
+      'disk_cleanup',
+      'dvb-live-tmp',
+      'orphan_dvb_session_dirs',
+      `Auto-purged ${removedDvbDirs} orphan DVB live session directories (>12h stale)`
+    );
   }
 }
 

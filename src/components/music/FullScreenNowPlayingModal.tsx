@@ -465,11 +465,17 @@ export const FullScreenNowPlayingModal: React.FC<{
               className="w-full max-w-xs h-9 motion-reduce:hidden"
             />
 
-            {/* Multi-Source Provider Switcher when alternatives exist */}
-            {resolvedPlayback?.alternatives && resolvedPlayback.alternatives.length > 1 && (
-              <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                {resolvedPlayback.alternatives.map((cand) => {
-                  const active = resolvedPlayback.streamUrl === cand.streamUrl;
+            {/* Multi-Source Provider Switcher when alternatives exist
+                (#22: only full-length sources — never offer 30s previews) */}
+            {(() => {
+              const fullLengthAlts = (resolvedPlayback?.alternatives || []).filter(
+                (cand) => cand.fullLength && cand.sourceType !== 'preview'
+              );
+              if (fullLengthAlts.length <= 1) return null;
+              return (
+                <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                  {fullLengthAlts.map((cand) => {
+                  const active = resolvedPlayback?.streamUrl === cand.streamUrl;
                   return (
                     <button
                       key={cand.id}
@@ -487,9 +493,10 @@ export const FullScreenNowPlayingModal: React.FC<{
                       {cand.provider.toUpperCase()} {cand.bitrateKbps ? `· ${cand.bitrateKbps}k` : ''}
                     </button>
                   );
-                })}
-              </div>
-            )}
+                  })}
+                </div>
+              );
+            })()}
           </div>
         )}
 
