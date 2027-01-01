@@ -69,7 +69,7 @@ const TIER_STYLES: Record<'common' | 'rare' | 'epic' | 'legendary', { border: st
 };
 
 const tierOf = (id: UnifiedGameId): 'common' | 'rare' | 'epic' | 'legendary' => {
-  const legendary: UnifiedGameId[] = ['racing3d', 'motiontv', 'soccerpong', 'headsoccer', 'sms3d'];
+  const legendary: UnifiedGameId[] = ['auraar', 'racing3d', 'motiontv', 'soccerpong', 'headsoccer', 'sms3d'];
   const epic: UnifiedGameId[] = ['pool', 'chess', 'poker', 'blackjack', 'penalty', 'pingpong', 'gyrobowling', 'gyrotennis', 'gyrolab'];
   const rare: UnifiedGameId[] = ['pinturillo', 'parchis', 'uno', 'chapas', 'hexgl', 'arkanoid', 'bomberman', 'tvtrivia'];
   if (legendary.includes(id)) return 'legendary';
@@ -116,6 +116,17 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   }, [activeCategory]);
 
   const gameCatalog: GameCatalogEntry[] = [
+    {
+      id: 'auraar',
+      category: 'arcade',
+      title: pickLang(lang, { es: 'AURA AR 3.0 PRO · Manos IA', ca: 'AURA AR 3.0 PRO · Mans IA', en: 'AURA AR 3.0 PRO · Hand AI' }),
+      meta: pickLang(lang, { es: '7 modos AR (Pintura Mandala, Cyber Slice, Neon Targets 60s, Magia, Gravedad 0 y Portales)', ca: '7 modes AR (Pintura Mandala, Cyber Slice, Neon Targets 60s, Màgia, Gravetat 0 i Portals)', en: '7 AR modes (Mandala Paint, Cyber Slice, Neon Targets 60s, Magic, Zero-G & Portals)' }),
+      playersHint: 'AR · 7 Modos',
+      accentBorder: 'hover:border-cyan-400/90',
+      backdropClass: 'from-[#041D2E] via-[#1B0B3B] to-[#0B1224]',
+      tier: 'legendary',
+      tags: ['AR', 'Cámara IA', 'Nuevo'],
+    },
     {
       id: 'motiontv',
       category: 'arcade',

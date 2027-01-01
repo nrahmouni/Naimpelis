@@ -218,6 +218,7 @@ export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
       selectedGame !== 'pingpong' &&
       selectedGame !== 'soccerpong' &&
       selectedGame !== 'motiontv' &&
+      selectedGame !== 'auraar' &&
       selectedGame !== 'gyrohockey' &&
       selectedGame !== 'gyrospace' &&
       selectedGame !== 'gyrobowling' &&
