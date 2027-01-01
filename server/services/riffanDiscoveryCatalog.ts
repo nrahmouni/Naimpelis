@@ -132,6 +132,23 @@ export function scoreDiscoveryItem(
 
 export async function searchDiscoveryCatalog(intent: DiscoveryIntent, limit = 48): Promise<DiscoveryCatalogItem[]> {
   if (!isPostgresReady()) return [];
+  const items = await searchDiscoveryCatalogStrict(intent, limit);
+  // MEJORA: fallback por keywords cuando el filtro estricto (que exige genero en PG)
+  // devuelve 0. Causa: la mayoria de filas de movies/series tienen genres = '[]'
+  // (sin enriquecer), asi que el EXISTS(...) sobre jsonb nunca matchea y las
+  // busquedas naturales ("ciencia ficcion tipo interstellar") terminaban en 0
+  // resultados. El fallback relaja el genero y busca por titulo/overview/keywords.
+  if (!items.length && intent.genres.length) {
+    const relaxed = await searchDiscoveryCatalogStrict(
+      { ...intent, genres: [] },
+      limit,
+    );
+    if (relaxed.length) return relaxed;
+  }
+  return items;
+}
+
+async function searchDiscoveryCatalogStrict(intent: DiscoveryIntent, limit = 48): Promise<DiscoveryCatalogItem[]> {
   const movieWanted = intent.mediaType !== 'tv';
   const seriesWanted = intent.mediaType !== 'movie';
   const items: DiscoveryCatalogItem[] = [];
