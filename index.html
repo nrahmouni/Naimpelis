@@ -41,6 +41,16 @@
     <link rel="dns-prefetch" href="https://www.gstatic.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Mejora 16 (oleada 2): dns-prefetch/preconnect a los hosts de stream
+         autorizados más frecuentes (patrones de STEALTH_CDN_HOST_PATTERNS en
+         server/utils/stealthHttpClient.ts). Solo DNS/TCP/TLS warm-up, sin
+         descargar nada: ahorra el handshake en el primer play de cada CDN. -->
+    <link rel="dns-prefetch" href="https://www.easybroadcast.io" />
+    <link rel="dns-prefetch" href="https://akamaized.net" />
+    <link rel="dns-prefetch" href="https://www.rtve.es" />
+    <link rel="dns-prefetch" href="https://www.atresplayer.com" />
+    <link rel="dns-prefetch" href="https://cdn.atresmedia.com" />
+    <link rel="dns-prefetch" href="https://www.tv5monde.com" />
     <!-- Fuentes críticas above the fold: WOFF2 latin de Manrope 800 (títulos display)
          y Plus Jakarta Sans 400 (texto base). Precargadas para eliminar el swap visible
          en el hero. El resto de pesos se descargan on-demand (todas llevan font-display:swap). -->

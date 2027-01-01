@@ -1,4 +1,17 @@
-import type { AiChatLiveStatus } from '../../shared/aichat.ts';
+// Inline local type: `shared/aichat.ts` was removed in commit 311e3d77
+// ("remove AICHAT ... completely") but this import was left behind, breaking
+// `tsc -p tsconfig.server.json`. Kept identical to the removed shared type.
+type AiChatLiveStatus =
+  | 'idle'
+  | 'queued'
+  | 'starting'
+  | 'online'
+  | 'degraded'
+  | 'offline'
+  | 'error'
+  | 'unconfigured'
+  | 'unknown'
+  | 'stopped';
 
 const KAGGLE_TPU_FREE_MODELS = new Set([
   'glm-5.3-flash',

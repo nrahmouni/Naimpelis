@@ -13,6 +13,13 @@ import {
 } from '../../extractors/httpHelpers.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import {
+  buildContentRangeHeader,
+  buildUnsatisfiableContentRangeHeader,
+  parseRangeHeader,
+  resolveEmbedRangeInterval,
+  type ParsedByteRange,
+} from './embedRangeSupport.ts';
 
 const SAFE_IMAGE_CONTENT_TYPES = new Set([
   'image/jpeg',
@@ -320,6 +327,16 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
       }
       runtimeMetrics.recordMediaRequest('embed');
 
+      // Improvement 14: parse the client Range header once. Invalid single-range
+      // headers get an early 416 (RFC 9110 §14.4) instead of being forwarded.
+      const clientRangeParsed = parseRangeHeader(req.headers.range);
+      if (clientRangeParsed?.kind === 'invalid') {
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('Content-Range', buildUnsatisfiableContentRangeHeader(null));
+        res.setHeader('Accept-Ranges', 'bytes');
+        return res.status(416).end();
+      }
+
       try {
         const parsedTarget = new URL(targetUrl);
         const refererHeader =
@@ -399,6 +416,64 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
           Referer: refererHeader,
         };
 
+        // Improvement 14 (Range/206 pass-through): when the client asks for a
+        // byte range on a media-ish target (.mp4/.ts/...), forward the Range
+        // header upstream verbatim and stream the upstream 206 response back
+        // with Content-Range + Content-Length + Accept-Ranges intact. The body
+        // is piped (zero-copy), never fully buffered in RAM. If the upstream
+        // ignores the Range and answers 200 full-body, we still advertise
+        // `Accept-Ranges: bytes` so players know seeking is possible, and the
+        // buffered fallback path below slices the already-downloaded body.
+        const wantsMediaRange =
+          Boolean(
+            clientRangeParsed &&
+              clientRangeParsed.kind !== 'absent' &&
+              req.method === 'GET'
+          ) &&
+          /\.(mp4|m4v|m4s|mkv|webm|mov|ts)(\?|$)/i.test(targetUrl);
+        if (wantsMediaRange) {
+          const rangeHeaderRaw = String(req.headers.range || '').trim();
+          const mediaHeaders: Record<string, string> = { ...getHeaders, Range: rangeHeaderRaw };
+          const abortCtrl2 = new AbortController();
+          const onClientClose2 = () => {
+            if (!res.writableEnded) abortCtrl2.abort();
+          };
+          req.once('close', onClientClose2);
+          res.once('finish', () => req.off('close', onClientClose2));
+          try {
+            const mediaUp = await streamingFetch(targetUrl, {
+              method: 'GET',
+              headers: mediaHeaders,
+              timeoutMs: 15_000,
+              signal: abortCtrl2.signal,
+            });
+            if ((mediaUp.status === 206 || mediaUp.status === 200) && mediaUp.body) {
+              applyProxyCorsHeaders(res, reqId);
+              res.status(mediaUp.status);
+              const upCt = mediaUp.headers.get('content-type');
+              if (upCt) res.setHeader('Content-Type', upCt);
+              const upCl = mediaUp.headers.get('content-length');
+              if (upCl) res.setHeader('Content-Length', upCl);
+              const upCr = mediaUp.headers.get('content-range');
+              if (upCr) res.setHeader('Content-Range', upCr);
+              res.setHeader(
+                'Accept-Ranges',
+                mediaUp.headers.get('accept-ranges') || 'bytes'
+              );
+              res.setHeader('Cache-Control', 'no-store');
+              const mediaStream = Readable.fromWeb(mediaUp.body as never);
+              mediaStream.on('error', () => {
+                if (!res.writableEnded) res.end();
+              });
+              mediaStream.pipe(res);
+              return;
+            }
+            void mediaUp.body?.cancel?.().catch(() => {});
+          } catch {
+            // streaming path failed → fall through to the buffered relay below
+          }
+        }
+
         let bodyBuf: Buffer = Buffer.alloc(0);
         let upstreamStatus = 0;
         let effectiveUrl = targetUrl;
@@ -426,11 +501,43 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
         if (req.method === 'HEAD' && upstreamStatus >= 200 && upstreamStatus < 400) {
           applyProxyCorsHeaders(res, reqId);
           if (upstreamCt) res.setHeader('Content-Type', upstreamCt);
+          if (req.headers.range) {
+            // Buffered full body already downloaded: slice locally (c) so the
+            // client still receives a correct 206 for its requested interval.
+            const parsedRange = parseRangeHeader(req.headers.range);
+            const total = bodyBuf.length;
+            const interval =
+              parsedRange && parsedRange.kind !== 'invalid' && parsedRange.kind !== 'absent'
+                ? resolveEmbedRangeInterval(parsedRange, total)
+                : null;
+            if (interval) {
+              const slice = bodyBuf.subarray(interval.start, interval.end + 1);
+              applyProxyCorsHeaders(res, reqId);
+              res.status(206);
+              res.setHeader('Content-Range', buildContentRangeHeader(interval.start, interval.end, total));
+              res.setHeader('Content-Length', String(slice.length));
+              res.setHeader('Accept-Ranges', 'bytes');
+              return res.end(slice);
+            }
+            if (parsedRange && parsedRange.kind !== 'absent') {
+              res.setHeader('Content-Range', buildUnsatisfiableContentRangeHeader(total));
+              res.setHeader('Accept-Ranges', 'bytes');
+              return res.status(416).end();
+            }
+          }
           return res.status(upstreamStatus).end();
         }
 
+        // Buffered relay fallback: if the media-range streaming path above did
+        // not serve the response, retry once WITHOUT Range (upstream answered
+        // 4xx/5xx on the ranged request or the streaming fetch failed), then
+        // slice the full body locally so the client still gets its 206.
+        const fallbackHeaders: Record<string, string> = { ...getHeaders };
+        if (clientRangeParsed && clientRangeParsed.kind !== 'absent') {
+          delete fallbackHeaders['Range'];
+        }
         if (!bodyBuf.length && req.method !== 'HEAD') {
-          const fb = await curlGetBufferWithStatus(targetUrl, getHeaders, 7).catch(() => ({
+          const fb = await curlGetBufferWithStatus(targetUrl, fallbackHeaders, 7).catch(() => ({
             buf: Buffer.alloc(0),
             status: 502,
           }));
@@ -438,7 +545,7 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
             bodyBuf = fb.buf;
             upstreamStatus = fb.status;
           } else {
-            const txtFb = await curlGetText(targetUrl, getHeaders, 7, true).catch(() => ({
+            const txtFb = await curlGetText(targetUrl, fallbackHeaders, 7, true).catch(() => ({
               text: '',
               effectiveUrl: targetUrl,
             }));
@@ -453,6 +560,29 @@ export function registerEmbedProxyRoutes(app: express.Express): void {
         if (!bodyBuf.length) {
           applyProxyCorsHeaders(res, reqId);
           return res.status(upstreamStatus >= 400 ? upstreamStatus : 502).send('Upstream error');
+        }
+
+        // (c) Upstream answered 200 full-body while the client asked for a
+        // Range: if the whole body is buffered here, slice the requested
+        // interval locally and answer a correct 206; otherwise advertise
+        // Accept-Ranges so players know seeking is possible.
+        if (req.method === 'GET' && clientRangeParsed && clientRangeParsed.kind !== 'absent') {
+          const total = bodyBuf.length;
+          const interval = resolveEmbedRangeInterval(clientRangeParsed, total);
+          if (interval) {
+            const slice = bodyBuf.subarray(interval.start, interval.end + 1);
+            applyProxyCorsHeaders(res, reqId);
+            res.status(206);
+            res.setHeader('Content-Range', buildContentRangeHeader(interval.start, interval.end, total));
+            res.setHeader('Content-Length', String(slice.length));
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Cache-Control', 'no-store');
+            return res.end(slice);
+          }
+          applyProxyCorsHeaders(res, reqId);
+          res.setHeader('Content-Range', buildUnsatisfiableContentRangeHeader(total));
+          res.setHeader('Accept-Ranges', 'bytes');
+          return res.status(416).end();
         }
 
         const headSnippet = bodyBuf.subarray(0, 512).toString('utf8');
