@@ -19,6 +19,16 @@ import { VictoryCelebrationOverlay } from './GameEffects';
 import { DualGyroQrPanel } from './racing/DualGyroQrPanel';
 import { fireVictoryConfetti } from './arcade/arcadeAnimations';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { loadGameProgress, saveGameProgress } from '../../games/saveProgress';
+import {
+  getLeaderboard,
+  submitScore,
+  resetLeaderboard,
+  type LeaderboardEntry,
+} from '../../games/leaderboard';
+import { useGameAudioMute } from '../../audio/useGameAudioMute';
+import { useGamePageVisibility } from '../../games/useGamePageVisibility';
+import { useGameInput } from '../../games/inputMapping';
 
 const Penalty3DViewport = lazyWithRetry(() =>
   import('./three/Penalty3DViewport').then((m) => ({ default: m.Penalty3DViewport }))
@@ -105,7 +115,22 @@ const EMPTY_GYRO: GyroControllerData = {
 };
 
 const BEST_SCORE_KEY = 'riffan_penalty_best_streak_v2';
+// Mejora 72: gameId para el sistema unificado de guardado (saveProgress) y récords (leaderboard).
+const PENALTY_GAME_ID = 'penalty';
 const TURN_SECONDS = 8.0;
+
+interface PenaltySaveState {
+  bestStreak: number;
+}
+
+function isPenaltySaveState(value: unknown): value is PenaltySaveState {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as PenaltySaveState).bestStreak === 'number' &&
+    Number.isFinite((value as PenaltySaveState).bestStreak)
+  );
+}
 
 function playPenaltySound(
   kind: 'kick' | 'goal' | 'save' | 'post' | 'whistle' | 'tick',
@@ -186,7 +211,8 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
   userName = 'Jugador',
 }) => {
 
-  const [muted, setMuted] = useState(false);
+  // Mejora 75: mute global persistente compartido entre todos los juegos.
+  const [muted, toggleMuted] = useGameAudioMute();
   const mutedRef = useRef(false);
   mutedRef.current = muted;
 
@@ -220,15 +246,23 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
   const [banner, setBanner] = useState<string | null>(null);
   const [winner, setWinner] = useState<TurnAttacker | null>(null);
   const [hasKickedOnce, setHasKickedOnce] = useState(false);
+  // Mejora 77: leaderboard local con top-10 y panel de récords.
+  const [records, setRecords] = useState<LeaderboardEntry[]>([]);
+  const [showRecords, setShowRecords] = useState(false);
   const powerFillRef = useRef<HTMLDivElement | null>(null);
   const powerLabelRef = useRef<HTMLSpanElement | null>(null);
+  // Mejora 72: bestStreak se restaura desde el save unificado (y migra del key legacy v2).
   const [bestStreak, setBestStreak] = useState<number>(() => {
+    const saved = loadGameProgress<PenaltySaveState>(PENALTY_GAME_ID, isPenaltySaveState);
+    if (saved) return Math.max(0, Math.floor(saved.data.bestStreak));
     try {
       return Number(localStorage.getItem(BEST_SCORE_KEY) || 0) || 0;
     } catch {
       return 0;
     }
   });
+  const bestStreakRef = useRef(bestStreak);
+  bestStreakRef.current = bestStreak;
 
   const gyroP1Ref = useRef<GyroControllerData>({ ...EMPTY_GYRO });
   const gyroP2Ref = useRef<GyroControllerData>({ ...EMPTY_GYRO });
@@ -281,6 +315,9 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
       spinAngle: 0,
     } as BallFlight,
   });
+
+  // Mejora 76: pausa automática del loop al ocultar la pestaña (sin dt gigante al volver).
+  const documentHiddenRef = useGamePageVisibility();
 
   // Connect WebSocket for 1P/2P phone pairing
   useEffect(() => {
@@ -556,16 +593,15 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
     triggerHaptic('light');
   }, []);
 
-  // Keyboard & 2P local controls
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+  // Mejora 78: entrada de teclado unificada vía mapeo central (useGameInput).
+  useGameInput({
+    onPress: (action) => {
       const st = stateRef.current;
-      if (e.code === 'KeyR') {
+      if (action === 'restart') {
         resetMatch();
         return;
       }
-      if (st.winner && (e.code === 'Enter' || e.code === 'Space')) {
-        e.preventDefault();
+      if (st.winner && (action === 'action' || action === 'p2action')) {
         resetMatch();
         return;
       }
@@ -573,77 +609,61 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
       const isCpuTurnToKick = matchModeRef.current === 'cpu' && st.attacker === 2;
 
-      // Keeper controls: J/K/L always work for defender in 2P, or Arrows when defending vs CPU
+      // Keeper controls: I/K/J/L always work for defender in 2P, or Arrows when defending vs CPU
       if (isCpuTurnToKick) {
-        if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-          e.preventDefault();
+        if (action === 'left') {
           lockKeeperDive(-1, true);
-        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-          e.preventDefault();
+        } else if (action === 'right') {
           lockKeeperDive(1, true);
-        } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'Enter' || e.code === 'Space') {
-          e.preventDefault();
+        } else if (action === 'up' || action === 'down' || action === 'p2action' || action === 'action') {
           lockKeeperDive(0, true);
         }
         return;
       }
 
-      // 2P Secret Keeper keys (J = left, K = center, L = right)
+      // 2P Secret Keeper keys (I = left, K = center, J = right)
       if (matchModeRef.current === '2p') {
-        if (e.code === 'KeyJ') {
-          e.preventDefault();
+        if (action === 'p2left') {
           lockKeeperDive(-1, false);
           return;
         }
-        if (e.code === 'KeyK') {
-          e.preventDefault();
+        if (action === 'p2down') {
           lockKeeperDive(0, false);
           return;
         }
-        if (e.code === 'KeyL') {
-          e.preventDefault();
+        if (action === 'p2right') {
           lockKeeperDive(1, false);
           return;
         }
       }
 
       // Striker Aiming + Curve (Q / E) + Kick (Enter / Space)
-      if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
-        e.preventDefault();
+      if (action === 'left') {
         st.aimX = Math.max(-0.96, st.aimX - 0.14);
-      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
-        e.preventDefault();
+      } else if (action === 'right') {
         st.aimX = Math.min(0.96, st.aimX + 0.14);
-      } else if (e.code === 'ArrowUp' || e.code === 'KeyW') {
-        e.preventDefault();
+      } else if (action === 'up') {
         st.aimY = Math.min(0.96, st.aimY + 0.12);
-      } else if (e.code === 'ArrowDown' || e.code === 'KeyS') {
-        e.preventDefault();
+      } else if (action === 'down') {
         st.aimY = Math.max(0.1, st.aimY - 0.12);
-      } else if (e.code === 'KeyQ') {
-        e.preventDefault();
+      } else if (action === 'curveLeft') {
         adjustCurve(-0.35);
-      } else if (e.code === 'KeyE') {
-        e.preventDefault();
+      } else if (action === 'curveRight') {
         adjustCurve(0.35);
-      } else if (e.code === 'Digit1') {
+      } else if (action === 'style1') {
         st.shotStyle = 'placed';
         setShotStyleUi('placed');
-      } else if (e.code === 'Digit2') {
+      } else if (action === 'style2') {
         st.shotStyle = 'power';
         setShotStyleUi('power');
-      } else if (e.code === 'Digit3') {
+      } else if (action === 'style3') {
         st.shotStyle = 'panenka';
         setShotStyleUi('panenka');
-      } else if (e.code === 'Enter' || e.code === 'Space') {
-        e.preventDefault();
+      } else if (action === 'action' || action === 'p2action') {
         executeKickWithRunup();
       }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [adjustCurve, executeKickWithRunup, lockKeeperDive, resetMatch]);
+    },
+  });
 
   // 60FPS Simulation Loop (3D WebGL viewport renders from stateRef)
   useEffect(() => {
@@ -652,6 +672,11 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
     const frame = (ts: number) => {
       rafId = window.requestAnimationFrame(frame);
+      // Mejora 76: pestaña oculta -> no simular (el countdown tampoco corre en segundo plano).
+      if (documentHiddenRef.current) {
+        prevTs = ts;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0.004, (ts - prevTs) / 1000));
       prevTs = ts;
       const nowMs = Date.now();
@@ -857,16 +882,19 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
             if (cur.winner) {
               setWinner(cur.winner);
               fireVictoryConfetti('gold');
+              // Mejora 77: registra el resultado en el leaderboard local (goles J1 en tanda).
+              submitScore(PENALTY_GAME_ID, cur.p1Score, userName);
               if (cur.winner === 1) {
-                setBestStreak((prev) => {
-                  const next = Math.max(prev, cur.p1Score);
-                  try {
-                    localStorage.setItem(BEST_SCORE_KEY, String(next));
-                  } catch {
-                    // ignore
-                  }
-                  return next;
-                });
+                const nextBest = Math.max(bestStreakRef.current, cur.p1Score);
+                bestStreakRef.current = nextBest;
+                setBestStreak(nextBest);
+                // Mejora 72: persiste el bestStreak con el sistema unificado de saves.
+                saveGameProgress<PenaltySaveState>(PENALTY_GAME_ID, { bestStreak: nextBest });
+                try {
+                  localStorage.setItem(BEST_SCORE_KEY, String(nextBest));
+                } catch {
+                  // ignore
+                }
               }
               return;
             }
@@ -887,7 +915,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
     rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [executeKickWithRunup, lockKeeperDive, sendControllerHaptic]);
+  }, [executeKickWithRunup, lockKeeperDive, sendControllerHaptic, documentHiddenRef]);
 
   const handleGoalClick = useCallback(
     (aimX: number, aimY: number) => {
@@ -995,9 +1023,23 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
             <Trophy className="w-3.5 h-3.5" /> {bestStreak}
           </span>
 
+          {/* Mejora 77: botón de récords locales (top-10) */}
           <button
             type="button"
-            onClick={() => setMuted((m) => !m)}
+            onClick={() => {
+              setRecords(getLeaderboard(PENALTY_GAME_ID));
+              setShowRecords((v) => !v);
+            }}
+            className="h-9 px-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+            title="Ver récords locales"
+          >
+            🏆
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={muted}
+            onClick={toggleMuted}
             className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] flex items-center justify-center cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
@@ -1282,7 +1324,7 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
               <div className="flex items-center gap-2">
                 {matchMode === '2p' && (
                   <div className="flex items-center gap-1 text-[11px] text-zinc-400">
-                    <span>Portero (J/K/L):</span>
+                    <span>Portero (I/K/J):</span>
                     <button
                       type="button"
                       onContextMenu={(e) => e.preventDefault()}
@@ -1323,6 +1365,37 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
           </>
         )}
       </div>
+
+      {showRecords && (
+        <div className="rounded-lg bg-[#10131e] border border-amber-400/30 p-3 space-y-2">
+          <div className="flex items-center justify-between text-xs font-black text-amber-200">
+            <span>🏆 Récords locales (goles en tanda)</span>
+            <button
+              type="button"
+              onClick={() => {
+                resetLeaderboard(PENALTY_GAME_ID);
+                setRecords([]);
+                setShowRecords(false);
+              }}
+              className="text-[11px] text-zinc-400 hover:text-rose-300 underline cursor-pointer"
+            >
+              Reiniciar récords
+            </button>
+          </div>
+          {records.length === 0 ? (
+            <p className="text-xs text-zinc-400">Aún no hay puntuaciones.</p>
+          ) : (
+            <ol className="space-y-1">
+              {records.map((entry, idx) => (
+                <li key={`${entry.date}-${idx}`} className="flex items-center justify-between text-xs text-zinc-200 tabular-nums">
+                  <span>#{idx + 1} {entry.player ? `· ${entry.player}` : ''}</span>
+                  <span className="font-black text-amber-300">{entry.score}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
 
       {showQrModal && (
         <DualGyroQrPanel

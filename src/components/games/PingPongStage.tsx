@@ -10,6 +10,17 @@ import { DualGyroQrPanel } from './racing/DualGyroQrPanel';
 import { PixiGameFxLayer, type PixiGameFxHandle } from './arcade/PixiGameFxLayer';
 import type { PingPong3DSnapshot } from './three/PingPong3DViewport';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { useGameAudioMute } from '../../audio/useGameAudioMute';
+import { useGamePageVisibility } from '../../games/useGamePageVisibility';
+import { useGameInput } from '../../games/inputMapping';
+import {
+  getLeaderboard,
+  submitScore,
+  resetLeaderboard,
+  type LeaderboardEntry,
+} from '../../games/leaderboard';
+
+const PING_PONG_GAME_ID = 'pingpong';
 
 const PingPong3DViewport = lazyWithRetry(() =>
   import('./three/PingPong3DViewport').then((m) => ({ default: m.PingPong3DViewport }))
@@ -77,9 +88,18 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
   const gyroP1Ref = useRef<GyroPadState>({ ...EMPTY_PAD_GYRO });
   const gyroP2Ref = useRef<GyroPadState>({ ...EMPTY_PAD_GYRO });
 
-  const [muted, setMuted] = useState(false);
+  // Mejora 75: mute global persistente compartido entre todos los juegos.
+  const [muted, toggleMuted] = useGameAudioMute();
   const mutedRef = useRef(false);
   mutedRef.current = muted;
+
+  // Mejora 76: pausa automática del loop rAF al ocultar la pestaña.
+  const documentHiddenRef = useGamePageVisibility();
+
+  // Mejora 77: leaderboard local con top-10 y panel de récords.
+  const [record, setRecord] = useState<number>(() => getLeaderboard(PING_PONG_GAME_ID)[0]?.score ?? 0);
+  const [showRecords, setShowRecords] = useState(false);
+  const [records, setRecords] = useState<LeaderboardEntry[]>([]);
 
   const [showQrModal, setShowQrModal] = useState(false);
   const [controllers, setControllers] = useState<
@@ -181,42 +201,33 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
     return () => unsub();
   }, [effectiveRoomId, userName]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const k = e.key;
-      if (k === 'ArrowLeft' || k === 'a' || k === 'A') keysRef.current.p1Left = true;
-      else if (k === 'ArrowRight' || k === 'd' || k === 'D') keysRef.current.p1Right = true;
-      else if (k === 'ArrowUp' || k === 'w' || k === 'W') keysRef.current.p1Up = true;
-      else if (k === 'ArrowDown' || k === 's' || k === 'S') keysRef.current.p1Down = true;
-      else if (k === ' ') {
-        keysRef.current.p1Smash = true;
-        e.preventDefault();
-      } else if (k === 'j' || k === 'J') keysRef.current.p2Left = true;
-      else if (k === 'l' || k === 'L') keysRef.current.p2Right = true;
-      else if (k === 'i' || k === 'I') keysRef.current.p2Up = true;
-      else if (k === 'k' || k === 'K') keysRef.current.p2Down = true;
-      else if (k === 'Enter') keysRef.current.p2Smash = true;
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      const k = e.key;
-      if (k === 'ArrowLeft' || k === 'a' || k === 'A') keysRef.current.p1Left = false;
-      else if (k === 'ArrowRight' || k === 'd' || k === 'D') keysRef.current.p1Right = false;
-      else if (k === 'ArrowUp' || k === 'w' || k === 'W') keysRef.current.p1Up = false;
-      else if (k === 'ArrowDown' || k === 's' || k === 'S') keysRef.current.p1Down = false;
-      else if (k === ' ') keysRef.current.p1Smash = false;
-      else if (k === 'j' || k === 'J') keysRef.current.p2Left = false;
-      else if (k === 'l' || k === 'L') keysRef.current.p2Right = false;
-      else if (k === 'i' || k === 'I') keysRef.current.p2Up = false;
-      else if (k === 'k' || k === 'K') keysRef.current.p2Down = false;
-      else if (k === 'Enter') keysRef.current.p2Smash = false;
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, []);
+  // Mejora 78: entrada de teclado unificada vía mapeo central (useGameInput).
+  useGameInput({
+    onPress: (action) => {
+      if (action === 'left') keysRef.current.p1Left = true;
+      else if (action === 'right') keysRef.current.p1Right = true;
+      else if (action === 'up') keysRef.current.p1Up = true;
+      else if (action === 'down') keysRef.current.p1Down = true;
+      else if (action === 'action') keysRef.current.p1Smash = true;
+      else if (action === 'p2left') keysRef.current.p2Left = true;
+      else if (action === 'p2right') keysRef.current.p2Right = true;
+      else if (action === 'p2up') keysRef.current.p2Up = true;
+      else if (action === 'p2down') keysRef.current.p2Down = true;
+      else if (action === 'p2action') keysRef.current.p2Smash = true;
+    },
+    onRelease: (action) => {
+      if (action === 'left') keysRef.current.p1Left = false;
+      else if (action === 'right') keysRef.current.p1Right = false;
+      else if (action === 'up') keysRef.current.p1Up = false;
+      else if (action === 'down') keysRef.current.p1Down = false;
+      else if (action === 'action') keysRef.current.p1Smash = false;
+      else if (action === 'p2left') keysRef.current.p2Left = false;
+      else if (action === 'p2right') keysRef.current.p2Right = false;
+      else if (action === 'p2up') keysRef.current.p2Up = false;
+      else if (action === 'p2down') keysRef.current.p2Down = false;
+      else if (action === 'p2action') keysRef.current.p2Smash = false;
+    },
+  });
 
   useEffect(() => {
     let rafId = 0;
@@ -310,6 +321,9 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
         pixiFxRef.current?.emitBurst(0.5, 0.45, p1Won ? 'victory' : 'goal', 32);
         playGameSfx(p1Won ? 'victory' : 'defeat', mutedRef.current);
         pushTargetTelemetry(p1Won ? 1 : 2, 120, 'pingpong_point', st.s1, st.s2, 0, true);
+        // Mejora 77: registra el resultado en el leaderboard local (goles J1).
+        const recorded = submitScore(PING_PONG_GAME_ID, st.s1, userName);
+        if (recorded) setRecord((prev) => Math.max(prev, st.s1));
         setFinishSummary({
           title: p1Won ? '🏆 ¡VICTORIA J1!' : '🏓 ¡VICTORIA J2!',
           sub: `${st.s1} - ${st.s2} · Rally ${st.rally} golpes`,
@@ -327,6 +341,12 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
     let lastHudPush = 0;
 
     const frame = (now: number) => {
+      // Mejora 76: al ocultar la pestaña no se simula (evita dt gigante y puntos perdidos).
+      if (documentHiddenRef.current) {
+        lastTs = now;
+        rafId = requestAnimationFrame(frame);
+        return;
+      }
       const dt = Math.min(0.032, Math.max(0.004, (now - lastTs) / 1000));
       lastTs = now;
 
@@ -501,7 +521,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [effectiveRoomId, resetNonce]);
+  }, [effectiveRoomId, resetNonce, documentHiddenRef, userName]);
 
   const j1Connected = controllers.some((c, i) => c.slot === 1 || (!c.slot && i === 0));
   const j2Connected = controllers.some((c, i) => c.slot === 2 || (!c.slot && i === 1));
@@ -570,6 +590,29 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
             <QrCode className="w-4 h-4" />
             <span>Mando Móvil 2P QR</span>
           </button>
+          {/* Mejora 77: récord + panel de récords locales (top-10). */}
+          {record > 0 && (
+            <button
+              type="button"
+              onClick={() => { setRecords(getLeaderboard(PING_PONG_GAME_ID)); setShowRecords((v) => !v); }}
+              className="text-[11px] sm:text-xs font-bold text-amber-300 tabular-nums inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/10 border border-amber-400/30 hover:bg-amber-400/20 min-h-9 cursor-pointer"
+              title={pickLang(lang, { es: 'Ver récords locales', ca: 'Veure rècords locals', en: 'View local records' })}
+            >
+              🏆 {record}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setRecords(getLeaderboard(PING_PONG_GAME_ID));
+              setShowRecords((v) => !v);
+            }}
+            className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
+            aria-label="Récords locales"
+            title={pickLang(lang, { es: 'Récords locales', ca: 'Rècords locals', en: 'Local records' })}
+          >
+            🏆
+          </button>
           <button
             type="button"
             onClick={() => setResetNonce((n) => n + 1)}
@@ -581,7 +624,7 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
           <button
             type="button"
             aria-pressed={muted}
-            onClick={() => setMuted((m) => !m)}
+            onClick={toggleMuted}
             className="min-w-11 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-zinc-200 cursor-pointer"
             aria-label="Sonido"
           >
@@ -691,6 +734,33 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
           DER ▶
         </button>
       </div>
+
+      {showRecords && (
+        <div className="rounded-lg bg-[#10131e] border border-amber-400/30 p-3 space-y-2">
+          <div className="flex items-center justify-between text-xs font-black text-amber-200">
+            <span>{pickLang(lang, { es: '🏆 Récords locales', ca: '🏆 Rècords locals', en: '🏆 Local records' })}</span>
+            <button
+              type="button"
+              onClick={() => { resetLeaderboard(PING_PONG_GAME_ID); setRecords([]); setRecord(0); setShowRecords(false); }}
+              className="text-[11px] text-zinc-400 hover:text-rose-300 underline cursor-pointer"
+            >
+              {pickLang(lang, { es: 'Reiniciar récords', ca: 'Reiniciar rècords', en: 'Reset records' })}
+            </button>
+          </div>
+          {records.length === 0 ? (
+            <p className="text-xs text-zinc-400">{pickLang(lang, { es: 'Aún no hay puntuaciones.', ca: 'Encara no hi ha puntuacions.', en: 'No scores yet.' })}</p>
+          ) : (
+            <ol className="space-y-1">
+              {records.map((entry, idx) => (
+                <li key={`${entry.date}-${idx}`} className="flex items-center justify-between text-xs text-zinc-200 tabular-nums">
+                  <span>#{idx + 1} {entry.player ? `· ${entry.player}` : ''}</span>
+                  <span className="font-black text-amber-300">{entry.score}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
 
       {showQrModal && (
         <DualGyroQrPanel

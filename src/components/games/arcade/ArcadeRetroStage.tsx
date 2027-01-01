@@ -27,6 +27,8 @@ import {
   preloadArcadeSprites,
 } from './arcadeSprites';
 import { PixiGameFxLayer, type PixiGameFxHandle } from './PixiGameFxLayer';
+// MEJORA 71: todos los stages 3D (three.js) se cargan vía React.lazy + lazyWithRetry;
+// el bundle principal no incluye three.js estáticamente.
 import { lazyWithRetry } from '../../../utils/lazyWithRetry';
 import type { HexGL3DSnapshot } from '../three/HexGL3DViewport';
 

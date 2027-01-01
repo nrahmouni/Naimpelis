@@ -286,6 +286,9 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
     const existingMember = room.participants.find((p) => p.id === userId);
     room.participants = room.participants.filter((p) => p.id !== userId);
 
+    // MEJORA 74: la reconexión ya está implementada (JOIN_ROOM re-asocia participante
+    // preservando joinedAt y rol; roomDisconnectHandler tiene grace timer de forfeit
+    // vía POOL_DISCONNECT_GRACE_MS antes de dar el punto perdido).
     room.participants.push({
       id: userId,
       name: userName,
