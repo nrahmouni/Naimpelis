@@ -11,7 +11,7 @@ import {
   type CanonicalLinkInput,
 } from '../shared/dedicatedRoutes';
 import { getDynamicProviderSummaryById } from '../hooks/useXtreamProvidersCatalog';
-import { extractValidTmdbId } from '../shared/universalSearch';
+import { openCatalogSeries } from '../utils/openCatalogSeries';
 import { useAppStore } from '../store/useAppStore';
 import { isOwnerFullAccessEmail } from '../shared/adminAccess';
 import { EntryHomeScreen } from './EntryHomeScreen';
@@ -470,39 +470,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             store.setRequestedSeriesModal(null);
             store.setRequestedMovieModal(movieItem);
           }}
-          onOpenSeriesPage={(seriesItem) => {
-            const store = useAppStore.getState();
-            const resolvedTmdbId = extractValidTmdbId(seriesItem);
-            if (resolvedTmdbId > 0) {
-              store.setRequestedMovieModal(null);
-              store.setRequestedSeriesModal({
-                series: { ...seriesItem, tmdbId: resolvedTmdbId, mediaType: 'tv' },
-                season: seriesItem.seasonNumber || 1,
-              });
-              return;
-            }
-            if (seriesItem.xtreamProviderId && seriesItem.xtreamSeriesId) {
-              store.setRequestedMovieModal(null);
-              store.setRequestedSeriesModal(null);
-              store.setRequestedProviderSeriesModal({
-                id: seriesItem.id,
-                seriesId: seriesItem.xtreamSeriesId,
-                providerId: seriesItem.xtreamProviderId,
-                name: seriesItem.title,
-                providerName: seriesItem.platform || 'Servidor VIP',
-                categoryId: '',
-                categoryName: seriesItem.genres?.[0] || 'Series',
-                poster: seriesItem.poster,
-                rating: seriesItem.rating,
-                year: seriesItem.year,
-                plot: seriesItem.overview,
-                ...(seriesItem.tmdbId ? { tmdbId: String(seriesItem.tmdbId) } : {}),
-              });
-              return;
-            }
-            store.setRequestedSeriesModal(null);
-            store.setRequestedMovieModal(seriesItem);
-          }}
+          onOpenSeriesPage={openCatalogSeries}
           onOpenDesignSystem={() => setShowDesignSystem(true)}
           onChangeLang={setLang}
           onPlayChannel={(ch) => {

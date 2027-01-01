@@ -1,3 +1,4 @@
+import { openDirectProvider } from '../../utils/openCatalogSeries';
 /**
  * @module GlobalVodModals
  * @description Single cross-world host for MediaDetailsModal (movies) and
@@ -438,6 +439,11 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
     setRequestedSeriesModal(null);
   }, [setRequestedSeriesModal]);
 
+  const seed = requestedSeriesModal?.series;
+  const directProvider = seed && 'xtreamProviderId' in seed && seed.xtreamProviderId && seed.xtreamSeriesId
+    ? { name: seed.platform || seed.xtreamProviderId, open: () => openDirectProvider(seed) }
+    : undefined;
+
   const hasActiveVodModal = Boolean(
     requestedMovieModal ||
       requestedSeriesModal ||
@@ -577,6 +583,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
 
       {(selectedSeries || loadingSeriesDetails) && (
       <SeriesEpisodePickerModal
+        directProvider={directProvider}
         lang={lang}
         selectedSeries={selectedSeries}
         highlightedEpisodeNumber={highlightedEpisodeNumber}

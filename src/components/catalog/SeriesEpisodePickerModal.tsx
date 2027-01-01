@@ -59,6 +59,7 @@ interface SeriesEpisodePickerModalProps {
   watchHistory: WatchHistoryItem[];
   isBookmarked: (item: CatalogMovie) => boolean;
   onBack: () => void;
+  directProvider?: { name: string; open: () => void };
   onCloseAll: () => void;
   onSeriesModalLangChange: (code: string) => void;
   onOpenSeriesDetails: (
@@ -96,6 +97,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
   watchHistory,
   isBookmarked,
   onBack,
+  directProvider,
   onCloseAll,
   onSeriesModalLangChange,
   onOpenSeriesDetails,
@@ -450,6 +452,21 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
           ref={episodeListScrollRef}
           className="rtv-episode-scroll flex-1 overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4 space-y-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] custom-scrollbar"
         >
+          <div className="flex items-center justify-between gap-3 text-xs text-zinc-300">
+            <span>
+              {pickLang(lang, {
+                es: 'Elige un episodio para buscar fuentes en',
+                ca: 'Tria un episodi per cercar fonts a',
+                en: 'Choose an episode to search for sources on',
+              })} Movidy · SeriesMetro · Gnula
+            </span>
+            {directProvider && (
+              <button type="button" onClick={directProvider.open}
+                className="min-h-11 shrink-0 max-w-[45%] rounded-xl bg-white/10 px-3 font-semibold text-white hover:bg-white/15">
+                {pickLang(lang, { es: 'Abrir', ca: 'Obre', en: 'Open' })} {directProvider.name}
+              </button>
+            )}
+          </div>
           {loadingSeriesDetails ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
               {Array.from({ length: 6 }).map((_, idx) => (
