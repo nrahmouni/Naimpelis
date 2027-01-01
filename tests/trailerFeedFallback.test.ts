@@ -1,5 +1,9 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, expect, it as test } from 'vitest';
+const assert = {
+  equal: (a: unknown, b: unknown, msg?: string) => expect(a, msg).toBe(b),
+  ok: (v: unknown, msg?: string) => expect(v, msg).toBeTruthy(),
+  notEqual: (a: unknown, b: unknown, msg?: string) => expect(a, msg).not.toBe(b),
+} as const;
 import {
   scoreYoutubeTrailerCandidate,
   selectFallbackCatalogPool,
@@ -124,14 +128,13 @@ test('selectFallbackCatalogPool filters by mediaType, category, and deduplicates
   assert.ok(actionMovies.every((m) => m.title.startsWith('Action')));
 });
 
-test('removed Especial 29N routes resolve to notFound while CineStudio and Trailers remain active', () => {
+test('removed Especial 29N, CineStudio, ReelsStudio and Sculta routes resolve to notFound while Trailers remain active', () => {
   assert.equal(parseAppRoute('/elecciones-29n').kind, 'notFound');
   assert.equal(parseAppRoute('/pactometro').kind, 'notFound');
   assert.equal(parseAppRoute('/especial-29n').kind, 'notFound');
-
-  const cineStudio = parseAppRoute('/cinestudio');
-  assert.equal(cineStudio.kind, 'world');
-  if (cineStudio.kind === 'world') assert.equal(cineStudio.world, 'cinestudio');
+  assert.equal(parseAppRoute('/cinestudio').kind, 'notFound');
+  assert.equal(parseAppRoute('/reelsstudio').kind, 'notFound');
+  assert.equal(parseAppRoute('/sculta').kind, 'notFound');
 
   const trailers = parseAppRoute('/trailers');
   assert.equal(trailers.kind, 'world');

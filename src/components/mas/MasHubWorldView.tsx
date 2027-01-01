@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Bot,
   Box,
-  Clapperboard,
   Banknote,
   Download,
   Gamepad2,
@@ -20,7 +19,6 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
-import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
@@ -173,21 +171,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       accentBorder: 'hover:border-sky-400/60',
     },
     {
-      id: 'cinestudio',
-      title: 'CineStudio Pro',
-      subtitle: pickLang(lang, {
-        es: 'Analiza películas, edita escenas y exporta MP4 + ZIP',
-        ca: 'Analitza pel·lícules, edita escenes i exporta MP4 + ZIP',
-        en: 'Analyze movies, edit tracks & export MP4 + ZIP',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-[#9146FF]/18 border border-[#9146FF]/35 flex items-center justify-center text-[#C4B5FD] shrink-0">
-          <Clapperboard className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-[#9146FF]/60',
-    },
-    {
       id: 'moneyprinter',
       title: 'MoneyPrinter Turbo',
       subtitle: pickLang(lang, {
@@ -216,21 +199,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-violet-400/60',
-    },
-    {
-      id: 'reelsstudio',
-      title: 'ReelsStudio',
-      subtitle: pickLang(lang, {
-        es: 'Estudio 9:16 gratuito: HyperFrames, FFmpeg, Whisper y Edge TTS',
-        ca: 'Estudi 9:16 gratuït: HyperFrames, FFmpeg, Whisper i Edge TTS',
-        en: 'Free 9:16 studio: HyperFrames, FFmpeg, Whisper & Edge TTS',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
-          <Clapperboard className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-emerald-400/60',
     },
     {
       id: 'world2code',
@@ -265,24 +233,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   ];
 
   const deviceAndSystemActions = [
-    {
-      id: 'cinestudio-pro-launch',
-      title: pickLang(lang, {
-        es: 'CineStudio Pro · Nuevo Montaje',
-        ca: 'CineStudio Pro · Nou Muntatge',
-        en: 'CineStudio Pro · New Edit',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Timeline multipista, voz neural, karaoke .ass y descarga HD',
-        ca: 'Timeline multipista, veu neural, karaoke .ass i descàrrega HD',
-        en: 'Multi-track timeline, neural TTS, karaoke captions & HD MP4',
-      }),
-      icon: <Sparkles className="w-5 h-5 text-[#C4B5FD]" />,
-      onClick: () => {
-        useCineStudioStore.getState().setSeedMovie(null);
-        onSelectWorld('cinestudio');
-      },
-    },
     {
       id: 'smarttv',
       title: pickLang(lang, {

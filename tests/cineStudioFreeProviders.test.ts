@@ -2,10 +2,10 @@ import {durationValidScript} from './cineStudioScriptFixture';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   assertFreeFallbackModel,
+  cineStudioFreeCascadeChat,
   listFreeCascadeAttempts,
   resetOvhAnonymousRateLimitForTests,
 } from '../server/services/cineStudioFallbackAi';
-import { generateTokenLabStudioScript } from '../server/services/cineStudioTokenLab';
 
 import {
   freeTtsCacheKey,
@@ -70,7 +70,7 @@ afterEach(() => {
 
 it('lists the expanded free cascade in the required order and skips missing keys', () => {
   clearEnv();
-  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd');
+  vi.stubEnv('AMD_TOKENLAB_API_KEY', 'amd');
   vi.stubEnv('REQUESTY_API_KEY', 'rq');
   vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'acct');
   vi.stubEnv('CLOUDFLARE_API_TOKEN', 'cf');
@@ -100,7 +100,7 @@ it('puts Kaggle TPU first, then NVIDIA, Groq, Cloudflare and AMD, and skips Samb
   vi.stubEnv('GROQ_API_KEY', 'gq');
   vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'acct');
   vi.stubEnv('CLOUDFLARE_API_TOKEN', 'cf');
-  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd');
+  vi.stubEnv('AMD_TOKENLAB_API_KEY', 'amd');
   vi.stubEnv('SAMBANOVA_API_KEY', 'samba');
   expect(listFreeCascadeAttempts().map((attempt) => attempt.provider)).toEqual([
     'kaggle-tpu',
@@ -128,6 +128,7 @@ it('enforces Requesty, Kilo and Vaaya free-only model guards', () => {
 it('never sends an Authorization header to OVHcloud anonymous fallback', async () => {
   const script = durationValidScript();
   clearEnv();
+  vi.stubEnv('RIFFAN_AI_GATEWAY_ENABLED', 'false');
   vi.stubEnv('OVHCLOUD_ANON_ENABLED', 'true');
   const upstream = vi.fn(async (_url: string, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
@@ -135,7 +136,14 @@ it('never sends an Authorization header to OVHcloud anonymous fallback', async (
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: script } }] });
   });
   vi.stubGlobal('fetch', upstream);
-  expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
+  const res = await cineStudioFreeCascadeChat({
+    messages: [{ role: 'user', content: 'Genera un guion' }],
+    maxTokens: 600,
+    timeoutMs: 5000,
+    signal: new AbortController().signal,
+    skipAmd: true,
+  });
+  expect(res.text).toBe(script);
   expect(String(upstream.mock.calls[0][0])).toContain('oai.endpoints.kepler.ai.cloud.ovh.net');
 });
 

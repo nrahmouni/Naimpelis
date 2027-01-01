@@ -123,23 +123,6 @@ export const RiffanWatchlistIcon: React.FC<RiffanNavIconProps> = ({ filled = fal
   </svg>
 );
 
-/** Director slate + diagonal broadcast blade for CineStudio */
-export const RiffanStudioIcon: React.FC<RiffanNavIconProps> = ({ filled = false, ...props }) => (
-  <svg {...baseProps} {...props}>
-    <rect
-      x="3.25"
-      y="8.75"
-      width="17.5"
-      height="11.5"
-      rx="2.5"
-      fill={filled ? 'currentColor' : 'none'}
-      fillOpacity={filled ? 0.16 : 0}
-    />
-    <path d="M3.5 8.75L19.75 4.75L20.5 8.25L4.25 12.25" />
-    <path d="M8.5 7.5L10.5 10.5M14 6.1L16 9.1" />
-  </svg>
-);
-
 /** Dual-user watch party ring */
 export const RiffanPartyIcon: React.FC<RiffanNavIconProps> = ({ filled = false, ...props }) => (
   <svg {...baseProps} {...props}>
@@ -162,7 +145,6 @@ export type RiffanSubBrandId =
   | 'deportes'
   | 'music'
   | 'games'
-  | 'cinestudio'
   | 'rbtv'
   | 'youtube';
 
@@ -194,11 +176,6 @@ const SUB_BRAND_META: Record<
     name: 'GAMES',
     accentClass: 'text-[#F9A8D4]',
     hairlineClass: 'bg-[#EC4899]',
-  },
-  cinestudio: {
-    name: 'CINESTUDIO',
-    accentClass: 'text-[#FCD34D]',
-    hairlineClass: 'bg-[#F59E0B]',
   },
   rbtv: {
     name: 'RBTV+',

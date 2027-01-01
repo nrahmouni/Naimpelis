@@ -29,7 +29,6 @@ import {
   RiffanMusicIcon,
   RiffanPartyIcon,
   RiffanSportsIcon,
-  RiffanStudioIcon,
   RiffanTvIcon,
   RiffanWatchlistIcon,
   type RiffanNavIconProps as RiffanIconProps,
@@ -44,8 +43,6 @@ export type ClipboxTabKey =
   | 'music'
   | 'trailers'
   | 'juegos'
-  | 'cinestudio'
-  | 'reelsstudio'
   | 'moneyprinter'
   | 'cinetic'
   | 'aichat'
@@ -68,8 +65,6 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'trailers') return 'trailers';
   if (activeWorld === 'juegos') return 'juegos';
-  if (activeWorld === 'cinestudio') return 'cinestudio';
-  if (activeWorld === 'reelsstudio') return 'reelsstudio';
   if (activeWorld === 'moneyprinter') return 'moneyprinter';
   if (activeWorld === 'cinetic') return 'cinetic';
   if (activeWorld === 'aichat') return 'aichat';
@@ -287,26 +282,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
 
         {/* Zone 3: Consolidated Glass Search, Optional Watch Party & Profile */}
         <div className="rtv-head-tools flex items-center gap-1.5 shrink-0">
-          {isOwner && onSelectTab && (
-            <a
-              href={tabHref('cinestudio')}
-              data-testid="header-cinestudio"
-              data-tv-focusable="true"
-              aria-label="CineStudio"
-              title="CineStudio"
-              aria-current={activeTab === 'cinestudio' ? 'page' : undefined}
-              onClick={e => {
-                if (!shouldHandleNavigation(e)) return;
-                e.preventDefault();
-                triggerHaptic('light');
-                onSelectTab('cinestudio');
-              }}
-              className="rtv-header-studio items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RiffanStudioIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>CineStudio</span>
-            </a>
-          )}
           {onOpenSala && (
             <button
               type="button"
@@ -502,18 +477,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   }> = [
     ...(isOwner
       ? [
-          {
-            world: 'cinestudio' as const,
-            label: 'CineStudio',
-            subtitle: pickLang(lang, { es: 'Crea vídeos y clips de películas', ca: 'Crea vídeos i clips de pel·lícules', en: 'Create movie videos and clips' }),
-            Icon: RiffanStudioIcon,
-          },
-          {
-            world: 'reelsstudio' as const,
-            label: 'ReelsStudio',
-            subtitle: pickLang(lang, { es: 'Crea reels verticales', ca: 'Crea reels verticals', en: 'Create vertical reels' }),
-            Icon: Clapperboard,
-          },
           {
             world: 'moneyprinter' as const,
             label: 'MoneyPrinter Turbo',
@@ -785,7 +748,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
   const items = useMemo<
     Array<{
-      id: 'inicio' | 'peliculas' | 'tv' | 'futbol' | 'music' | 'cinestudio';
+      id: 'inicio' | 'peliculas' | 'tv' | 'futbol' | 'music';
       label: string;
       Icon: React.FC<RiffanIconProps>;
     }>
@@ -795,16 +758,13 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
       { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
       { id: 'tv', label: 'TV', Icon: RiffanTvIcon },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
-      ...(isOwner
-        ? [{ id: 'cinestudio' as const, label: 'CineStudio', Icon: RiffanStudioIcon }]
-        : [{ id: 'music' as const, label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: RiffanMusicIcon }]),
+      { id: 'music' as const, label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: RiffanMusicIcon },
     ],
     [lang, isOwner]
   );
 
   const isMoreSectionActive =
     moreOpen ||
-    activeTab === 'reelsstudio' ||
     activeTab === 'moneyprinter' ||
     activeTab === 'cinetic' ||
     activeTab === 'aichat' ||
@@ -832,16 +792,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   }> = [
     ...(isOwner
       ? [
-          {
-            id: 'reelsstudio' as const,
-            label: 'ReelsStudio',
-            subtitle: pickLang(lang, {
-              es: 'Crea y edita reels verticales 9:16',
-              ca: 'Crea i edita reels verticals 9:16',
-              en: 'Create and edit vertical 9:16 reels',
-            }),
-            Icon: Clapperboard,
-          },
           {
             id: 'moneyprinter' as const,
             label: 'MoneyPrinter Turbo',

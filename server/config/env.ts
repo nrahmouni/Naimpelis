@@ -126,12 +126,6 @@ export interface AppEnvironmentConfig {
   googleClientSecret: string;
   googleRedirectUri: string;
   cineMaxConcurrentRenders: number;
-  cineStudioWorkDir: string;
-  cineSceneConcurrency: number;
-  cineTtsConcurrency: number;
-  cinePartConcurrency: number;
-  cineFastCamera: boolean;
-  cineDeepQc: boolean;
   cineFfmpegThreads: number;
   whisperEnabled: boolean;
   whisperProvider: 'http' | 'local' | 'auto';
@@ -271,26 +265,9 @@ export const ENV: AppEnvironmentConfig = {
       (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : '')
   ).trim(),
   cineMaxConcurrentRenders: Math.max(1, Math.min(4, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
-  cineStudioWorkDir: String(process.env.CINESTUDIO_WORK_DIR || '').trim(),
-  cineSceneConcurrency: Math.max(
-    1,
-    Math.min(
-      4,
-      Number(process.env.CINESTUDIO_SCENE_CONCURRENCY) ||
-        Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2)))
-    )
-  ),
-  cineTtsConcurrency: Math.max(1, Math.min(8, Number(process.env.CINESTUDIO_TTS_CONCURRENCY) || 5)),
-  cinePartConcurrency: Math.max(1, Math.min(4, Number(process.env.CINESTUDIO_PART_CONCURRENCY) || 2)),
-  cineFastCamera: !['0', 'false', 'off'].includes(
-    String(process.env.CINESTUDIO_FAST_CAMERA || '1').trim().toLowerCase()
-  ),
-  cineDeepQc: ['1', 'true', 'on'].includes(
-    String(process.env.CINESTUDIO_DEEP_QC || '0').trim().toLowerCase()
-  ),
   cineFfmpegThreads: Math.max(
     1,
-    Math.min(8, Number(process.env.CINESTUDIO_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
+    Math.min(8, Number(process.env.CINE_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
   ),
   whisperEnabled: ['1', 'true', 'yes', 'on'].includes(
     String(process.env.WHISPER_ENABLED || 'false').trim().toLowerCase()

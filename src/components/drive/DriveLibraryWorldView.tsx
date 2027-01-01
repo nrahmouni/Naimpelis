@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
-  Clapperboard,
   CloudUpload,
   ExternalLink,
   Film,
@@ -13,7 +12,6 @@ import {
   RefreshCw,
   Share2,
   ShieldAlert,
-  Sparkles,
   Trash2,
   Trophy,
   Tv,
@@ -25,7 +23,6 @@ import type {
   DriveLibraryItem,
   RiffanDriveFolderKind,
 } from '../../services/googleDriveService';
-import { useAppStore } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
@@ -314,40 +311,6 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
         </div>
       )}
 
-      <section className="grid grid-cols-1 gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('medium');
-            useAppStore.getState().setActiveWorld('cinestudio');
-          }}
-          className="rounded-2xl bg-gradient-to-br from-[#9146FF]/22 via-[#0D101B] to-[#38BDF8]/18 hover:from-[#9146FF]/32 border border-[#9146FF]/50 p-4 text-left flex items-center justify-between gap-3 cursor-pointer transition-all"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <span className="w-11 h-11 rounded-xl bg-[#9146FF]/25 border border-[#A78BFA]/45 text-[#E9D5FF] flex items-center justify-center shrink-0">
-              <Clapperboard className="w-5 h-5" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm font-extrabold text-white truncate">
-                {pickLang(lang, {
-                  es: 'CineStudio Pro · Editor de Pelis y Resúmenes',
-                  ca: 'CineStudio Pro · Editor de Pel·lícules i Resums',
-                  en: 'CineStudio Pro · Movie & Recap Editor',
-                })}
-              </h3>
-              <p className="text-xs text-zinc-300 truncate">
-                {pickLang(lang, {
-                  es: 'Timeline multipista, locución neural, karaoke .ass y descarga MP4/ZIP',
-                  ca: 'Timeline multipista, locució neural, karaoke .ass i descàrrega MP4/ZIP',
-                  en: 'Multi-track timeline, neural narration, karaoke .ass & MP4/ZIP download',
-                })}
-              </p>
-            </div>
-          </div>
-          <Sparkles className="w-5 h-5 text-[#38BDF8] shrink-0" />
-        </button>
-      </section>
-
       {uploads.some((u) => u.status === 'uploading' || u.status === 'error') && (
         <section className="rounded-2xl bg-[#0D0F16] border border-white/12 p-4 space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
@@ -458,9 +421,9 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
               </p>
               <p className="text-xs text-zinc-400 max-w-md mx-auto">
                 {pickLang(lang, {
-                  es: 'Cuando marques un gol, compiles un resumen de partido o exportes un proyecto desde CineStudio Pro, podrás guardarlo aquí en un clic.',
-                  ca: 'Quan marquis un gol, compilis un resum de partit o exportis un projecte des de CineStudio Pro, podràs desar-lo aquí en un clic.',
-                  en: 'When you clip a goal, compile a match recap, or export a project from CineStudio Pro, you can save it here in one click.',
+                  es: 'Cuando marques un gol o compiles un resumen de partido, podrás guardarlo aquí en un clic.',
+                  ca: 'Quan marquis un gol o compilis un resum de partit, podràs desar-lo aquí en un clic.',
+                  en: 'When you clip a goal or compile a match recap, you can save it here in one click.',
                 })}
               </p>
             </div>

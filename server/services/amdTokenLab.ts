@@ -30,7 +30,7 @@ export function amdTokenLabRequestsPerMinute(): number {
 }
 
 function apiKey(): string | undefined {
-  return process.env.AMD_TOKENLAB_API_KEY?.trim() || process.env.CINESTUDIO_TOKENLAB_API_KEY?.trim();
+  return process.env.AMD_TOKENLAB_API_KEY?.trim();
 }
 export function hasAmdTokenLab(): boolean {
   return Boolean(apiKey());

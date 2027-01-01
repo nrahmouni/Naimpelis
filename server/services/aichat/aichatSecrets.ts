@@ -23,7 +23,7 @@ export function envFlagDefaultOn(name: string): boolean {
 }
 
 export function amdTokenLabApiKey(): string {
-  return envValue('AMD_TOKENLAB_API_KEY') || envValue('AMD_TOKEN_LAB_API_KEY') || envValue('CINESTUDIO_TOKENLAB_API_KEY');
+  return envValue('AMD_TOKENLAB_API_KEY') || envValue('AMD_TOKEN_LAB_API_KEY');
 }
 
 export function redactSecrets(raw: unknown, extraSecrets: string[] = []): string {
@@ -51,7 +51,6 @@ export function collectConfiguredSecrets(): string[] {
     'CLOUDFLARE_ACCOUNT_ID',
     'AMD_TOKENLAB_API_KEY',
     'AMD_TOKEN_LAB_API_KEY',
-    'CINESTUDIO_TOKENLAB_API_KEY',
     'FREEAI_API_KEY',
     'AMD_TOKEN_FACTORY_API_KEY',
     'RIFFAN_ORNITH_API_KEY',

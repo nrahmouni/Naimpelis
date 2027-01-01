@@ -30,7 +30,6 @@ import {
   type MovieRecapStageKey,
 } from '../../store/useDriveStore';
 import { useAppStore } from '../../store/useAppStore';
-import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
 import { triggerHaptic } from '../../utils/haptics';
@@ -521,20 +520,6 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                const targetSeed = selectedMovie || seedMovie || null;
-                useCineStudioStore.getState().setSeedMovie(targetSeed);
-                closeModal();
-                useAppStore.getState().setActiveWorld('cinestudio');
-              }}
-              className="h-9 px-3 rounded-xl bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#A78BFA]/45 text-xs font-bold text-[#E9D5FF] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#38BDF8]" />
-              <span>{t('Editor Pro NLE', 'Pro NLE Editor')}</span>
-            </button>
             <button
               type="button"
               onClick={closeModal}

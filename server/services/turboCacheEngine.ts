@@ -1,11 +1,19 @@
 /**
  * Bounded L1 LRU cache and stampede-safe single-flight coalescing engine for TurboStream.
+ *
+ * El coalescing de cargas en vuelo se delega en `SingleFlight` (server/utils/singleFlight.ts),
+ * la utilidad genérica del patrón Map<string, Promise<T>> + limpieza en finally. TurboCache
+ * conserva encima su semántica específica: AbortController de líder por carga, conteo de
+ * waiters para abortar cargas huérfanas cuando TODOS los consumidores abortan, y métricas
+ * (hitRatio, evictions, rejections).
  * - Strictly enforces hard byte and entry caps (zero unbounded RAM growth).
  * - Differentiates live (short adaptive TTL) vs VOD (longer TTL) manifests & init segments.
  * - Aligns entry TTL with sealed ticket expiration so cached playlists never outlive their tickets.
  * - Cancels in-flight upstream leader fetches automatically when ALL consumers abort.
  * - Retains optional non-secret metadata (e.g. initMapPath, firstSegmentPath) alongside cached entries.
  */
+
+import { SingleFlight } from '../utils/singleFlight.ts';
 
 export type TurboCacheResourceType = 'master' | 'live-playlist' | 'vod-playlist' | 'init-segment';
 
@@ -72,6 +80,12 @@ export class TurboCacheEngine {
   private readonly ttlByType: Record<TurboCacheResourceType, number>;
   private readonly entries = new Map<string, TurboCacheEntry>();
   private readonly inFlight = new Map<string, InFlightLoad>();
+  /**
+   * Single-flight genérico compartido por clave. Los rechazos se borran
+   * (deleteOnReject, default) y sin TTL para que el siguiente intento reintente
+   * la carga upstream; TurboCache gestiona encima waiters/abort en inFlight.
+   */
+  private readonly flights = new SingleFlight<TurboCacheEntry>();
   private bytesUsed = 0;
   private hits = 0;
   private misses = 0;
@@ -261,18 +275,18 @@ export class TurboCacheEngine {
       throw new Error('Closed');
     }
 
-    const existing = this.inFlight.get(key);
-    if (existing) {
-      this.coalescedWaiters++;
-      existing.waiters++;
-      const entry = await this.awaitWaiter(existing, options.signal);
-      return { entry, cacheState: 'coalesced' };
-    }
-
     const leaderCtrl = new AbortController();
-    let recordRef: InFlightLoad | null = null;
+    // La factory corre de forma síncrona dentro de flights.run cuando esta
+    // llamada lanza la carga (líder); factoryRan lo confirma tras el call.
+    let factoryRan = false;
 
-    const loadPromise = (async (): Promise<TurboCacheEntry> => {
+    // Single-flight genérico (server/utils/singleFlight.ts): comparte la promesa
+    // en vuelo por clave, limpia la entrada al asentarse y nunca filtra
+    // unhandled rejections. TurboCache conserva encima su semántica específica:
+    // el AbortController de líder y el conteo de waiters que aborta cargas
+    // huérfanas cuando TODOS los consumidores desconectan.
+    const loadPromise = this.flights.run(key, async (): Promise<TurboCacheEntry> => {
+      factoryRan = true;
       const loaded = await loader(leaderCtrl.signal);
       const now = Date.now();
       const ttlMs = loaded.ttlMs ?? this.ttlByType[loaded.resourceType];
@@ -290,24 +304,33 @@ export class TurboCacheEngine {
         this.set(key, { ...loaded, ttlMs, now });
       }
       return entry;
-    })().finally(() => {
-      if (recordRef && this.inFlight.get(key) === recordRef) {
-        this.inFlight.delete(key);
-      }
     });
 
-    // Attach silent catch handler so orphan leader aborts never cause unhandled rejections
-    loadPromise.catch(() => undefined);
-    const record: InFlightLoad = {
-      promise: loadPromise,
-      controller: leaderCtrl,
-      waiters: 1,
-    };
-    recordRef = record;
-    this.inFlight.set(key, record);
+    if (factoryRan) {
+      // Líder: esta llamada lanzó la carga upstream y registra su record para
+      // el conteo de waiters y los aborts de cargas huérfanas.
+      const record: InFlightLoad = {
+        promise: loadPromise,
+        controller: leaderCtrl,
+        waiters: 1,
+      };
+      this.inFlight.set(key, record);
+      const entry = await this.awaitWaiter(record, options.signal);
+      return { entry, cacheState: 'miss' };
+    }
 
+    // Waiter coalescido: se unió a una carga en vuelo existente (su record se
+    // creó de forma síncrona cuando el líder llamó a flights.run).
+    const record = this.inFlight.get(key);
+    if (!record) {
+      // No debería ocurrir: si no hay record ni factory corrió, la carga del
+      // líder ya terminó y este waiter debe reintentsarla por su cuenta.
+      throw new Error('Single-flight leader record missing');
+    }
+    this.coalescedWaiters++;
+    record.waiters++;
     const entry = await this.awaitWaiter(record, options.signal);
-    return { entry, cacheState: 'miss' };
+    return { entry, cacheState: 'coalesced' };
   }
 
   invalidatePrefix(prefix: string): number {
@@ -327,6 +350,8 @@ export class TurboCacheEngine {
       load.controller.abort();
     }
     this.inFlight.clear();
+    // Las cargas en vuelo las gestiona el single-flight genérico; clear() del
+    // motor solo aborta los líderes, no invalida el coalescing en curso.
     this.bytesUsed = 0;
   }
 

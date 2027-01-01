@@ -16,7 +16,7 @@ export function isAllowedAdminEmail(email: string | null | undefined): boolean {
 }
 
 /**
- * Full creator/pro workspace access (CineStudio Pro, Movie Recaps, My Drive, Games, VIP Servers, Specials).
+ * Full creator/pro workspace access (Movie Recaps, My Drive, Games, VIP Servers, Specials).
  * Strictly restricted to the owner account (`naimrahmouni@gmail.com` / `naimrahmouni1998@gmail.com`).
  */
 export function isOwnerFullAccessEmail(email: string | null | undefined): boolean {

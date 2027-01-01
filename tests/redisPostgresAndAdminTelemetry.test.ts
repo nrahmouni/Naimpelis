@@ -191,10 +191,9 @@ describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
     expect(logsRes.setupInstructions.length).toBeGreaterThan(0);
   });
 
-  it('produces server metrics snapshot with CinePro concurrency capped at 1', async () => {
+  it('produces server metrics snapshot', async () => {
     const snap = await serverMetricsCollector.getMetricsSnapshot(15);
     expect(snap.ok).toBe(true);
-    expect(snap.current.cineStudio.maxConcurrentRenders).toBe(1);
     expect(snap.history.length).toBeGreaterThanOrEqual(1);
     expect(typeof snap.current.memory.rssMb).toBe('number');
   });

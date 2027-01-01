@@ -608,10 +608,6 @@ export function useDeepLinkRouter({
       nextRoute = '/musica';
     } else if (activeWorld === 'mas') {
       nextRoute = '/mas';
-    } else if (activeWorld === 'cinestudio') {
-      nextRoute = '/cinestudio';
-    } else if (activeWorld === 'reelsstudio') {
-      nextRoute = '/reelsstudio';
     } else if (activeWorld === 'moneyprinter') {
       nextRoute = '/moneyprinter';
     } else if (activeWorld === 'cinetic') {
@@ -749,8 +745,6 @@ export function useDeepLinkRouter({
       server: 'RiffanTV · Catálogo',
       mas: 'RiffanTV · Más secciones',
       drive: isEnDoc ? 'RiffanTV · My Drive & Recaps' : 'RiffanTV · Mi Drive y Resúmenes',
-      cinestudio: isEnDoc ? 'RiffanTV · CineStudio Pro' : 'RiffanTV · Estudio',
-      reelsstudio: 'RiffanTV · ReelsStudio',
       moneyprinter: 'RiffanTV · MoneyPrinter Turbo',
       cinetic: 'RiffanTV · Cinetic Studio',
       aichat: 'RiffanTV · AICHAT',

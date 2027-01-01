@@ -201,7 +201,7 @@ body.rtv-video-playing .rtv-app-shell::before {
   .rtv-player-osd-actions > button,
   .rtv-center-transport > button,
   .rtv-music-transport-button
-)[data-mg-hover="true"]:where(:not(.cs-studio, .cs-studio *)) {
+)[data-mg-hover="true"] {
   background-image:
     radial-gradient(
       220px circle at var(--mg-px) var(--mg-py),
@@ -232,7 +232,7 @@ body.rtv-video-playing .rtv-app-shell::before {
   .cs-preset-card,
   .cs-movie-tile,
   .cs-output-card
-):not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
+):not(:disabled) {
   transition-property: transform, border-radius, background-color, border-color, box-shadow, opacity, color, filter;
   transition-duration: 210ms, 200ms, 160ms, 160ms, 200ms, 160ms, 140ms, 160ms;
   transition-timing-function:
@@ -259,7 +259,7 @@ body.rtv-video-playing .rtv-app-shell::before {
   .cs-btn,
   .cs-pill,
   .cs-step-btn
-)[data-mg-pressing="true"]:not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
+)[data-mg-pressing="true"]:not(:disabled) {
   transform: scale(0.972);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
@@ -278,13 +278,13 @@ body.rtv-video-playing .rtv-app-shell::before {
   .cs-movie-tile,
   .cs-output-card,
   .rtv-continue-rail > button
-)[data-mg-pressing="true"]:not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
+)[data-mg-pressing="true"]:not(:disabled) {
   transform: scale(0.982);
   border-color: var(--mg-rim-border-strong) !important;
   box-shadow: var(--mg-bevel-sm) !important;
 }
 
-[data-mg-longpress="true"]:not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
+[data-mg-longpress="true"]:not(:disabled) {
   position: relative;
   transform: scale(1.016) translateZ(0) !important;
   border-color: rgba(255, 255, 255, 0.22) !important;
@@ -310,7 +310,7 @@ body.rtv-video-playing .rtv-app-shell::before {
   .cs-step-btn,
   .cs-preset-card,
   .cs-output-card
-)[data-mg-longpress="true"]:not(:disabled):where(:not(.cs-studio, .cs-studio *))::after {
+)[data-mg-longpress="true"]:not(:disabled)::after {
   content: "";
   position: absolute;
   left: var(--mg-px, 50%);
@@ -340,7 +340,7 @@ body.rtv-video-playing .rtv-app-shell::before {
   .rtv-nav-drawer,
   .rtv-series-sheet,
   .cs-mobile-dock
-)[data-mg-longpress="true"]:where(:not(.cs-studio, .cs-studio *)) {
+)[data-mg-longpress="true"] {
   position: fixed;
   transform: none !important;
 }
@@ -1216,14 +1216,13 @@ header.rtv-premium-header[data-scrolled="true"] {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.44), 0 0 8px rgba(255, 255, 255, 0.25) !important;
 }
 
-/* ---------- 11. Studios (CineStudio Pro & ReelsStudio) ---------- */
-/* CineStudio (.cs-studio) uses its own redesign; keep glass only for Reels */
-.cs-topbar:where(:not(.cs-studio, .cs-studio *)),
-.cs-panel:where(:not(.cs-studio, .cs-studio *)),
-.cs-output-card:not(.is-selected):where(:not(.cs-studio, .cs-studio *)),
-.cs-toast:where(:not(.cs-studio, .cs-studio *)),
-.cs-sheet:where(:not(.cs-studio, .cs-studio *)),
-.cs-mobile-dock:where(:not(.cs-studio, .cs-studio *)),
+/* ---------- 11. Studios ---------- */
+.cs-topbar,
+.cs-panel,
+.cs-output-card:not(.is-selected),
+.cs-toast,
+.cs-sheet,
+.cs-mobile-dock,
 .rtv-studio-header,
 .rtv-studio-review,
 .rtv-studio-tool,
@@ -1240,28 +1239,28 @@ header.rtv-premium-header[data-scrolled="true"] {
   box-shadow: var(--mg-bevel-sm) !important;
 }
 
-.cs-stepper:where(:not(.cs-studio, .cs-studio *)) {
+.cs-stepper {
   background: rgba(12, 14, 23, 0.62) !important;
   border: 1px solid rgba(255, 255, 255, 0.085) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 9999px !important;
 }
 
-.cs-step-btn:where(:not(.cs-studio, .cs-studio *)) { border-radius: 9999px !important; }
+.cs-step-btn { border-radius: 9999px !important; }
 
-.cs-step-btn.is-active:where(:not(.cs-studio, .cs-studio *)),
-.cs-pill.is-active:where(:not(.cs-studio, .cs-studio *)),
-.cs-btn-primary:where(:not(.cs-studio, .cs-studio *)) {
+.cs-step-btn.is-active,
+.cs-pill.is-active,
+.cs-btn-primary {
   background: linear-gradient(180deg, #ffffff 0%, #eaedf8 100%) !important;
   color: #090a10 !important;
   border-color: rgba(255, 255, 255, 0.45) !important;
   box-shadow: inset 0 1px 0 #fff, 0 6px 16px rgba(0, 0, 0, 0.30) !important;
 }
 
-.cs-btn:not(.cs-btn-primary):not(.cs-btn-accent):not(.cs-btn-danger):where(:not(.cs-studio, .cs-studio *)),
-.cs-pill:not(.is-active):where(:not(.cs-studio, .cs-studio *)),
-.cs-preset-card:not(.is-selected):where(:not(.cs-studio, .cs-studio *)),
-.cs-dropzone:where(:not(.cs-studio, .cs-studio *)),
+.cs-btn:not(.cs-btn-primary):not(.cs-btn-accent):not(.cs-btn-danger),
+.cs-pill:not(.is-active),
+.cs-preset-card:not(.is-selected),
+.cs-dropzone,
 .rtv-studio-workflow button:not([aria-current="step"]) {
   background:
     linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 100%),
@@ -1270,7 +1269,7 @@ header.rtv-premium-header[data-scrolled="true"] {
   box-shadow: var(--mg-bevel-xs) !important;
 }
 
-.cs-preset-card.is-selected:where(:not(.cs-studio, .cs-studio *)) {
+.cs-preset-card.is-selected {
   background:
     linear-gradient(158deg, rgba(167, 139, 250, 0.22) 0%, rgba(255, 255, 255, 0.08) 58%, rgba(125, 211, 252, 0.06) 100%),
     rgba(24, 21, 42, 0.88) !important;
@@ -1281,7 +1280,7 @@ header.rtv-premium-header[data-scrolled="true"] {
     0 8px 22px rgba(0, 0, 0, 0.38) !important;
 }
 
-.cs-output-card.is-selected:where(:not(.cs-studio, .cs-studio *)) {
+.cs-output-card.is-selected {
   background:
     linear-gradient(158deg, rgba(167, 139, 250, 0.16) 0%, rgba(255, 255, 255, 0.05) 60%, transparent 100%),
     rgba(22, 20, 38, 0.80) !important;
@@ -1302,8 +1301,8 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 /* ---------- 12. Cine Puro (/puro) & Universal Surface Coverage ---------- */
-[data-clean-vod-root="true"] header:where(:not(.cs-studio, .cs-studio *)),
-[data-clean-vod-root="true"] section:where(:not(.cs-studio, .cs-studio *)),
+[data-clean-vod-root="true"] header,
+[data-clean-vod-root="true"] section,
 [data-clean-vod-root="true"] aside {
   background:
     linear-gradient(156deg, rgba(255, 255, 255, 0.042) 0%, rgba(255, 255, 255, 0.008) 52%, transparent 100%),
@@ -1315,7 +1314,7 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 :is(.rtv-app-shell, [data-clean-vod-root="true"])
-  :is(div, section, article, aside, nav, header, footer)[class*="border"][class*="bg-[#0"]:not(.rtv-home-hero):not(.rtv-cine-feature):not(.rtv-poster-art):not(video):where(:not(.cs-studio, .cs-studio *)) {
+  :is(div, section, article, aside, nav, header, footer)[class*="border"][class*="bg-[#0"]:not(.rtv-home-hero):not(.rtv-cine-feature):not(.rtv-poster-art):not(video) {
   background-color: rgba(14, 16, 25, 0.62) !important;
   background-image: linear-gradient(158deg, rgba(255, 255, 255, 0.035) 0%, transparent 56%) !important;
   border-color: rgba(255, 255, 255, 0.075) !important;
@@ -1323,7 +1322,7 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 :is(.rtv-app-shell, [data-clean-vod-root="true"])
-  button[class*="border"][class*="bg-[#0"]:where(:not(.cs-studio, .cs-studio *)) {
+  button[class*="border"][class*="bg-[#0"] {
   background-color: rgba(18, 20, 31, 0.62) !important;
   background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, transparent 60%) !important;
   border-color: rgba(255, 255, 255, 0.085) !important;
@@ -1342,15 +1341,15 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
 
 /* ---------- 13. World Entry Animation & Mobile Scroll Stability ---------- */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.rtv-home-editorial, .rtv-cine-world, .rtv-live-world, .rtv-broadcast-world, .rtv-music-home, .rtv-games-world, .rtv-more-hub, .cs-studio):where(:not(.cs-studio, .cs-studio *)) {
+  :is(.rtv-home-editorial, .rtv-cine-world, .rtv-live-world, .rtv-broadcast-world, .rtv-music-home, .rtv-games-world, .rtv-more-hub, .cs-studio) {
     animation: mg-glass-enter 260ms var(--mg-spring-calm) backwards;
   }
 }
 
 /* Mobile Chromium GPU tile-stability: reserve live backdrop-filter for floating chrome/sheets/HUD, never giant scrolling body panels */
 @media (max-width: 767px) {
-  .cs-panel:where(:not(.cs-studio, .cs-studio *)),
-  .cs-output-card:where(:not(.cs-studio, .cs-studio *)),
+  .cs-panel,
+  .cs-output-card,
   .rtv-studio-review,
   .rtv-studio-tool,
   .rtv-studio-checks article,
@@ -1360,7 +1359,7 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
   .nc-game-card,
   .rtv-world-tile,
   .rtv-more-hub section button,
-  [data-clean-vod-root="true"] section:where(:not(.cs-studio, .cs-studio *)),
+  [data-clean-vod-root="true"] section,
   [data-clean-vod-root="true"] aside {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
@@ -1487,7 +1486,7 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
   .rtv-player-options-dialog,
   .cs-topbar,
   .cs-panel
-):where(:not(.cs-studio, .cs-studio *)) {
+) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   background: #0b0c12 !important;

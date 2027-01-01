@@ -80,7 +80,6 @@ import {
 import { pingRedisAndRefreshInfo } from '../db/redisClient.ts';
 import { getUsersStatsFromPostgres } from '../db/repositories.ts';
 import { getInMemoryUsersSummary } from '../services/localAuthService.ts';
-import { getCineStudioRuntimeSummary } from '../services/cineStudioProjectService.ts';
 import { serverMetricsCollector } from '../services/serverMetricsService.ts';
 import {
   queryDokployAndContainerLogs,
@@ -159,7 +158,6 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
     getUsersStatsFromPostgres().catch(() => null),
   ]);
   const usersSummary = pgUsersStats || getInMemoryUsersSummary();
-  const cineStudio = getCineStudioRuntimeSummary();
   const runtime = runtimeMetrics.getSnapshot();
   const channelSummary = channelHealthMonitor.getSummary();
   const allTrackStatuses = channelHealthMonitor.getAllTrackStatuses();
@@ -304,7 +302,6 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
     improvementsTotal: improvements.total,
     improvementsByPhase: improvements.byPhase,
     featureFlags,
-    cineStudio,
     usersSummary,
     streamStageTelemetry: getStreamStageTelemetrySnapshot(),
     egressProxy: getEgressProxySummary(),

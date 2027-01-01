@@ -309,7 +309,11 @@ describe('Dokploy & Live TV production hardening', () => {
     expect(daznF1?.channels.some((tr) => tr.sourceUrl.includes('/octopus-tv/'))).toBe(false);
 
     const tlsSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/utils/tlsFetch.ts'), 'utf8');
-    expect(tlsSrc).toContain('AbortSignal.any([init.signal, timeoutSignal])');
+    // tlsFetch combines the caller signal with its internal timeout signal via AbortSignal.any,
+    // keeping the pre-existing AbortSignal.any([callerSignal, timeoutCtrl.signal]) shape plus
+    // combineAbortSignalWithTimeout(externalSignal, timeoutSignal) for non-streaming paths.
+    expect(tlsSrc).toContain('AbortSignal.any([callerSignal, timeoutCtrl.signal])');
+    expect(tlsSrc).toContain('AbortSignal.any([externalSignal, timeoutSignal])');
   });
 
   it('disables dead active-cdns seed provider at version >= 3 and redacts credentials in admin telemetry', async () => {

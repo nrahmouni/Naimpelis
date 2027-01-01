@@ -409,7 +409,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
       )}
 
       {/* Mobile More-Options Dropdown anchored cleanly below header trigger (no wasted row) */}
-      {!isMusicWorld && world !== 'cinestudio' && !hideHeader && hasSecondaryActions && moreMenuOpen && (
+      {!isMusicWorld && !hideHeader && hasSecondaryActions && moreMenuOpen && (
         <div
           ref={mobileMoreMenuRef}
           className="lg:hidden fixed top-13 right-3 z-50"
@@ -442,7 +442,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 
           // Eliminate empty black strip above bottom-nav worlds on mobile (< lg):
           // secondary actions (...) live cleanly in ClipboxTopBar on mobile.
-          if (hideHeader || world === 'cinestudio') {
+          if (hideHeader) {
             return <h1 className="sr-only">{title}</h1>;
           }
 

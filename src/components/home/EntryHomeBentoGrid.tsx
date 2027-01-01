@@ -202,21 +202,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
       accentClass: 'hover:border-white/25',
     },
     {
-      id: 'cinestudio',
-      title: 'CineStudio Pro',
-      subtitle: pickLang(lang, {
-        es: 'Editor de resúmenes de cine MP4',
-        ca: 'Editor de resums de cine MP4',
-        en: 'Pro movie recap NLE editor',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-[#9146FF]/18 text-[#C4B5FD] flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-[#9146FF]/50',
-    },
-    {
       id: 'moneyprinter',
       title: 'MoneyPrinter Turbo',
       subtitle: pickLang(lang, {
@@ -245,21 +230,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
         </span>
       ),
       accentClass: 'hover:border-violet-400/50',
-    },
-    {
-      id: 'reelsstudio',
-      title: 'ReelsStudio',
-      subtitle: pickLang(lang, {
-        es: 'Reels 9:16 con HyperFrames + Whisper',
-        ca: 'Reels 9:16 amb HyperFrames + Whisper',
-        en: '9:16 reels with HyperFrames + Whisper',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-emerald-400/50',
     },
   ];
 

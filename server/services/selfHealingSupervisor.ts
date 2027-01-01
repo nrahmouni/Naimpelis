@@ -316,8 +316,8 @@ function guardMemoryAndDisk(): void {
 
   const disk = getDiskStats();
   if (disk.freeGb !== null && disk.freeGb < DISK_CLEANUP_FREE_GB) {
-    const reclaimedTmp = purgeOldFilesInDir('/tmp/cinestudio-work', 6 * 3600 * 1000);
-    const reclaimedCache = purgeOldFilesInDir('/app/data/cinestudio-cache', 24 * 3600 * 1000);
+    const reclaimedTmp = purgeOldFilesInDir('/tmp/riffan-work', 6 * 3600 * 1000);
+    const reclaimedCache = purgeOldFilesInDir('/app/data/media-cache', 24 * 3600 * 1000);
     const totalReclaimedMb = Math.round((reclaimedTmp + reclaimedCache) / (1024 * 1024));
     if (totalReclaimedMb > 0) {
       recordHealingAction(

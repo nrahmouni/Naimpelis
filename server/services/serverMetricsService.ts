@@ -11,7 +11,6 @@ import {
   type PersistedServerMetricsPoint,
 } from '../db/repositories.ts';
 import { channelHealthMonitor } from './channelHealthMonitor.ts';
-import { getCineStudioRuntimeSummary } from './cineStudioProjectService.ts';
 import { getClipRenderQueueStats } from './clipFfmpegRenderer.ts';
 import { getMediaPlaneSnapshot } from './mediaPlaneRouter.ts';
 import { runtimeMetrics } from './runtimeMetricsCollector.ts';
@@ -47,19 +46,6 @@ export interface ServerMetricsSnapshotResponse {
     httpAvgMs: number;
     postgres: PostgresHealthSnapshot;
     redis: RedisHealthSnapshot;
-    cineStudio: {
-      totalProjects: number;
-      rendering: number;
-      analyzing: number;
-      queued: number;
-      completed: number;
-      failed: number;
-      maxConcurrentRenders: number;
-      lockBackend: 'redis' | 'memory';
-      clipQueueActive: number;
-      clipQueuePending: number;
-      clipLockBackend: 'redis' | 'memory-fallback';
-    };
     streaming: {
       activeStreams: number;
       activeDvbSessions: number;
@@ -154,7 +140,6 @@ class ServerMetricsCollector {
     const runtime = runtimeMetrics.getSnapshot();
     const pg = getPostgresHealthSnapshot();
     const redis = getRedisHealthSnapshot();
-    const cine = getCineStudioRuntimeSummary();
     const clips = getClipRenderQueueStats();
     const media = getMediaPlaneSnapshot();
     const channels = channelHealthMonitor.getSummary();
@@ -181,8 +166,8 @@ class ServerMetricsCollector {
       pgPoolActive,
       pgPoolIdle: pg.pool.idleCount,
       activeStreams: media.metrics.activeMediaStreams + getActiveDvbSessionCount(),
-      cineRendering: cine.rendering + clips.active,
-      cineQueued: cine.queued + clips.queued,
+      cineRendering: clips.active,
+      cineQueued: clips.queued,
       quarantinesActive: channels.counts.down,
       redisReady: redis.ready,
       redisLatencyMs: redis.lastLatencyMs,
@@ -257,7 +242,6 @@ class ServerMetricsCollector {
     const runtime = runtimeMetrics.getSnapshot();
     const pg = getPostgresHealthSnapshot();
     const redis = getRedisHealthSnapshot();
-    const cine = getCineStudioRuntimeSummary();
     const clips = getClipRenderQueueStats();
     const media = getMediaPlaneSnapshot();
     const channels = channelHealthMonitor.getSummary();
@@ -290,12 +274,6 @@ class ServerMetricsCollector {
         httpAvgMs: runtime.http.avgLatencyMs,
         postgres: pg,
         redis,
-        cineStudio: {
-          ...cine,
-          clipQueueActive: clips.active,
-          clipQueuePending: clips.queued,
-          clipLockBackend: clips.lockBackend,
-        },
         streaming: {
           activeStreams: media.metrics.activeMediaStreams,
           activeDvbSessions: getActiveDvbSessionCount(),

@@ -15,7 +15,7 @@ describe('content-first navigation',()=>{
     const select=vi.fn();
     act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="mi_lista" onSelectTab={select}/>));
     const buttons=Array.from(host.querySelectorAll('nav a,nav button')) as HTMLElement[];
-    expect(buttons.map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','CineStudio','Más']);
+    expect(buttons.map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','Música','Más']);
     act(()=>buttons[5].click());
     expect(buttons[5].getAttribute('aria-expanded')).toBe('true');
     const saved=host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-current="page"]')!;
@@ -40,26 +40,22 @@ describe('content-first navigation',()=>{
     act(()=>buttons.find(b=>b.textContent==='Música')!.click());
     expect(select).toHaveBeenCalledWith('music');
   });
-  it('opens CineStudio directly and marks only CineStudio as active',()=>{
+  it('no longer offers removed studio worlds (CineStudio/ReelsStudio/Sculta)',()=>{
     const select=vi.fn();
-    act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="cinestudio" onSelectTab={select}/>));
-    const active=host.querySelectorAll('nav [aria-current="page"]');
-    expect(active).toHaveLength(1);
-    expect(active[0].textContent).toBe('CineStudio');
-    expect(active[0].getAttribute('href')).toBe('/cinestudio');
-    act(()=>(active[0] as HTMLElement).click());
-    expect(select).toHaveBeenCalledWith('cinestudio');
+    act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="inicio" onSelectTab={select}/>));
+    expect(host.querySelector('a[href="/cinestudio"]')).toBeNull();
+    expect(host.querySelector('a[href="/reelsstudio"]')).toBeNull();
 
-    act(()=>root.render(<DesktopNavigationRail lang="es" activeTab="cinestudio" onSelectTab={select} onSearch={()=>{}} onParty={()=>{}}/>));
-    expect(host.querySelector('aside [aria-current="page"]')?.textContent).toBe('CineStudio');
-    expect(host.querySelector('a[href="/reelsstudio"]')?.textContent).toBe('ReelsStudio');
+    act(()=>root.render(<DesktopNavigationRail lang="es" activeTab="series" onSelectTab={select} onSearch={()=>{}} onParty={()=>{}}/>));
+    expect(host.querySelector('a[href="/reelsstudio"]')).toBeNull();
+    expect(host.querySelector('a[href="/cinestudio"]')).toBeNull();
     expect(host.querySelector('a[href="/cinetic"]')?.textContent).toBe('Cinetic');
     expect(host.querySelector('a[href="/aichat"]')?.textContent).toBe('AICHAT');
   });
-  it('keeps owner-only CineStudio shortcuts hidden from other users',()=>{
+  it('keeps owner-only shortcuts hidden from other users',()=>{
     access.owner=false;
     act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="inicio" onSelectTab={vi.fn()}/>));
     expect(Array.from(host.querySelectorAll('nav a,nav button')).map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','Música']);
-    expect(host.querySelector('a[href="/cinestudio"]')).toBeNull();
+    expect(host.querySelector('a[href="/juegos"]')).toBeNull();
   });
 });

@@ -50,11 +50,11 @@ export const AICHAT_PRESETS: AiChatPreset[] = [
   preset(
     'viral',
     { es: 'Guionista Viral', ca: 'Guionista Viral', en: 'Viral Scriptwriter' },
-    { es: 'CineStudio / Reels 9:16', ca: 'CineStudio / Reels 9:16', en: 'CineStudio / 9:16 Reels' },
+    { es: 'Clips y reels 9:16', ca: 'Clips i reels 9:16', en: '9:16 clips and reels' },
     {
-      es: 'Eres guionista viral de CineStudio y ReelsStudio. Escribe ganchos de 1-2 segundos, beats visuales, texto en pantalla y CTA. Prioriza retención y ritmo 9:16.',
-      ca: 'Ets guionista viral de CineStudio i ReelsStudio. Escriu ganxos d’1-2 segons, moments visuals, text en pantalla i crides a l’acció. Prioritza la retenció i el ritme 9:16.',
-      en: 'You are a viral scriptwriter for CineStudio and ReelsStudio. Write 1–2 second hooks, visual beats, on-screen text and calls to action. Prioritize retention and 9:16 pacing.',
+      es: 'Eres guionista viral de vídeos cortos. Escribe ganchos de 1-2 segundos, beats visuales, texto en pantalla y CTA. Prioriza retención y ritmo 9:16.',
+      ca: 'Ets guionista viral de vídeos curts. Escriu ganxos d’1-2 segons, moments visuals, text en pantalla i crides a l’acció. Prioritza la retenció i el ritme 9:16.',
+      en: 'You are a viral short-form scriptwriter. Write 1–2 second hooks, visual beats, on-screen text and calls to action. Prioritize retention and 9:16 pacing.',
     },
     true,
   ),

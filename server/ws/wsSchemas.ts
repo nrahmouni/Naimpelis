@@ -765,8 +765,8 @@ export const wsEnvelopeSchema = z.object({
 });
 
 interface RateBucket {
-  count: number;
-  resetAt: number;
+  tokens: number;
+  lastRefillMs: number;
 }
 
 const WS_EVENT_LIMITS: Record<string, { max: number; windowMs: number }> = {
@@ -838,16 +838,38 @@ export class WsRateLimiter {
     }
 
     const now = Date.now();
+    // Token bucket por clave: capacidad = max, refill continuo a
+    // max/windowMs tokens por ms. A diferencia del contador anterior con
+    // reset fijo, no existe frontera de ventana: tras agotar el bucket solo
+    // se recupera a razón de un token cada windowMs/max ms, de modo que no
+    // pueden permitirse ~2x limite en dos ventanas pegadas (burst en la
+    // frontera) y el refill proporcional cubre pausas largas sin castigar.
     const checkBucket = (key: string, max: number, windowMs: number): boolean => {
-      const existing = clientMap!.get(key);
-      if (!existing || now > existing.resetAt) {
-        clientMap!.set(key, { count: 1, resetAt: now + windowMs });
-        return true;
-      }
-      if (existing.count >= max) {
+      if (max <= 0 || windowMs <= 0) {
         return false;
       }
-      existing.count += 1;
+      const tokensPerMs = max / windowMs;
+      const existing = clientMap!.get(key);
+      let bucket: RateBucket;
+      if (!existing) {
+        bucket = { tokens: max - 1, lastRefillMs: now };
+        clientMap!.set(key, bucket);
+        return true;
+      }
+      const elapsedMs = now - existing.lastRefillMs;
+      if (elapsedMs > 0) {
+        bucket = {
+          tokens: Math.min(max, existing.tokens + elapsedMs * tokensPerMs),
+          lastRefillMs: now,
+        };
+        clientMap!.set(key, bucket);
+      } else {
+        bucket = existing;
+      }
+      if (bucket.tokens < 1) {
+        return false;
+      }
+      bucket.tokens -= 1;
       return true;
     };
 

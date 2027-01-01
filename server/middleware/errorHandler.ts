@@ -83,7 +83,6 @@ const STREAM_OR_LONG_POLL_API_PREFIXES = [
   '/api/v1/search/universal/stream',
   '/api/admin/logs/stream',
   '/api/clips/',
-  '/api/cinestudio/',
   '/api/aichat/',
   '/api/clean-vod',
 ];

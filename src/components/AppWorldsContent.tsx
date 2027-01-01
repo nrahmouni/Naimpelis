@@ -71,16 +71,6 @@ const DriveLibraryWorldView = lazyWithRetry(() =>
     default: m.DriveLibraryWorldView,
   }))
 );
-const CineStudioProWorldView = lazyWithRetry(() =>
-  import('./cinestudio/CineStudioProWorldView').then((m) => ({
-    default: m.CineStudioProWorldView,
-  }))
-);
-const ReelsStudioWorldView = lazyWithRetry(() =>
-  import('./reelsstudio/ReelsStudioWorldView').then((m) => ({
-    default: m.ReelsStudioWorldView,
-  }))
-);
 const MoneyPrinterWorldView = lazyWithRetry(() =>
   import('./moneyprinter/MoneyPrinterWorldView').then((m) => ({
     default: m.MoneyPrinterWorldView,
@@ -99,11 +89,6 @@ const AiChatWorldView = lazyWithRetry(() =>
 const World2CodeWorldView = lazyWithRetry(() =>
   import('./world2code/World2CodeWorldView').then((m) => ({
     default: m.World2CodeWorldView,
-  }))
-);
-const ScultaWorldView = lazyWithRetry(() =>
-  import('./sculta/ScultaWorldView').then((m) => ({
-    default: m.ScultaWorldView,
   }))
 );
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
@@ -354,12 +339,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'drive') {
       target = { kind: 'world', world: 'drive' };
       title = 'RiffanTV · Mi Drive y Resúmenes';
-    } else if (activeWorld === 'cinestudio') {
-      target = { kind: 'world', world: 'cinestudio' };
-      title = 'RiffanTV · Estudio';
-    } else if (activeWorld === 'reelsstudio') {
-      target = { kind: 'world', world: 'reelsstudio' };
-      title = 'RiffanTV · ReelsStudio';
     } else if (activeWorld === 'moneyprinter') {
       target = { kind: 'world', world: 'moneyprinter' };
       title = 'RiffanTV · MoneyPrinter Turbo';
@@ -380,8 +359,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
   const isOwnerUser = isOwnerFullAccessEmail(c.authUser?.email);
   const isOwnerOnlyWorld =
     activeWorld === 'juegos' ||
-    activeWorld === 'cinestudio' ||
-    activeWorld === 'reelsstudio' ||
     activeWorld === 'moneyprinter' ||
     activeWorld === 'cinetic' ||
     activeWorld === 'aichat' ||
@@ -1111,55 +1088,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
-  if (activeWorld === 'cinestudio') {
-    return (
-      <WorldShell
-        world="cinestudio"
-        title="CineStudio Pro"
-        hideHeader
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <CineStudioProWorldView
-          lang={lang}
-          roomId={roomId}
-          hasConnectedSmartTv={hasConnectedSmartTv}
-          onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}
-        />
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'reelsstudio') {
-    return (
-      <WorldShell
-        world="reelsstudio"
-        title="ReelsStudio"
-        hideHeader
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <ReelsStudioWorldView lang={lang} />
-      </WorldShell>
-    );
-  }
-
   if (activeWorld === 'moneyprinter') {
     return (
       <WorldShell
@@ -1290,28 +1218,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }}
           onPlayCustomUrl={playback.handlePlayCustomUrl}
         />
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'sculta') {
-    return (
-      <WorldShell
-        world="sculta"
-        title="Sculta"
-        hideHeader
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <ScultaWorldView lang={lang} />
       </WorldShell>
     );
   }

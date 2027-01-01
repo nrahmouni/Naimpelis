@@ -346,16 +346,6 @@ export interface AdminOverviewSnapshot {
     updatedAt: number;
     updatedBy?: string;
   }>;
-  cineStudio?: {
-    totalProjects: number;
-    rendering: number;
-    analyzing: number;
-    queued: number;
-    completed: number;
-    failed: number;
-    maxConcurrentRenders: number;
-    lockBackend: 'redis' | 'memory';
-  };
   usersSummary?: {
     totalUsers: number;
     googleLinkedUsers: number;
@@ -534,19 +524,6 @@ export interface ServerMetricsApiResponse {
     httpAvgMs: number;
     postgres: PostgresHealthInfo;
     redis: RedisHealthInfo;
-    cineStudio: {
-      totalProjects: number;
-      rendering: number;
-      analyzing: number;
-      queued: number;
-      completed: number;
-      failed: number;
-      maxConcurrentRenders: number;
-      lockBackend: 'redis' | 'memory';
-      clipQueueActive: number;
-      clipQueuePending: number;
-      clipLockBackend: 'redis' | 'memory-fallback';
-    };
     streaming: {
       activeStreams: number;
       activeDvbSessions: number;

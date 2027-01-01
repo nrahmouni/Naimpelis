@@ -381,7 +381,6 @@ No afectes al proyecto independiente RiffanFilm.
 No trabajar en:
 
 - Riffi.
-- CineStudio Pro.
 - Juegos.
 - Rediseños visuales.
 - Nuevas funcionalidades.
