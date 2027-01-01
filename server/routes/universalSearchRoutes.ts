@@ -38,15 +38,15 @@ function parsePhase(raw: unknown): UniversalSearchPhase {
  */
 const universalSearchQuerySchema = z
   .object({
-    q: z.unknown(),
-    query: z.unknown(),
-    type: z.unknown(),
-    lang: z.unknown(),
-    phase: z.unknown(),
-    limit: z.unknown(),
-    sort: z.unknown(),
-    fresh: z.unknown(),
-    bypassCache: z.unknown(),
+    q: z.unknown().optional(),
+    query: z.unknown().optional(),
+    type: z.unknown().optional(),
+    lang: z.unknown().optional(),
+    phase: z.unknown().optional(),
+    limit: z.unknown().optional(),
+    sort: z.unknown().optional(),
+    fresh: z.unknown().optional(),
+    bypassCache: z.unknown().optional(),
   })
   .passthrough();
 
