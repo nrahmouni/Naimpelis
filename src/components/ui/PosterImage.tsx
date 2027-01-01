@@ -12,6 +12,8 @@ export interface PosterImageProps {
   priority?: boolean;
   fallbackTitle?: string;
   fallbackIcon?: React.ReactNode;
+  /** Above-the-fold hero/LCP artwork: forces eager loading + high fetch priority. */
+  eager?: boolean;
 }
 
 const ASPECT_CLASSES: Record<NonNullable<PosterImageProps['aspect']>, string> = {
@@ -45,6 +47,7 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
   className = '',
   imgClassName = 'object-cover',
   priority = false,
+  eager = false,
   fallbackTitle,
   fallbackIcon,
 }) => {
@@ -102,9 +105,9 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
           srcSet={srcSet}
           sizes={srcSet ? sizesAttr : undefined}
           alt={alt}
-          loading={priority ? 'eager' : 'lazy'}
+          loading={priority || eager ? 'eager' : 'lazy'}
           decoding="async"
-          fetchPriority={priority ? 'high' : 'low'}
+          fetchPriority={priority || eager ? 'high' : 'low'}
           referrerPolicy="no-referrer"
           onLoad={() => {
             rememberDecodedPosterUrl(cleanSrc);

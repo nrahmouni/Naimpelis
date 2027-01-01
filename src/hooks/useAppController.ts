@@ -63,6 +63,7 @@ import { useAppNavigationHistory } from './useAppNavigationHistory';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { isGoogleTvEnvironment, isTizenTvRuntime } from '../utils/tvSpatialNav';
 import { reportClientVitalsOnce } from '../utils/clientTelemetry';
+import { startRumCollection } from '../utils/rum';
 import { exitDocumentFullscreen, getDocumentFullscreenElement } from '../utils/appleSafari';
 import {
   checkIsNestedSandboxFrame,
@@ -350,6 +351,7 @@ export function useAppController() {
     reportClientVitalsOnce(
       initialRoute.isAdminPage ? 'admin' : activeWorld === 'music' ? 'music' : 'tv'
     );
+    startRumCollection();
     // Run once on mount for initial deep-link/room boot
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

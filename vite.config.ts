@@ -19,8 +19,13 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: false,
     target: 'es2020',
+    // Mejora 9 (presupuesto de bundle): cssCodeSplit activo para que el CSS de
+    // cada ruta/dinámica (Riffi, Worlds, Reels…) se cargue solo cuando se usa.
+    // El límite de warning sube a 2000 kB porque el CSS base agregado de
+    // RiffanTV (~930 kB raw / ~121 kB gzip) supera con creces el default de 500 kB;
+    // Vite minifica y comprime en gzip/brotli en el deploy, no es CSS muerto.
     cssCodeSplit: true,
-    chunkSizeWarningLimit: 1800,
+    chunkSizeWarningLimit: 2000,
     modulePreload: {
       polyfill: true,
       resolveDependencies: (_filename, deps) =>

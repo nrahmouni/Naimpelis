@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRightLeft, Loader2, RefreshCw } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -40,6 +40,23 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
   const activeResults = isSeriesTab ? homeSeriesResults : homeMovieResults;
   const otherResults = isSeriesTab ? homeMovieResults : homeSeriesResults;
   const targetSwitchTab: 'movies' | 'series' = isSeriesTab ? 'movies' : 'series';
+
+  // Memoized search-result cards: stable across unrelated re-renders (hovers, playback state).
+  const resultCards = useMemo(
+    () =>
+      activeResults.map((item) => (
+        <CinePosterCard
+          lang={lang}
+          key={`${item.id}-${isSeriesTab ? 'tv' : 'movie'}`}
+          item={item}
+          forcedKind={isSeriesTab ? 'tv' : 'movie'}
+          isBookmarked={isBookmarked(item)}
+          onToggleBookmark={onToggleBookmark}
+          onSelect={onOpenPosterItem}
+        />
+      )),
+    [activeResults, lang, isSeriesTab, isBookmarked, onToggleBookmark, onOpenPosterItem]
+  );
 
   return (
     <div className="space-y-6">
@@ -101,17 +118,7 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
           </div>
 
           <div className="rtv-cine-results-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
-            {activeResults.map((item) => (
-              <CinePosterCard
-                lang={lang}
-                key={`${item.id}-${isSeriesTab ? 'tv' : 'movie'}`}
-                item={item}
-                forcedKind={isSeriesTab ? 'tv' : 'movie'}
-                isBookmarked={isBookmarked(item)}
-                onToggleBookmark={onToggleBookmark}
-                onSelect={onOpenPosterItem}
-              />
-            ))}
+            {resultCards}
           </div>
         </section>
       )}
@@ -302,6 +309,59 @@ interface CineFilteredGridViewProps {
   onClearFilters: () => void;
 }
 
+/**
+ * Progressive scroll pagination: only the first `PAGE_STEP` items render initially and
+ * more pages are appended as the user approaches the end of the rendered list
+ * (IntersectionObserver on a tiny sentinel). Virtualization stays delegated to
+ * VirtualizedPosterGrid (visible-window rendering once the list is large).
+ */
+const SCROLL_PAGINATION_PAGE_STEP = 200;
+
+interface ProgressiveListProps {
+  itemKey: string;
+  total: number;
+  onVisibleChange?: (visibleCount: number) => void;
+  children: (visibleCount: number) => React.ReactNode;
+}
+
+function ProgressiveScrollList({ itemKey, total, onVisibleChange, children }: ProgressiveListProps) {
+  const [visibleCount, setVisibleCount] = useState(() => Math.min(total, SCROLL_PAGINATION_PAGE_STEP));
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset pagination when the underlying list identity changes (new filter/sort/search).
+  useEffect(() => {
+    setVisibleCount(Math.min(total, SCROLL_PAGINATION_PAGE_STEP));
+  }, [itemKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (onVisibleChange) onVisibleChange(visibleCount);
+  }, [visibleCount, onVisibleChange]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    if (visibleCount >= total) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(total, prev + SCROLL_PAGINATION_PAGE_STEP));
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, total]);
+
+  const effectiveCount = Math.min(visibleCount, total);
+  return (
+    <>
+      {children(effectiveCount)}
+      {effectiveCount < total && <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />}
+    </>
+  );
+}
+
 export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
   lang,
   isSeriesTab,
@@ -316,7 +376,11 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
   onOpenPosterItem,
   onNextPage,
   onClearFilters,
-}) => (
+}) => {
+  // Stable per-item key function hoisted out of render maps.
+  const getKey = useCallback((item: CatalogMovie) => item.id, []);
+
+  return (
   <div className="space-y-4">
     <div className="flex items-center justify-between gap-2">
       <button
@@ -408,23 +472,30 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
       </div>
     ) : (
       <div className="space-y-4">
-        <VirtualizedPosterGrid
-          items={items}
-          variant="poster"
-          virtualizeThreshold={60}
-          getKey={(item) => item.id}
-          renderItem={(item) => (
-            <CinePosterCard
-              lang={lang}
-              item={item}
-              forcedKind={isSeriesTab ? 'tv' : 'movie'}
-              force4kGlow={currentSort === '4k'}
-              isBookmarked={isBookmarked(item)}
-              onToggleBookmark={onToggleBookmark}
-              onSelect={onOpenPosterItem}
+        <ProgressiveScrollList
+          itemKey={`${isSeriesTab ? 'tv' : 'movie'}:${currentSort}`}
+          total={items.length}
+        >
+          {(visibleCount) => (
+            <VirtualizedPosterGrid
+              items={items.slice(0, visibleCount)}
+              variant="poster"
+              virtualizeThreshold={200}
+              getKey={getKey}
+              renderItem={(item) => (
+                <CinePosterCard
+                  lang={lang}
+                  item={item}
+                  forcedKind={isSeriesTab ? 'tv' : 'movie'}
+                  force4kGlow={currentSort === '4k'}
+                  isBookmarked={isBookmarked(item)}
+                  onToggleBookmark={onToggleBookmark}
+                  onSelect={onOpenPosterItem}
+                />
+              )}
             />
           )}
-        />
+        </ProgressiveScrollList>
         {hasMore && (
           <div className="flex justify-center pt-2">
             <button
@@ -442,4 +513,5 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
       </div>
     )}
   </div>
-);
+  );
+};

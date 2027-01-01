@@ -19,10 +19,12 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { VictoryCelebrationOverlay, playGameSfx } from './GameEffects';
 import { DualGyroQrPanel } from './racing/DualGyroQrPanel';
-import {
-  SoccerPong3DViewport,
-  type SoccerPong3DSnapshot,
-} from './three/SoccerPong3DViewport';
+import type { SoccerPong3DSnapshot } from './three/SoccerPong3DViewport';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const SoccerPong3DViewport = lazyWithRetry(() =>
+  import('./three/SoccerPong3DViewport').then((m) => ({ default: m.SoccerPong3DViewport }))
+);
 
 export interface SoccerPongStageProps {
   lang: AppLanguage;
@@ -564,16 +566,18 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
 
       {/* Main 3D Soccer Pong Pitch Viewport */}
       <div className="relative w-full aspect-[16/10] sm:aspect-video max-h-[68vh] rounded-lg overflow-hidden border border-white/15 bg-[#e8dfb6] shadow-2xl">
-        <SoccerPong3DViewport
-          simRef={simRef}
-          onPointerMoveY={(ny) => {
-            pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
-          }}
-          onPointerDownField={(ny) => {
-            pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
-          }}
-          onCenterTogglePause={() => setPaused((p) => !p)}
-        />
+        <React.Suspense fallback={<div className="w-full h-full bg-black animate-pulse" />}>
+          <SoccerPong3DViewport
+            simRef={simRef}
+            onPointerMoveY={(ny) => {
+              pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
+            }}
+            onPointerDownField={(ny) => {
+              pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
+            }}
+            onCenterTogglePause={() => setPaused((p) => !p)}
+          />
+        </React.Suspense>
 
         {paused && !finishSummary && (
           <div className="absolute inset-0 bg-black/45 flex items-center justify-center z-10">

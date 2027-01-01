@@ -8,9 +8,20 @@ import { DualGyroQrPanel, type DualGyroControllerPeer } from './racing/DualGyroQ
 import { playArcadeSfx } from './arcade/arcadeAudio';
 import { fireVictoryConfetti, preloadOnlineGameAssets } from './arcade/arcadeAnimations';
 import { VictoryCelebrationOverlay } from './GameEffects';
-import { Bowling3DViewport, type BowlingSimSnapshot } from './three/Bowling3DViewport';
-import { Tennis3DViewport, type TennisSimSnapshot } from './three/Tennis3DViewport';
-import { Labyrinth3DViewport, type Labyrinth3DSnapshot } from './three/Labyrinth3DViewport';
+import type { BowlingSimSnapshot } from './three/Bowling3DViewport';
+import type { TennisSimSnapshot } from './three/Tennis3DViewport';
+import type { Labyrinth3DSnapshot } from './three/Labyrinth3DViewport';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const Bowling3DViewport = lazyWithRetry(() =>
+  import('./three/Bowling3DViewport').then((m) => ({ default: m.Bowling3DViewport }))
+);
+const Tennis3DViewport = lazyWithRetry(() =>
+  import('./three/Tennis3DViewport').then((m) => ({ default: m.Tennis3DViewport }))
+);
+const Labyrinth3DViewport = lazyWithRetry(() =>
+  import('./three/Labyrinth3DViewport').then((m) => ({ default: m.Labyrinth3DViewport }))
+);
 
 export type GyroMotionGameId = 'gyrobowling' | 'gyrotennis' | 'gyrolab';
 
@@ -1177,11 +1188,17 @@ export const GyroMotionPackStage: React.FC<GyroMotionPackStageProps> = ({
         }`}
       >
         {gameId === 'gyrobowling' ? (
-          <Bowling3DViewport simRef={bowlingSimRef} />
+          <React.Suspense fallback={<div className="w-full aspect-video bg-black animate-pulse" />}>
+            <Bowling3DViewport simRef={bowlingSimRef} />
+          </React.Suspense>
         ) : gameId === 'gyrotennis' ? (
-          <Tennis3DViewport simRef={tennisSimRef} />
+          <React.Suspense fallback={<div className="w-full aspect-video bg-black animate-pulse" />}>
+            <Tennis3DViewport simRef={tennisSimRef} />
+          </React.Suspense>
         ) : (
-          <Labyrinth3DViewport simRef={labSimRef} />
+          <React.Suspense fallback={<div className="w-full aspect-video bg-black animate-pulse" />}>
+            <Labyrinth3DViewport simRef={labSimRef} />
+          </React.Suspense>
         )}
 
         {arenaBanner && !finishSummary && (

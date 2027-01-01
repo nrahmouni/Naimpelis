@@ -18,7 +18,11 @@ import { PENALTY_COUNTRIES, type PenaltyCountry } from '../../shared/penaltyCoun
 import { VictoryCelebrationOverlay } from './GameEffects';
 import { DualGyroQrPanel } from './racing/DualGyroQrPanel';
 import { fireVictoryConfetti } from './arcade/arcadeAnimations';
-import { Penalty3DViewport } from './three/Penalty3DViewport';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const Penalty3DViewport = lazyWithRetry(() =>
+  import('./three/Penalty3DViewport').then((m) => ({ default: m.Penalty3DViewport }))
+);
 import { getCircleFlagCdnUrl } from '../../shared/gameAssetsCdn';
 
 const FlagBadge: React.FC<{ code: string; fallback: string; size?: number }> = ({
@@ -1108,13 +1112,15 @@ export const PenaltyShootoutStage: React.FC<PenaltyShootoutStageProps> = ({
 
       {/* Three.js 3D WebGL Stadium Arena + Animated GLB Athletes */}
       <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#060b16] shadow-2xl">
-        <Penalty3DViewport
-          stateRef={stateRef}
-          p1Country={p1Country}
-          p2Country={p2Country}
-          matchMode={matchMode}
-          onGoalClick={handleGoalClick}
-        />
+        <React.Suspense fallback={<div className="w-full aspect-video bg-black animate-pulse" />}>
+          <Penalty3DViewport
+            stateRef={stateRef}
+            p1Country={p1Country}
+            p2Country={p2Country}
+            matchMode={matchMode}
+            onGoalClick={handleGoalClick}
+          />
+        </React.Suspense>
 
         {!hasKickedOnce && !banner && !winner && !(matchMode === 'cpu' && attacker === 2) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">

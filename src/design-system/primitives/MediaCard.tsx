@@ -15,6 +15,11 @@ export interface MediaCardProps {
   onClick?: () => void;
   tvFocusable?: boolean;
   className?: string;
+  /**
+   * Mark this card as above-the-fold hero/LCP content so its poster loads eagerly
+   * (fetchPriority high). Defaults to false => lazy + async decoding for rails & grids.
+   */
+  eager?: boolean;
 }
 
 const ASPECT_CLASS: Record<MediaCardAspect, string> = {
@@ -27,7 +32,7 @@ const ASPECT_CLASS: Record<MediaCardAspect, string> = {
  * Riffan OS v2 MediaCard — Official 4-radii GPU card used across rails & catalog grids.
  * Preserves aspect ratio, 60fps hover scale, optional watch progress bar, and D-pad focusability.
  */
-export const MediaCard: React.FC<MediaCardProps> = ({
+export const MediaCard: React.FC<MediaCardProps> = React.memo(({
   src,
   title,
   subtitle,
@@ -38,6 +43,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   onClick,
   tvFocusable = true,
   className = '',
+  eager = false,
 }) => {
   const posterImageAspect = aspect === '16/9' ? 'video' : 'poster';
 
@@ -59,6 +65,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
           aspect={posterImageAspect}
           imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
           fallbackTitle={title}
+          eager={eager}
         />
       </div>
 
@@ -80,7 +87,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       </div>
     </div>
   );
-};
+});
+MediaCard.displayName = 'MediaCard';
 
 export interface PosterProps {
   src?: string | null;

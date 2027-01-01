@@ -27,7 +27,12 @@ import {
   preloadArcadeSprites,
 } from './arcadeSprites';
 import { PixiGameFxLayer, type PixiGameFxHandle } from './PixiGameFxLayer';
-import { HexGL3DViewport, type HexGL3DSnapshot } from '../three/HexGL3DViewport';
+import { lazyWithRetry } from '../../../utils/lazyWithRetry';
+import type { HexGL3DSnapshot } from '../three/HexGL3DViewport';
+
+const HexGL3DViewport = lazyWithRetry(() =>
+  import('../three/HexGL3DViewport').then((m) => ({ default: m.HexGL3DViewport }))
+);
 import {
   CrtOverlayLayer,
   computeSquashStretch,
@@ -977,10 +982,12 @@ export const ArcadeRetroStage: React.FC<ArcadeRetroStageProps> = ({
 
       <div className="relative rounded-xl overflow-hidden border border-white/10 bg-[#050812] shadow-2xl">
         {gameId === 'hexgl' ? (
-          <HexGL3DViewport
-            simRef={hexSimRef}
-            onPointerX={(norm01) => ctrlRef.current.pointerX(norm01 * 960)}
-          />
+          <React.Suspense fallback={<div className="w-full aspect-video bg-black animate-pulse" />}>
+            <HexGL3DViewport
+              simRef={hexSimRef}
+              onPointerX={(norm01) => ctrlRef.current.pointerX(norm01 * 960)}
+            />
+          </React.Suspense>
         ) : (
           <canvas
             ref={canvasRef}

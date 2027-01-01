@@ -44,6 +44,14 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   onSearchWithAi,
 }) => {
   const [query, setQuery] = useState('');
+  // MEJORA 6: debounce de 250 ms sobre el estado local del input (no la query key).
+  // Las peticiones solo se disparan con el texto estabilizado; el hook de búsqueda
+  // aborta (AbortController + EventSource.close) la petición anterior en cada cleanup.
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [recentQueries, setRecentQueries] = useState<string[]>(() => {
     try {
@@ -100,19 +108,19 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   };
 
   const universalSearch = useUniversalSearch({
-    query,
-    enabled: isOpen && query.trim().length >= 2 && !/^https?:\/\//i.test(query.trim()),
+    query: debouncedQuery,
+    enabled: isOpen && debouncedQuery.trim().length >= 2 && !/^https?:\/\//i.test(debouncedQuery.trim()),
     type: 'all',
     lang,
     limit: 16,
-    debounceMs: 160,
+    debounceMs: 250,
   });
 
   const remoteMovies = universalSearch.movies;
   const remoteSeries = universalSearch.series;
   const loadingRemote = universalSearch.loading;
-  const discovery = useRiffanDiscovery(query, isOpen);
-  const recommendations = useRiffanRecommendations(isOpen && query.trim().length < 2);
+  const discovery = useRiffanDiscovery(debouncedQuery, isOpen);
+  const recommendations = useRiffanRecommendations(isOpen && debouncedQuery.trim().length < 2);
 
   const normText = normalizeSearchText;
   const normCompact = compactSearchText;

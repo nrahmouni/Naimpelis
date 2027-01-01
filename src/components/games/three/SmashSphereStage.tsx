@@ -3,7 +3,12 @@ import { AlertTriangle, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
 import type { AppLanguage } from '../../../types';
 import { pickLang } from '../../../utils/i18n';
 import { triggerHaptic } from '../../../utils/haptics';
-import { SmashSphere3DViewport, type SmashSphereSimSnapshot } from './SmashSphere3DViewport';
+import type { SmashSphereSimSnapshot } from './SmashSphere3DViewport';
+import { lazyWithRetry } from '../../../utils/lazyWithRetry';
+
+const SmashSphere3DViewport = lazyWithRetry(() =>
+  import('./SmashSphere3DViewport').then((m) => ({ default: m.SmashSphere3DViewport }))
+);
 
 const INITIAL_SIM: SmashSphereSimSnapshot = {
   score: 0,
@@ -117,7 +122,9 @@ export const SmashSphereStage: React.FC<SmashSphereStageProps> = ({
 
       {/* 3D Viewport */}
       <div className="flex-1 relative bg-[#05050a]">
-        <SmashSphere3DViewport simRef={simRef} />
+        <React.Suspense fallback={<div className="w-full h-full bg-black animate-pulse" />}>
+          <SmashSphere3DViewport simRef={simRef} />
+        </React.Suspense>
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
           <div className="text-center px-4">
             <span className="inline-flex items-center gap-2 rounded-full bg-white/[0.08] border border-white/[0.12] px-3 py-1.5 text-xs font-semibold text-zinc-200 backdrop-blur-sm">

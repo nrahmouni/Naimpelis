@@ -8,10 +8,12 @@ import { triggerHaptic } from '../../utils/haptics';
 import { VictoryCelebrationOverlay, playGameSfx } from './GameEffects';
 import { DualGyroQrPanel } from './racing/DualGyroQrPanel';
 import { PixiGameFxLayer, type PixiGameFxHandle } from './arcade/PixiGameFxLayer';
-import {
-  PingPong3DViewport,
-  type PingPong3DSnapshot,
-} from './three/PingPong3DViewport';
+import type { PingPong3DSnapshot } from './three/PingPong3DViewport';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const PingPong3DViewport = lazyWithRetry(() =>
+  import('./three/PingPong3DViewport').then((m) => ({ default: m.PingPong3DViewport }))
+);
 
 export interface PingPongStageProps {
   lang: AppLanguage;
@@ -599,18 +601,20 @@ export const PingPongStage: React.FC<PingPongStageProps> = ({
       </div>
 
       <div className="relative rounded-xl overflow-hidden bg-[#050915] border border-white/12 shadow-2xl">
-        <PingPong3DViewport
-          simRef={simRef}
-          onPointerMoveX={(nx) => {
-            pointerXRef.current = nx;
-          }}
-          onPointerLeave={() => {
-            pointerXRef.current = null;
-          }}
-          onSmashChange={(active) => {
-            keysRef.current.p1Smash = active;
-          }}
-        />
+        <React.Suspense fallback={<div className="w-full aspect-video bg-black animate-pulse" />}>
+          <PingPong3DViewport
+            simRef={simRef}
+            onPointerMoveX={(nx) => {
+              pointerXRef.current = nx;
+            }}
+            onPointerLeave={() => {
+              pointerXRef.current = null;
+            }}
+            onSmashChange={(active) => {
+              keysRef.current.p1Smash = active;
+            }}
+          />
+        </React.Suspense>
         <PixiGameFxLayer ref={pixiFxRef} />
 
         {hud.banner && !finishSummary && (

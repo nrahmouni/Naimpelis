@@ -1,3 +1,7 @@
+/* Mejora 9 (limpieza segura de CSS): este archivo solo importa tokens y motion;
+   el resto del design-system se carga desde main.tsx y los CSS de features
+   (Riffi, Worlds, Reels…) vía cssCodeSplit. No hay @import de fuentes remotas
+   ni CSS muerto: los WOFF2 críticos se precargan en index.html. */
 @import "./design-system/tokens.css";
 @import "./design-system/motion/riffanMotion.css";
 

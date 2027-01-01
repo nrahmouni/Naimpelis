@@ -85,6 +85,35 @@ const qoeBodySchema = z.object({
   failed: z.boolean().optional(),
 });
 
+const rumBodySchema = z.object({
+  lcp: z.number().finite().min(0).max(600_000),
+  cls: z.number().finite().min(0).max(10),
+  inp: z.number().finite().min(0).max(600_000),
+  ua: z.string().max(300).optional(),
+});
+
+export interface RumSample {
+  ts: number;
+  lcp: number;
+  cls: number;
+  inp: number;
+  ua?: string;
+}
+
+const rumRingBuffer: RumSample[] = [];
+const MAX_RUM_SAMPLES = 100;
+
+export function getRumSummary(): {
+  count: number;
+  latest: Omit<RumSample, 'ua'> | null;
+} {
+  const latest = rumRingBuffer[rumRingBuffer.length - 1];
+  return {
+    count: rumRingBuffer.length,
+    latest: latest ? { ts: latest.ts, lcp: latest.lcp, cls: latest.cls, inp: latest.inp } : null,
+  };
+}
+
 const clientVitalsBodySchema = z.object({
   platform: z.string().max(32).optional(),
   vertical: z.string().max(32).optional(),
@@ -232,9 +261,36 @@ export function registerOperationalRoutes(
         requestsTotal: s.requestsTotal,
       })),
       channelHealth: channelHealthMonitor.getSummary(),
+      rum: getRumSummary(),
       ts: Date.now(),
     });
   });
+
+  // Lightweight RUM ingestion (LCP/CLS/INP) — in-memory ring buffer, no persistence
+  app.post(
+    '/api/rum',
+    createSlidingWindowRateLimiter({
+      maxRequests: 20,
+      windowMs: 60_000,
+      keyPrefix: 'rum-ingest',
+    }),
+    validateBody(rumBodySchema),
+    (req, res) => {
+      const body = req.body as z.infer<typeof rumBodySchema>;
+      const sample: RumSample = {
+        ts: Date.now(),
+        lcp: Math.round(body.lcp),
+        cls: Number(body.cls.toFixed(4)),
+        inp: Math.round(body.inp),
+        ua: body.ua ? body.ua.slice(0, 300) : undefined,
+      };
+      rumRingBuffer.push(sample);
+      if (rumRingBuffer.length > MAX_RUM_SAMPLES) {
+        rumRingBuffer.shift();
+      }
+      return res.json({ success: true });
+    }
+  );
 
   app.get('/api/health/synthetic', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -596,6 +652,21 @@ export function registerOperationalRoutes(
 
     appReleaseCache.set(cacheKey, payload);
     return res.json(payload);
+  });
+
+  // RUM (Real User Metrics) - LCP/CLS/INP lightweight ingestion
+  app.post('/api/rum', validateBody(rumBodySchema), (req, res) => {
+    const body = req.body as z.infer<typeof rumBodySchema>;
+    const sample: RumSample = {
+      ts: Date.now(),
+      lcp: body.lcp,
+      cls: body.cls,
+      inp: body.inp,
+      ua: body.ua,
+    };
+    rumRingBuffer.push(sample);
+    if (rumRingBuffer.length > MAX_RUM_SAMPLES) rumRingBuffer.shift();
+    res.json({ success: true, count: rumRingBuffer.length });
   });
 
   // Playback Quality-of-Experience (QoE) Telemetry Ingestion (F8.7)

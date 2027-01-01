@@ -1,5 +1,6 @@
 import {shouldHandleNavigation,tabHref} from '../utils/semanticNavigation';
 import React, { useEffect, useState } from 'react';
+import { preloadRoute, type PreloadRouteKey } from '../utils/routePreload';
 import {
   Bookmark,
   Clapperboard,
@@ -105,6 +106,11 @@ export function DesktopNavigationRail({
 
   const renderDestination = ({ id, icon: Icon, text }: (typeof destinations)[number]) => {
     const selected = id === activeTab || (id === 'peliculas' && activeTab === 'series');
+    const preloadKey = id as PreloadRouteKey;
+    const handlePreload = () => {
+      // Preload the lazy chunk for this destination on hover/focus
+      preloadRoute(preloadKey);
+    };
     return (
       <a
         key={id}
@@ -114,6 +120,8 @@ export function DesktopNavigationRail({
         aria-current={selected ? 'page' : undefined}
         data-nav-id={id}
         onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();select(id);}}}
+        onMouseEnter={handlePreload}
+        onFocus={handlePreload}
       >
         <Icon aria-hidden="true" size={18} className="shrink-0" />
         <span className="rtv-rail-label">{text}</span>

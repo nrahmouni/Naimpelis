@@ -47,6 +47,12 @@ const CineFilterSheet = lazyWithRetry(() =>
   import('./CineFilterSheet').then((m) => ({ default: m.CineFilterSheet }))
 );
 
+/** Stable rail-card class strings hoisted out of render maps (perf: no new strings per render). */
+const TRENDING_RAIL_CARD_CLASS = 'scroll-snap-item w-[136px] sm:w-[168px] lg:w-[186px] shrink-0';
+const TOP_TEN_RAIL_CARD_CLASS = 'scroll-snap-item w-[150px] sm:w-[184px] lg:w-[204px] shrink-0';
+const RAIL_SKELETON_CLASS =
+  'w-[136px] sm:w-[168px] lg:w-[186px] shrink-0 aspect-[2/3] rounded-xl bg-white/[0.04] skeleton-shimmer';
+
 export interface CineWorldViewProps {
   lang: AppLanguage;
   discoverHistory?: WatchHistoryItem[];
@@ -323,6 +329,68 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
     onPlayMovie(item, effectiveCineCastellano ? 'ES' : cineAudioOverride,
       effectiveCineCastellano ? { forceSpanish: true } : undefined);
   }, [isSeriesTab, onOpenSeriesDetails, openPosterItem, onPlayMovie, effectiveCineCastellano, cineAudioOverride]);
+
+  const trendingRailCards = useMemo(
+    () =>
+      trendingRail.map((item, idx) => (
+        <CinePosterCard
+          key={keyOf(item, discoverKind)}
+          lang={lang}
+          item={item}
+          forcedKind={discoverKind}
+          priority={idx < 5}
+          isBookmarked={isBookmarked(item)}
+          onToggleBookmark={onToggleBookmark}
+          onSelect={openPosterItem}
+          onPlay={playDiscoveryItem}
+          className={TRENDING_RAIL_CARD_CLASS}
+        />
+      )),
+    [trendingRail, discoverKind, lang, isBookmarked, onToggleBookmark, openPosterItem, playDiscoveryItem]
+  );
+
+  const topTenRailCards = useMemo(
+    () =>
+      topTenRail.map((item, idx) => (
+        <CinePosterCard
+          key={`top10-${keyOf(item, discoverKind)}`}
+          lang={lang}
+          item={item}
+          forcedKind={discoverKind}
+          rankIndex={idx + 1}
+          variant="ranked"
+          isBookmarked={isBookmarked(item)}
+          onToggleBookmark={onToggleBookmark}
+          onSelect={openPosterItem}
+          onPlay={playDiscoveryItem}
+          className={TOP_TEN_RAIL_CARD_CLASS}
+        />
+      )),
+    [topTenRail, discoverKind, lang, isBookmarked, onToggleBookmark, openPosterItem, playDiscoveryItem]
+  );
+
+  const genreShelfCards = useMemo(
+    () =>
+      instantGenreShelves.map((shelf) => ({
+        id: shelf.id,
+        title: shelf.title,
+        genreId: shelf.genreId,
+        cards: shelf.items.map((item) => (
+          <CinePosterCard
+            key={`${shelf.id}-${keyOf(item, discoverKind)}`}
+            lang={lang}
+            item={item}
+            forcedKind={discoverKind}
+            isBookmarked={isBookmarked(item)}
+            onToggleBookmark={onToggleBookmark}
+            onSelect={openPosterItem}
+            onPlay={playDiscoveryItem}
+            className={TRENDING_RAIL_CARD_CLASS}
+          />
+        )),
+      })),
+    [instantGenreShelves, discoverKind, lang, isBookmarked, onToggleBookmark, openPosterItem, playDiscoveryItem]
+  );
 
   const discoveryFilterState = useMemo(
     () => ({
@@ -901,29 +969,13 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     </button>
                   </div>
                   <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
-                    {trendingRail.map((item, idx) => (
-                      <CinePosterCard
-                        key={keyOf(item, discoverKind)}
-                        lang={lang}
-                        item={item}
-                        forcedKind={discoverKind}
-                        priority={idx < 5}
-                        isBookmarked={isBookmarked(item)}
-                        onToggleBookmark={onToggleBookmark}
-                        onSelect={openPosterItem}
-                        onPlay={playDiscoveryItem}
-                        className="scroll-snap-item w-[136px] sm:w-[168px] lg:w-[186px] shrink-0"
-                      />
-                    ))}
+                    {trendingRailCards}
                   </PosterRail>
                 </section>
               ) : (
                 <div className="flex gap-3 sm:gap-4 overflow-hidden">
                   {Array.from({ length: 6 }).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className="w-[136px] sm:w-[168px] lg:w-[186px] shrink-0 aspect-[2/3] rounded-xl bg-white/[0.04] skeleton-shimmer"
-                    />
+                    <div key={idx} className={RAIL_SKELETON_CLASS} />
                   ))}
                 </div>
               )}
@@ -939,21 +991,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     </h2>
                   </div>
                   <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-4 sm:gap-5 overflow-x-auto no-scrollbar pb-1 min-w-0">
-                    {topTenRail.map((item, idx) => (
-                      <CinePosterCard
-                        key={`top10-${keyOf(item, discoverKind)}`}
-                        lang={lang}
-                        item={item}
-                        forcedKind={discoverKind}
-                        rankIndex={idx + 1}
-                        variant="ranked"
-                        isBookmarked={isBookmarked(item)}
-                        onToggleBookmark={onToggleBookmark}
-                        onSelect={openPosterItem}
-                        onPlay={playDiscoveryItem}
-                        className="scroll-snap-item w-[150px] sm:w-[184px] lg:w-[204px] shrink-0"
-                      />
-                    ))}
+                    {topTenRailCards}
                   </PosterRail>
                 </section>
               )}
@@ -983,7 +1021,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
               />
 
               {/* Row 4+: Zero-cost genre shelves from in-memory catalog */}
-              {instantGenreShelves.map((shelf) => (
+              {genreShelfCards.map((shelf) => (
                 <section key={shelf.id} className="rtv-contain-rail space-y-3">
                   <div className="flex items-baseline justify-between gap-2 px-0.5">
                     <h2 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
@@ -1008,19 +1046,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                     </button>
                   </div>
                   <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
-                    {shelf.items.map((item) => (
-                      <CinePosterCard
-                        key={`${shelf.id}-${keyOf(item, discoverKind)}`}
-                        lang={lang}
-                        item={item}
-                        forcedKind={discoverKind}
-                        isBookmarked={isBookmarked(item)}
-                        onToggleBookmark={onToggleBookmark}
-                        onSelect={openPosterItem}
-                        onPlay={playDiscoveryItem}
-                        className="scroll-snap-item w-[136px] sm:w-[168px] lg:w-[186px] shrink-0"
-                      />
-                    ))}
+                    {shelf.cards}
                   </PosterRail>
                 </section>
               ))}
