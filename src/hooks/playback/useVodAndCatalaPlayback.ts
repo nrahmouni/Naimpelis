@@ -253,6 +253,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         tracks,
         activeTrackIndex: activeIdx,
         subtitles: Array.isArray(data.subtitles) ? data.subtitles : undefined,
+        vodHints: { year: params.get("year") || undefined, origTitle: params.get("origTitle") || undefined },
         tmdbId: movie.tmdbId,
         seriesMeta: undefined,
         lastUpdated: Date.now(),
@@ -464,6 +465,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         tracks,
         activeTrackIndex: activeIdx,
         subtitles: Array.isArray(data.subtitles) ? data.subtitles : undefined,
+        vodHints: { year: params.get("year") || undefined, origTitle: params.get("origTitle") || undefined },
         tmdbId: series.tmdbId,
         seriesMeta: {
           tmdbId: series.tmdbId,

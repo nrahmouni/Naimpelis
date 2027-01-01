@@ -86,6 +86,7 @@ export interface CatalogMediaExtractParams {
   episodeTitleHint: string;
   isSandboxedFrame: boolean;
   forceExtract: boolean;
+  moreSources?: boolean;
   excludeUrls?: string[];
   directOnly?: boolean;
   skipSubtitlesWait?: boolean;
@@ -873,6 +874,12 @@ export async function handleCatalogMediaExtract(
     return hasCoreIntegration && elapsedMs >= 1600 && snapTracks.length >= 2;
   });
   const fullDiscoveryPromise = all.then(() => { allDiscoverySettled = true; });
+
+  // Manual refresh gives slow providers a chance before accepting the first playable result.
+  if (params.moreSources) {
+    const remaining = extractStartedAt + 6500 - Date.now();
+    if (remaining > 0) await withExtractTimeout(fullDiscoveryPromise, remaining, undefined);
+  }
 
   const deadUrls = new Set<string>(excludedUrlSet);
   let orderedTracks: TrackRecord[] = [];

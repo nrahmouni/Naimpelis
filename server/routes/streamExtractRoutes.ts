@@ -341,6 +341,7 @@ export function registerStreamExtractRoute(
           episodeTitleHint,
           isSandboxedFrame,
           forceExtract: effectiveForceExtract,
+          moreSources: forceExtract && req.query.moreSources === '1',
           excludeUrls,
           directOnly,
           skipSubtitlesWait,

@@ -34,7 +34,11 @@ import {
   resolveTrackLang,
 } from './trackLabelUtils';
 
+import { VodRefreshButton } from './VodRefreshButton';
+import { vodKey } from './vodRefresh';
+
 interface VodSignalSwitcherProps {
+  video?: import('../../types').VideoState;
   lang: AppLanguage;
   tracks: StreamTrack[];
   activeTrackIndex: number;
@@ -130,6 +134,7 @@ function cleanVodTrackTitle(track: StreamTrack, idx: number, lang: AppLanguage):
 }
 
 export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
+  video,
   lang,
   tracks,
   activeTrackIndex,
@@ -490,6 +495,9 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                 </div>
               )}
 
+              {video && <VodRefreshButton key={vodKey(video)} video={video} lang={lang}
+                language={langFilter === 'ALL' ? resolveTrackLang(tracks[activeTrackIndex]) : langFilter}
+                showAll={() => { setSourceGroupFilter('ALL'); setLangFilter('ALL'); }} />}
               <div className="px-3 py-1.5 text-[11px] text-zinc-400 border-b border-white/[0.06]" aria-live="polite">
                 {filteredServers.length} / {enriched.length} {pickLang(lang,{es:'fuentes',ca:'fonts',en:'sources'})} · <span className="text-emerald-300">{sourceHealth.available} {pickLang(lang,{es:'con conexión comprobada',ca:'amb connexió comprovada',en:'connection checked'})}</span> · {sourceHealth.unchecked} {pickLang(lang,{es:'sin comprobar',ca:'sense comprovar',en:'unchecked'})}
               </div>

@@ -135,6 +135,7 @@ export interface ActiveSeriesContext {
 }
 
 export interface VideoState {
+  vodHints?: { year?: string; origTitle?: string };
   mode: PlaybackEngineMode;
   /** Currently playing proxied HLS URL, direct MP4 URL, YouTube video ID, or remote URL */
   url: string;

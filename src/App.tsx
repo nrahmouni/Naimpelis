@@ -1,3 +1,4 @@
+import { VodUpdate } from './components/player/vodRefresh';
 import { openMovieFicha } from './utils/openFicha';
 import React, { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
@@ -352,6 +353,7 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
+      <VodUpdate.Provider value={roomState.setVideoState}>
       <LiquidGlassDefs />
       <LongPressActionMenu />
       {isEarlyRoute ? (
@@ -790,6 +792,7 @@ export function App() {
         </React.Suspense>
       )}
       <LocalAuthModal />
+      </VodUpdate.Provider>
     </MotionConfig>
   );
 }

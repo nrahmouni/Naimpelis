@@ -73,6 +73,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
         <div className="rtv-player-dock-source flex items-center min-w-0 flex-1">
           {!videoState.isLive && (videoState.tracks || []).length > 0 ? (
             <VodSignalSwitcher
+              video={videoState}
               lang={lang}
               tracks={videoState.tracks}
               activeTrackIndex={videoState.activeTrackIndex}
