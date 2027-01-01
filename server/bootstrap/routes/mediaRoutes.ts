@@ -33,8 +33,6 @@ import { registerClipsRoutes } from '../../routes/clipsRoutes.ts';
 import { registerGoalVaultRoutes } from '../../routes/goalVaultRoutes.ts';
 import { registerAiHubRoutes } from '../../routes/aiHubRoutes.ts';
 import { registerReelsStudioRoutes } from '../../routes/reelsStudioRoutes.ts';
-import { registerViralStudioRoutes } from '../../routes/viralStudioRoutes.ts';
-import { registerScreenplayRoutes } from '../../routes/screenplayRoutes.ts';
 import { registerMoneyPrinterRoutes } from '../../routes/moneyPrinterRoutes.ts';
 import { registerCineticRoutes } from '../../routes/cineticRoutes.ts';
 import { registerAiChatRoutes } from '../../routes/aichatRoutes.ts';
@@ -137,8 +135,6 @@ export function registerMediaRoutes(
   registerGoalVaultRoutes(app);
   registerAiHubRoutes(app);
   registerReelsStudioRoutes(app);
-  registerViralStudioRoutes(app);
-  registerScreenplayRoutes(app);
   registerMoneyPrinterRoutes(app);
   registerCineticRoutes(app);
   registerAiChatRoutes(app);
