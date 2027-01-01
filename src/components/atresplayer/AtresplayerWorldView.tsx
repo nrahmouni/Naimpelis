@@ -505,7 +505,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-32 rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
+                className="h-32 rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] skeleton-shimmer"
               />
             ))}
           </div>
@@ -630,7 +630,7 @@ export const AtresplayerWorldView: React.FC<AtresplayerWorldViewProps> = ({
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
+                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] skeleton-shimmer"
               />
             ))}
           </div>

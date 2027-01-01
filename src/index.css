@@ -807,6 +807,28 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   animation: rtv-shake 360ms ease-in-out both;
 }
 
+/* MEJORA 43: micro-transición de cambio de mundo (fade + slide sutil, ~180ms). */
+@keyframes rtv-world-transition-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rtv-world-transition {
+  animation: rtv-world-transition-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rtv-world-transition {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .smooth-scroll-area {
     scroll-behavior: auto !important;

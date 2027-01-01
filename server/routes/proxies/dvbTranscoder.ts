@@ -35,6 +35,7 @@ import {
 import { createDvbLiveHandlers } from './dvbLiveHandler.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
+import { hlsHealthWatchdog } from '../../services/hlsHealthWatchdog.ts';
 import { recordStreamStageEvent } from '../../services/hostTrafficController.ts';
 import {
   markStreamHealthy,
@@ -94,6 +95,9 @@ export async function ensureLiveDvbCleanHlsSession(
 ): Promise<string | null> {
   ensureDvbLiveRootReady();
   startDvbSessionReaper();
+  // MEJORA 20: arrancar el sweep del watchdog HLS (idempotente) junto al
+  // reaper DVB para que las sesiones HLS zombis se limpien también.
+  hlsHealthWatchdog.start();
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
   const prevMeta = dvbSessionUpstreamMeta.get(sessionKey);

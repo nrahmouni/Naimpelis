@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, CornerDownLeft, Film, Loader2, Search, Sparkles, Trophy, Tv, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Clock, CornerDownLeft, Film, Loader2, Search, Sparkles, Trophy, Tv, Wand2, X } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SpanishTdtChannel } from '../types';
 import { pickLang } from '../utils/i18n';
+import { triggerHaptic } from '../utils/haptics';
 import { useGlobalEscape } from '../utils/useGlobalEscape';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { useAppStore } from '../store/useAppStore';
@@ -10,7 +11,7 @@ import { mergeAndRankCatalogResults, compactSearchText, normalizeSearchText } fr
 import { useUniversalSearch } from '../hooks/useUniversalSearch';
 import { useRiffanDiscovery, useRiffanRecommendations } from '../hooks/useRiffanDiscovery';
 import { BottomSheet, StandardInput } from './ui/DesignSystem';
-import { DiscoveryIntentPills, DiscoveryPromptChips } from './home/DiscoveryIntentPills';
+import { DiscoveryIntentPills, DiscoveryPromptChips, DISCOVERY_PROMPT_CHIPS } from './home/DiscoveryIntentPills';
 import { PosterImage } from './ui/PosterImage';
 import { ChannelLogoBadge } from './ui/ChannelLogoBadge';
 
@@ -412,6 +413,46 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 </span>
               </button>
             )}
+            {/* MEJORA 42: estado vacío accionable — chips de sugerencias para reintentar sin cerrar el modal. */}
+            <div className="pt-1 space-y-2">
+              <span className="block text-[11px] font-medium text-zinc-400">
+                {pickLang(lang, {
+                  es: 'Prueba con una de estas ideas:',
+                  ca: 'Prova amb una d’aquestes idees:',
+                  en: 'Try one of these ideas:',
+                })}
+              </span>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {DISCOVERY_PROMPT_CHIPS.map((chip) => (
+                  <button
+                    key={chip.query}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setQuery(chip[lang === 'ca' ? 'ca' : lang === 'en' ? 'en' : 'es']);
+                      inputRef.current?.focus();
+                    }}
+                    className="min-h-9 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-zinc-100 cursor-pointer transition-colors active:scale-95"
+                  >
+                    {chip[lang === 'ca' ? 'ca' : lang === 'en' ? 'en' : 'es']}
+                  </button>
+                ))}
+                {recentQueries.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setQuery(recentQueries[0]);
+                      inputRef.current?.focus();
+                    }}
+                    className="min-h-9 px-3 rounded-lg bg-[#9146FF]/15 hover:bg-[#9146FF]/28 border border-[#9146FF]/35 text-xs font-semibold text-[#D8B4FE] cursor-pointer transition-colors active:scale-95 inline-flex items-center gap-1.5"
+                  >
+                    <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{recentQueries[0]}</span>
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         ) : flatActions.length > 0 ? (
           <div id="cmd-search-results" role="listbox" className="space-y-4">

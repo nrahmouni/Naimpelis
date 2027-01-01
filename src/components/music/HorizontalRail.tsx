@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useRailKeyboardNav } from '../../hooks/useRailKeyboardNav';
 
 interface HorizontalRailProps {
   title?: string;
@@ -25,6 +26,22 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
+
+  // Mejora 49: focusable rail container driven by the shared keyboard-nav hook.
+  const railNav = useRailKeyboardNav<HTMLDivElement>({
+    railLabel: title || 'Contenido desplazable',
+    pageFraction: 0.78,
+  });
+
+  const setScrollerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollerRef.current = node;
+      (railNav.ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      syncScrollState();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [railNav]
+  );
 
   const syncScrollState = useCallback(() => {
     const el = scrollerRef.current;
@@ -79,14 +96,18 @@ export const HorizontalRail: React.FC<HorizontalRailProps> = ({
       )}
 
       <div
-        ref={scrollerRef}
+        ref={setScrollerRef}
         onScroll={syncScrollState}
+        role="region"
+        tabIndex={0}
+        aria-label={railNav.ariaLabel}
+        onKeyDown={railNav.handleKeyDown}
         style={
           maskGradient
             ? { maskImage: maskGradient, WebkitMaskImage: maskGradient }
             : undefined
         }
-        className={`rtv-editorial-rail flex items-center ${gapClassName} overflow-x-auto no-scrollbar scroll-smooth snap-x py-1 px-1`}
+        className={`rtv-editorial-rail flex items-center ${gapClassName} overflow-x-auto no-scrollbar scroll-smooth snap-x py-1 px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#60A5FA]`}
       >
         {children}
       </div>

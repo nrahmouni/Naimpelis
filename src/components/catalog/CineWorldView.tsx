@@ -788,6 +788,10 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
             onChangeCineTab(tab);
           }}
           onSearchWithAi={onSearchWithAi}
+          onExploreTrending={() => {
+            onChangeCineSpecialPortal('none');
+            onClearExternalSearch?.();
+          }}
         />
       ) : cineSpecialPortal === 'catala' ? (
         <CineCatalaPortalView
@@ -817,6 +821,24 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
             onChangeMovieGenre('');
             onChangeSeriesSort('trending');
             onChangeSeriesGenre('');
+          }}
+          onResetFilters={
+            isSeriesTab
+              ? () => {
+                  onChangeSeriesSort('trending');
+                  onChangeSeriesGenre('');
+                }
+              : () => {
+                  onChangeMovieSort('trending');
+                  onChangeMovieGenre('');
+                }
+          }
+          onOpenFullCatalog={() => {
+            onChangeMovieSort('trending');
+            onChangeMovieGenre('');
+            onChangeSeriesSort('trending');
+            onChangeSeriesGenre('');
+            onChangeCineTab('movies');
           }}
         />
       ) : (

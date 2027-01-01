@@ -714,6 +714,36 @@ export async function requireAdminRequest(
   res: express.Response,
   next: express.NextFunction
 ): Promise<void> {
+  // MEJORA 38 — guardia CSRF-ish para mutaciones admin: la auth es Bearer
+  // (no cookies), lo que ya mitiga CSRF clásico, pero exigimos además un
+  // header custom `x-admin-request: 1` (no simplo CORS puede enviarlo) o un
+  // Origin same-site confiable en métodos no-GET.
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const customHeader = String(req.headers['x-admin-request'] || '').trim();
+    const originHeader = String(req.headers.origin || '').trim();
+    let originTrusted = false;
+    if (originHeader) {
+      try {
+        const originHost = new URL(originHeader).host.toLowerCase();
+        const reqHost = String(req.get('host') || '').toLowerCase();
+        originTrusted =
+          originHost === reqHost ||
+          originHost.startsWith('localhost:') ||
+          originHost === 'localhost' ||
+          originHost.startsWith('127.0.0.1:');
+      } catch {
+        originTrusted = false;
+      }
+    }
+    if (customHeader !== '1' && !originTrusted) {
+      res.status(403).json({
+        ok: false,
+        error: 'Petición admin no autorizada: cabecera x-admin-request requerida para mutaciones.',
+      });
+      return;
+    }
+  }
+
   const authHeader = String(req.headers.authorization || '').trim();
   const bearer = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
   if (!bearer) {

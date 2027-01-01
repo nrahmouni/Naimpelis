@@ -484,8 +484,12 @@ export function registerCleanVodRoutes(app: express.Express): void {
         s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
       const needle = norm(q);
       const [moviesRes, seriesRes] = await Promise.all([
-        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/movies`).then((r) => r.json()).catch(() => ({})),
-        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/series`).then((r) => r.json()).catch(() => ({})),
+        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/movies`, { signal: AbortSignal.timeout(15000) })
+          .then((r) => r.json())
+          .catch(() => ({})),
+        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/series`, { signal: AbortSignal.timeout(15000) })
+          .then((r) => r.json())
+          .catch(() => ({})),
       ]);
       const combined: Array<LocalCatalogItem & { fallbackType: 'movie' | 'tv' }> = [
         ...(((moviesRes as { movies?: LocalCatalogItem[] }).movies || []).map((m) => ({

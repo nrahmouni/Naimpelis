@@ -363,8 +363,8 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               {loading && liveChannels.length === 0 ? (
                 <>
-                  <div className="h-11 w-44 rounded-xl bg-white/[0.08] animate-pulse" />
-                  <div className="h-11 w-44 rounded-xl bg-white/[0.06] animate-pulse" />
+                  <div className="h-11 w-44 rounded-xl bg-white/[0.08] skeleton-shimmer" />
+                  <div className="h-11 w-44 rounded-xl bg-white/[0.06] skeleton-shimmer" />
                 </>
               ) : (
                 <>
@@ -757,7 +757,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             {Array.from({ length: 9 }).map((_, idx) => (
               <div
                 key={idx}
-                className="h-36 rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
+                className="h-36 rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] skeleton-shimmer"
               />
             ))}
           </div>
@@ -948,7 +948,7 @@ export const DaznMovistarWorldView: React.FC<DaznMovistarWorldViewProps> = ({
             {Array.from({ length: 8 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
+                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] skeleton-shimmer"
               />
             ))}
           </div>

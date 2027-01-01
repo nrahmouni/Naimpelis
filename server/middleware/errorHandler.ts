@@ -21,13 +21,35 @@ export function buildContentSecurityPolicy(options?: {
     .filter(Boolean)
     .join(' ');
 
+  // #31: `unsafe-inline` en script se mantiene SOLO durante la fase
+  // report-only del rollout (docs/CSP-ROLLOUT.md): el bundle histórico
+  // inlina snippets en index.html y varios widgets TV los inyectan en
+  // runtime. En el paso a enforcement se sustituirá por nonces/hashes.
   const scriptTokens = ["'self'", 'https:', "'unsafe-inline'", "'wasm-unsafe-eval'", ...(allowUnsafeEval ? ["'unsafe-eval'"] : [])];
+
+  // #31: orígenes externos que RiffanTV carga realmente en producción
+  // (verificados con rg sobre src/ e index.html). Se listan explícitamente
+  // para poder retirarlos del comodín `https:` en la fase de enforcement.
+  const externalHosts = [
+    'https://fonts.googleapis.com', // hojas de estilo de fuentes (Manrope, JetBrains Mono, ...)
+    'https://fonts.gstatic.com',    // binarios woff2 y sender de Cast
+    'https://image.tmdb.org',       // posters/backdrops del catálogo TMDB
+    'https://www.gstatic.com',      // cast_sender.js
+    'https://cdn.jsdelivr.net',     // three-globe textures + mediapipe wasm
+    'https://i.imgur.com',          // imágenes compartidas
+    'https://upload.wikimedia.org',
+    'https://raw.githubusercontent.com',
+    'https://www.youtube.com',      // embebebidos de tráilers
+    'https://www.youtube-nocookie.com',
+    'https://www.googleapis.com',
+    'https://storage.googleapis.com',
+  ].join(' ');
 
   return [
     "default-src 'self' https:",
-    `script-src ${scriptTokens.join(' ')}`,
+    `script-src 'self' ${externalHosts} 'unsafe-inline' 'wasm-unsafe-eval'${allowUnsafeEval ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' https: 'unsafe-inline'",
-    "img-src 'self' https: data: blob:",
+    `img-src 'self' ${externalHosts} data: blob:`,
     "media-src 'self' https: http: data: blob:",
     "connect-src 'self' https: http: ws: wss: data: blob:",
     "font-src 'self' https: data:",
@@ -39,24 +61,10 @@ export function buildContentSecurityPolicy(options?: {
   ].join('; ') + ';';
 }
 
-export function securityHeadersMiddleware(
-  req: express.Request,
-  res: express.Response,
-  next: express.NextFunction
-): void {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=*, geolocation=()');
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.setHeader('X-DNS-Prefetch-Control', 'on');
-  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-  res.setHeader('Content-Security-Policy', buildContentSecurityPolicy());
-  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
-    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-  }
-  next();
-}
+// #31/#39: la implementación endurecida vive en ./securityHeaders.ts.
+// Se reexporta aquí para no romper los imports existentes de server.ts y
+// server/mediaServer.ts (mismo middleware, política nueva).
+export { securityHeadersMiddleware } from './securityHeaders.ts';
 
 const STREAM_OR_LONG_POLL_API_PREFIXES = [
   '/api/hls-proxy',
@@ -340,6 +348,35 @@ export function validateQuery<T>(schema: ZodType<T>) {
       return;
     }
     req.query = parsed.data as express.Request['query'];
+    next();
+  };
+}
+
+/**
+ * Variante de `validateQuery` que valida los parámetros con zod pero NO reescribe
+ * `req.query`. En Express 4 `req.query` tiene un getter sin setter (se define
+ * sobre la prototype), por lo que asignarle directamente lanza TypeError en runtime.
+ * Los datos saneados se exponen en `req.validatedQuery` para que el handler los use.
+ */
+export function validateQueryReadOnly<T>(schema: ZodType<T>) {
+  return function zodQueryReadOnlyMiddleware(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ): void {
+    const parsed = schema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: 'Invalid query parameters',
+        issues: parsed.error.issues.slice(0, 5).map((i) => ({
+          path: i.path.join('.'),
+          message: i.message,
+        })),
+      });
+      return;
+    }
+    (req as express.Request & { validatedQuery?: unknown }).validatedQuery = parsed.data;
     next();
   };
 }

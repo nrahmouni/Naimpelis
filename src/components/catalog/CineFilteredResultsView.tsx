@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRightLeft, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Compass, Loader2, RefreshCw, SearchX, TrendingUp, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -22,6 +22,8 @@ interface CineUnifiedSearchResultsProps {
   onSwitchTab?: (tab: 'movies' | 'series') => void;
   onRetrySearch?: () => void;
   onSearchWithAi?: (query: string, mediaType?: 'all' | 'movie' | 'tv') => void;
+  /** MEJORA 42: CTA "Explorar tendencias" del estado vacío (vuelve al catálogo sin búsqueda). */
+  onExploreTrending?: () => void;
 }
 
 export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> = ({
@@ -36,6 +38,7 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
   onOpenPosterItem,
   onSwitchTab,
   onRetrySearch,
+  onExploreTrending,
 }) => {
   const activeResults = isSeriesTab ? homeSeriesResults : homeMovieResults;
   const otherResults = isSeriesTab ? homeMovieResults : homeSeriesResults;
@@ -125,6 +128,7 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
 
       {!loadingHomeSearch && activeResults.length === 0 && (
         <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+          <SearchX className="w-7 h-7 text-zinc-400 mx-auto" aria-hidden="true" />
           <p className="text-sm font-semibold text-white">
             {isSeriesTab
               ? pickLang(lang, {
@@ -139,6 +143,25 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
                 })}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {onExploreTrending && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onExploreTrending();
+                }}
+                className="min-h-11 px-4 rounded-2xl bg-white hover:bg-zinc-200 text-xs font-bold text-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              >
+                <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Explorar tendencias',
+                    ca: 'Explorar tendències',
+                    en: 'Explore trending',
+                  })}
+                </span>
+              </button>
+            )}
             {onRetrySearch && (
               <button
                 type="button"
@@ -307,6 +330,9 @@ interface CineFilteredGridViewProps {
   onOpenPosterItem: (item: CatalogMovie) => void;
   onNextPage: () => void;
   onClearFilters: () => void;
+  /** MEJORA 42: CTA opcionales del estado vacío (limpiar filtros / abrir catálogo completo). */
+  onResetFilters?: () => void;
+  onOpenFullCatalog?: () => void;
 }
 
 /**
@@ -376,6 +402,8 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
   onOpenPosterItem,
   onNextPage,
   onClearFilters,
+  onResetFilters,
+  onOpenFullCatalog,
 }) => {
   // Stable per-item key function hoisted out of render maps.
   const getKey = useCallback((item: CatalogMovie) => item.id, []);
@@ -455,20 +483,53 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
             en: 'Return to the main catalog to explore new releases and trending titles.',
           })}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            onClearFilters();
-          }}
-          className="min-h-11 px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer active:scale-95 transition-all"
-        >
-          {pickLang(lang, {
-            es: 'Ver catálogo completo',
-            ca: 'Veure catàleg complet',
-            en: 'View full catalog',
-          })}
-        </button>
+        {/* MEJORA 42: doble CTA — limpiar filtros o explorar tendencias directamente. */}
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              onClearFilters();
+            }}
+            className="min-h-11 px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5"
+          >
+            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+            {pickLang(lang, {
+              es: 'Explorar tendencias',
+              ca: 'Explorar tendències',
+              en: 'Explore trending',
+            })}
+          </button>
+          {onResetFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onResetFilters();
+              }}
+              className="min-h-11 px-5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              {pickLang(lang, {
+                es: 'Limpiar filtros',
+                ca: 'Esborrar filtres',
+                en: 'Clear filters',
+              })}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenFullCatalog}
+            className="min-h-11 px-5 rounded-xl bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#9146FF]/40 text-xs font-bold text-white cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5"
+          >
+            <Compass className="w-3.5 h-3.5 text-[#D8B4FE]" aria-hidden="true" />
+            {pickLang(lang, {
+              es: 'Ver catálogo completo',
+              ca: 'Veure catàleg complet',
+              en: 'View full catalog',
+            })}
+          </button>
+        </div>
       </div>
     ) : (
       <div className="space-y-4">

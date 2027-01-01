@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'node:os';
 import { createHash } from 'node:crypto';
 import path from 'path';
 import type express from 'express';
@@ -194,6 +195,119 @@ export interface HealthRouteDeps {
   isShuttingDown?: () => boolean;
 }
 
+// ── Improvement #27: deep health resources (memory + disk) ─────────────────
+// Thresholds are intentionally conservative: /health stays a cheap liveness
+// probe (no external calls) but exposes enough signal for external monitors
+// to flip an alert before the process or the disk actually dies.
+const MEM_HEAP_USED_WARN_PCT = Number(process.env.HEALTH_MEM_HEAP_USED_WARN_PCT || 85);
+const MEM_RSS_WARN_PCT = Number(process.env.HEALTH_MEM_RSS_WARN_PCT || 90);
+const DISK_USED_WARN_PCT = Number(process.env.HEALTH_DISK_USED_WARN_PCT || 85);
+const DISK_USED_CRIT_PCT = Number(process.env.HEALTH_DISK_USED_CRIT_PCT || 95);
+const HEALTH_DISK_PATH = process.env.HEALTH_DISK_PATH || ROOT_DIR;
+
+interface DiskUsageSnapshot {
+  available: boolean;
+  totalBytes: number;
+  freeBytes: number;
+  usedPct: number;
+}
+
+// statfs is a single syscall — safe to run on every health probe. Cached only
+// briefly to avoid blocking the event loop if the underlying FS stalls (e.g.
+// a hung network mount); the cached value is at most 5 seconds old.
+let diskSnapshotCache: { at: number; value: DiskUsageSnapshot } | null = null;
+const DISK_SNAPSHOT_TTL_MS = 5_000;
+
+function readDiskUsageSnapshot(): DiskUsageSnapshot {
+  const now = Date.now();
+  if (diskSnapshotCache && now - diskSnapshotCache.at < DISK_SNAPSHOT_TTL_MS) {
+    return diskSnapshotCache.value;
+  }
+  let value: DiskUsageSnapshot;
+  try {
+    const s = fs.statfsSync(HEALTH_DISK_PATH);
+    const totalBytes = s.blocks * s.bsize;
+    // bavail = free blocks available to unprivileged users (the honest number
+    // for "can we still write logs / caches here").
+    const freeBytes = s.bavail * s.bsize;
+    const usedPct =
+      totalBytes > 0 ? Math.round((1 - s.bavail / s.blocks) * 1000) / 10 : 0;
+    value = { available: true, totalBytes, freeBytes, usedPct };
+  } catch {
+    // statfs can fail on exotic mounts — degrade gracefully, never 500.
+    value = { available: false, totalBytes: 0, freeBytes: 0, usedPct: 0 };
+  }
+  diskSnapshotCache = { at: now, value };
+  return value;
+}
+
+type OverallStatus = 'ok' | 'degraded' | 'down';
+
+interface ResourceHealthReport {
+  status: OverallStatus;
+  reasons: string[];
+  memory: {
+    heapUsedMb: number;
+    heapTotalMb: number;
+    rssMb: number;
+    heapUsedPct: number;
+    rssPct: number;
+  };
+  disk: {
+    available: boolean;
+    totalGb: number;
+    freeGb: number;
+    usedPct: number;
+  };
+}
+
+function buildResourceHealthReport(deps: HealthRouteDeps): ResourceHealthReport {
+  const reasons: string[] = [];
+  const mem = process.memoryUsage();
+  const heapTotal = Math.max(1, mem.heapTotal);
+  const heapUsedPct = Math.round((mem.heapUsed / heapTotal) * 1000) / 10;
+  // rssPct uses os.totalmem() so the number is meaningful on containers where
+  // the cgroup limit differs from host RAM. Falls back to heapTotal if os
+  // cannot report total memory (never expected on Linux).
+  const totalMemBytes = os.totalmem() || heapTotal;
+  const rssPct = Math.round((mem.rss / totalMemBytes) * 1000) / 10;
+  const disk = readDiskUsageSnapshot();
+
+  if (heapUsedPct >= MEM_HEAP_USED_WARN_PCT) reasons.push('heap_used_high');
+  if (rssPct >= MEM_RSS_WARN_PCT) reasons.push('rss_high');
+  if (disk.available) {
+    if (disk.usedPct >= DISK_USED_CRIT_PCT) reasons.push('disk_critical');
+    else if (disk.usedPct >= DISK_USED_WARN_PCT) reasons.push('disk_used_high');
+  }
+
+  let status: OverallStatus = 'ok';
+  if (reasons.length > 0) status = 'degraded';
+  // A configured-but-dead primary datastore means the app is serving degraded
+  // content at best; 'down' is reserved for the process being unable to serve
+  // at all (which this handler, by definition, is not doing).
+  const storage = getTelemetryStorageStatus();
+  const postgresDown = storage.postgresConfigured && !storage.postgresReady;
+  if (postgresDown) reasons.push('postgres_not_ready');
+
+  return {
+    status,
+    reasons,
+    memory: {
+      heapUsedMb: Math.round(mem.heapUsed / 1048576),
+      heapTotalMb: Math.round(mem.heapTotal / 1048576),
+      rssMb: Math.round(mem.rss / 1048576),
+      heapUsedPct,
+      rssPct,
+    },
+    disk: {
+      available: disk.available,
+      totalGb: Math.round((disk.totalBytes / 1073741824) * 10) / 10,
+      freeGb: Math.round((disk.freeBytes / 1073741824) * 10) / 10,
+      usedPct: disk.usedPct,
+    },
+  };
+}
+
 export function getQoeRingBufferSnapshot(): QoeSample[] {
   return [...qoeRingBuffer];
 }
@@ -208,8 +322,14 @@ export function registerOperationalRoutes(
     const snap = runtimeMetrics.getSnapshot();
     const storage = getTelemetryStorageStatus();
     const mediaPlane = getMediaPlaneSnapshot();
+    // Improvement #27: aggregate status + memory/disk signals for monitors.
+    const resources = buildResourceHealthReport(deps);
     res.json({
       ok: true,
+      status: resources.status,
+      statusReasons: resources.reasons,
+      memory: resources.memory,
+      disk: resources.disk,
       appName: 'Riffan TV',
       service: 'riffantv-engine',
       version: ENV.appVersionName,

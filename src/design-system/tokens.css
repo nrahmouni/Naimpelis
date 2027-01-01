@@ -200,6 +200,37 @@
   --nc-text-primary: #101118;
   --nc-text-secondary: #475569;
   --nc-border: rgba(16, 17, 24, 0.12);
+
+  /* Theme parity: complete the core token set (Mejora 46) so light mode
+     never inherits dark-only values (white-on-white text, dark CTA glow). */
+  --brand-glow: #7c3aed;
+  --cta-primary-bg: #101118;
+  --cta-primary-fg: #f7f6f2;
+  --ambient-poster-glow: rgba(124, 58, 237, 0.1);
+}
+
+/* OLED is a surface variant that can layer on top of ANY official theme.
+   tokens.css, cinema2026.css and oled.css keep their own dark-theme :root
+   blocks that re-pin the surface tokens (cinema2026 even aliases
+   --bg-obsidian to --surface-canvas). For data-oled="true" (or
+   data-theme="oled") we therefore re-pin every alias here so that the whole
+   surface stack collapses to pure black instead of leaving a dark-gray block
+   behind (Mejora 46). No !important: same specificity as the other dark
+   blocks and last in cascade order. */
+:root[data-oled="true"]:not([data-theme="light"]):not([data-theme="daylight"]),
+:root[data-theme="oled"]:not([data-theme="light"]):not([data-theme="daylight"]) {
+  --bg-obsidian: #000000;
+  --bg-oled: #000000;
+  --bg-surface: #050608;
+  --bg-elevated: #0c0e14;
+  --surface-canvas: #000000;
+  --surface-1: #050608;
+  --surface-2: #0c0e14;
+  --surface-3: #141824;
+  --nc-bg-canvas: #000000;
+  --nc-bg-elevated: #050608;
+  --nc-bg-surface: #0c0e14;
+  --nc-bg-subtle: #141824;
 }
 
 :root[data-theme="high-contrast"] {

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { useRailKeyboardNav } from '../../hooks/useRailKeyboardNav';
 
 export function PosterRail({ lang, children, className }: React.PropsWithChildren<{ lang: AppLanguage; className: string }>) {
   const rail = useRef<HTMLDivElement>(null);
@@ -76,6 +77,34 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
     });
   }
 
+  // Mejora 49: shared keyboard nav (Home/End jump to the edges, Enter opens
+  // the first/last card) layered on the existing whole-card page stepping
+  // used by the chevron buttons.
+  const railNav = useRailKeyboardNav<HTMLDivElement>({
+    railLabel: pickLang(lang, {
+      es: 'Fila de títulos desplazable. Usa las flechas para explorar, Enter para abrir',
+      ca: 'Fila de títols desplaçable. Fes servir les fletxes per explorar, Enter per obrir',
+      en: 'Scrollable titles row. Use arrow keys to explore, Enter to open',
+    }),
+  });
+
+  // Arrow keys keep the card-snapped page step; Home/End/Enter delegate to
+  // the shared hook (which skips keys it does not handle).
+  const handleRailKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      move(1);
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      move(-1);
+      return;
+    }
+    railNav.handleKeyDown(e);
+  };
+
   return (
     <div ref={shelf} className="poster-shelf group/shelf relative">
       <button
@@ -88,20 +117,12 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
         <ChevronLeft className="w-5 h-5" aria-hidden="true" />
       </button>
       <div
-        ref={rail}
+        ref={railNav.ref}
         role="region"
-        aria-label={pickLang(lang,{es:'Fila de títulos desplazable',ca:'Fila de títols desplaçable',en:'Scrollable titles row'})}
+        aria-label={railNav.ariaLabel}
         tabIndex={0}
-        onKeyDown={(e) => {
-          if(e.target!==e.currentTarget)return;
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            move(1);
-          } else if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            move(-1);
-          }
-        }}
+        data-rail-keyboard-nav="true"
+        onKeyDown={handleRailKeyDown}
         className={`${className} rtv-scroll-fade-x no-scrollbar`}
       >
         {children}

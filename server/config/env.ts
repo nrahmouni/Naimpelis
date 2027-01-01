@@ -299,3 +299,46 @@ export const ENV: AppEnvironmentConfig = {
     return raw;
   })(),
 };
+
+// MEJORA 33 — ENV fail-fast en producción: si faltan variables críticas el
+// proceso no arranca (exit 1 listando SOLO nombres de variables, nunca valores).
+// En dev/test solo se avisa por consola. Sin logger para evitar el ciclo
+// env → observabilityService → env.
+(() => {
+  const env = process.env;
+  const isProd = env.NODE_ENV === 'production';
+  const isTest = env.NODE_ENV === 'test' || Boolean(env.VITEST);
+
+  const hasPg =
+    Boolean(String(env.DATABASE_URL || '').trim()) ||
+    (Boolean(String(env.PGHOST || '').trim()) &&
+      Boolean(String(env.PGDATABASE || '').trim()) &&
+      Boolean(String(env.PGUSER || '').trim()));
+
+  const missingCritical: string[] = [];
+  if (!hasPg) missingCritical.push('DATABASE_URL (o PGHOST+PGDATABASE+PGUSER)');
+  if (!String(env.TMDB_API_KEY || '').trim()) missingCritical.push('TMDB_API_KEY');
+
+  // Secrets con fallback autogenerado + persistencia: solo aviso, no bloqueante
+  // (no romper el arranque actual de Dokploy).
+  const warnSecrets: string[] = [];
+  if (!String(env.JWT_SECRET || '').trim()) warnSecrets.push('JWT_SECRET');
+  if (!String(env.ADMIN_SESSION_SECRET || '').trim()) warnSecrets.push('ADMIN_SESSION_SECRET');
+
+  if (missingCritical.length > 0) {
+    const lines = missingCritical.map((name) => `  - ${name}`).join('\n');
+    if (isProd && !isTest) {
+      console.error(
+        `❌ ENV fail-fast: faltan variables críticas de entorno en producción:\n${lines}\n` +
+          'Corrige la configuración (Dokploy/env) y reinicia. No se imprimirán valores.'
+      );
+      process.exit(1);
+    }
+    console.warn(`⚠️ Faltan variables de entorno recomendadas:\n${lines}`);
+  }
+  if (warnSecrets.length > 0) {
+    console.warn(
+      `⚠️ Secrets con fallback autogenerado (considera fijarlos en producción): ${warnSecrets.join(', ')}`
+    );
+  }
+})();

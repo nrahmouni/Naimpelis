@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Check, RotateCcw } from 'lucide-react';
+import { AlertCircle, Check, Info, RotateCcw } from 'lucide-react';
 import type { AppLanguage } from '../types';
 import { pickLang } from '../utils/i18n';
 import {
   ACTION_TOAST_EVENT,
   type ActionToastPayload,
+  type ActionToastTone,
 } from '../utils/actionToast';
 import { RiffanLoaderR } from './ui/RiffanIcons';
 
@@ -20,6 +21,7 @@ export const AppStatusToasts: React.FC<AppStatusToastsProps> = React.memo(
   ({ lang, deepLinkResolving, exitToastVisible, shareToast }) => {
     const [actionToast, setActionToast] = useState<ActionToastPayload | null>(null);
     const reduceMotion = useReducedMotion();
+    const actionToastTone: ActionToastTone = actionToast?.tone ?? 'info';
 
     useEffect(() => {
       let timer: number | undefined;
@@ -109,25 +111,48 @@ export const AppStatusToasts: React.FC<AppStatusToastsProps> = React.memo(
               exit={reduceMotion ? undefined : { opacity: 0, y: 10, scale: 0.95 }}
               transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 460, damping: 34 }}
               style={{ bottom: 'calc(5.25rem + env(safe-area-inset-bottom, 0px))' }}
-              className="fixed left-1/2 -translate-x-1/2 z-[136] w-auto max-w-[calc(100%-1.5rem)] pl-3.5 pr-2 py-2.5 rounded-full bg-[#0E0E15]/94 backdrop-blur-2xl border border-white/[0.16] text-sm font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex items-center gap-2.5"
+              className={`fixed left-1/2 -translate-x-1/2 z-[136] w-auto max-w-[calc(100%-1.5rem)] pl-3.5 pr-2 py-2.5 rounded-full bg-[#0E0E15]/94 backdrop-blur-2xl text-sm font-semibold text-white shadow-[0_20px_50px_rgba(0,0,0,0.95)] flex items-center gap-2.5 ${
+                actionToastTone === 'error'
+                  ? 'border border-red-400/40'
+                  : actionToastTone === 'success'
+                    ? 'border border-emerald-400/35'
+                    : 'border border-white/[0.16]'
+              }`}
             >
-              <span className="w-5 h-5 rounded-full bg-white text-black flex items-center justify-center shrink-0">
-                <Check className="w-3 h-3 stroke-[2.5]" />
+              <span
+                className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                  actionToastTone === 'error'
+                    ? 'bg-red-500 text-white'
+                    : actionToastTone === 'success'
+                      ? 'bg-emerald-500 text-black'
+                      : 'bg-white/90 text-black'
+                }`}
+              >
+                {actionToastTone === 'error' ? (
+                  <AlertCircle className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
+                ) : actionToastTone === 'success' ? (
+                  <Check className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
+                ) : (
+                  <Info className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
+                )}
               </span>
               <span className="leading-snug">{actionToast.message}</span>
-              {actionToast.onUndo && (
+              {(actionToast.onAction ?? actionToast.onUndo) && (
                 <button
                   type="button"
                   onClick={() => {
-                    const undoFn = actionToast.onUndo;
+                    const fn = actionToast.onAction ?? actionToast.onUndo;
                     setActionToast(null);
-                    undoFn?.();
+                    fn?.();
                   }}
                   className="min-h-9 px-3 rounded-full bg-white/[0.12] hover:bg-white/[0.2] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  {(actionToast.onAction ?? actionToast.onUndo) === actionToast.onUndo ? (
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : null}
                   <span>
-                    {actionToast.undoLabel ||
+                    {actionToast.actionLabel ||
+                      actionToast.undoLabel ||
                       pickLang(lang, { es: 'Deshacer', ca: 'Desfer', en: 'Undo' })}
                   </span>
                 </button>

@@ -665,7 +665,10 @@ export function App() {
                 >
                   <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
                     <div className="flex-1 min-w-0">
-                      <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                      {/* MEJORA 43: micro-transición fade+slide al cambiar de mundo. */}
+                      <div key={activeWorld} className="rtv-world-transition">
+                        <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                      </div>
                     </div>
                   </SectionErrorBoundary>
                   {showAppFooter ? <AppFooter lang={lang} /> : null}

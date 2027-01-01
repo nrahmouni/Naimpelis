@@ -3,6 +3,7 @@ import type express from 'express';
 import { ENV } from '../../config/env.ts';
 import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { sendCatalogJson } from '../catalogCacheHeaders.ts';
 import {
   ANIME_PROVIDER_IDS,
   ANIMEBOX_CURATED_TV_IDS,
@@ -1294,11 +1295,11 @@ export async function handleSeriesCatalogRequest(
     if (staleHit && staleHit.series.length > 0 && Date.now() - staleHit.ts < SERIES_STALE_SERVE_MS) {
       void runFreshSeriesBuild().catch(() => undefined);
       res.setHeader('Cache-Control', 'public, max-age=60');
-      return res.json({ success: true, series: staleHit.series, hasMore: staleHit.hasMore, page });
+      return sendCatalogJson(req, res, { success: true, series: staleHit.series, hasMore: staleHit.hasMore, page });
     }
 
     const built = await runFreshSeriesBuild();
-    res.json({ success: true, series: built.series, hasMore: built.hasMore, page });
+    sendCatalogJson(req, res, { success: true, series: built.series, hasMore: built.hasMore, page });
   } catch (err) {
     logger.warn({ err }, 'series_catalog_error_degraded');
     const rawQuery = String(req.query.query || '').trim();
