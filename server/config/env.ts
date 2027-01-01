@@ -315,9 +315,16 @@ export const ENV: AppEnvironmentConfig = {
       Boolean(String(env.PGDATABASE || '').trim()) &&
       Boolean(String(env.PGUSER || '').trim()));
 
+  // MEJORA 33 (corrección post-rollback 6c3ccba4): TMDB_API_KEY NO es
+  // bloqueante — todos los consumidores hacen `if (!ENV.tmdbApiKey) return
+  // null` y la producción ha funcionado siempre sin ella. Bloquear el
+  // arranque por ella tiró un despliegue real. Solo DATABASE_URL/PG* impiden
+  // arrancar (la app no sin base de datos).
   const missingCritical: string[] = [];
   if (!hasPg) missingCritical.push('DATABASE_URL (o PGHOST+PGDATABASE+PGUSER)');
-  if (!String(env.TMDB_API_KEY || '').trim()) missingCritical.push('TMDB_API_KEY');
+
+  const warnOptional: string[] = [];
+  if (!String(env.TMDB_API_KEY || '').trim()) warnOptional.push('TMDB_API_KEY');
 
   // Secrets con fallback autogenerado + persistencia: solo aviso, no bloqueante
   // (no romper el arranque actual de Dokploy).
@@ -334,7 +341,12 @@ export const ENV: AppEnvironmentConfig = {
       );
       process.exit(1);
     }
-    console.warn(`⚠️ Faltan variables de entorno recomendadas:\n${lines}`);
+    console.warn(`⚠️ Faltan variables de entorno críticas:\n${lines}`);
+  }
+  if (warnOptional.length > 0) {
+    console.warn(
+      `⚠️ Variables opcionales sin configurar (features degradadas, no bloqueante): ${warnOptional.join(', ')}`
+    );
   }
   if (warnSecrets.length > 0) {
     console.warn(
