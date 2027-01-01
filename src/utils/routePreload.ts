@@ -16,11 +16,6 @@ export type PreloadRouteKey =
   | 'futbol'
   | 'music'
   | 'trailers'
-  | 'world2code'
-  | 'juegos'
-  | 'moneyprinter'
-  | 'cinetic'
-  | 'aichat'
   | 'mi_lista'
   | 'sala';
 
@@ -37,11 +32,6 @@ const routeLoaders: Record<PreloadRouteKey, (() => Promise<unknown>)[]> = {
   ],
   music: [() => import('../components/music/RiffanMusicWorldView')],
   trailers: [() => import('../components/reels/TrailerFeed')],
-  world2code: [() => import('../components/world2code/World2CodeWorldView')],
-  juegos: [() => import('../components/GamesHubSection')],
-  moneyprinter: [() => import('../components/moneyprinter/MoneyPrinterWorldView')],
-  cinetic: [() => import('../components/cinetic/CineticWorldView')],
-  aichat: [() => import('../components/aichat/AiChatWorldView')],
   mi_lista: [() => import('../components/watchlist/MyListWorldView')],
   sala: [() => import('../components/party/WatchTogetherWorldView')],
 };
