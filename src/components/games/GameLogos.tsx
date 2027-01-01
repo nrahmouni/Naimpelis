@@ -12,6 +12,7 @@ export type UnifiedGameId =
   | 'pingpong'
   | 'soccerpong'
   | 'motiontv'
+  | 'auraar'
   | 'gyrohockey'
   | 'gyrospace'
   | 'gyrobowling'
@@ -218,6 +219,37 @@ export const GameLogoArtwork: React.FC<GameLogoArtworkProps> = ({
           {/* Classic black & white soccer ball */}
           <circle cx="138" cy="70" r="10.5" fill="#F8FAFC" stroke="#0F172A" strokeWidth="2" />
           <polygon points="138,64 143,68 141,74 135,74 133,68" fill="#1E293B" />
+        </svg>
+      );
+
+    case 'auraar':
+      return (
+        <svg viewBox="0 0 240 140" className={className} aria-hidden="true">
+          <defs>
+            <linearGradient id="aura-bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#031320" />
+              <stop offset="50%" stopColor="#140A2E" />
+              <stop offset="100%" stopColor="#081C2E" />
+            </linearGradient>
+            <linearGradient id="aura-ring" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#00F2FE" />
+              <stop offset="50%" stopColor="#A855F7" />
+              <stop offset="100%" stopColor="#F472B6" />
+            </linearGradient>
+            <radialGradient id="aura-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#00F2FE" stopOpacity="0.38" />
+              <stop offset="100%" stopColor="#00F2FE" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect width="240" height="140" fill="url(#aura-bg)" />
+          <rect width="240" height="140" fill="url(#aura-glow)" />
+          <circle cx="120" cy="70" r="44" fill="none" stroke="url(#aura-ring)" strokeWidth="3.5" strokeDasharray="10 5" />
+          <circle cx="120" cy="70" r="30" fill="none" stroke="#00F2FE" strokeWidth="2" opacity="0.8" />
+          <circle cx="120" cy="70" r="14" fill="#00F2FE" opacity="0.22" />
+          <path d="M120 38 V52 M120 88 V102 M88 70 H102 M138 70 H152" stroke="#00F2FE" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="120" cy="70" r="5" fill="#F8FAFC" />
+          <text x="16" y="25" fontSize="9" fontWeight="900" fill="#00F2FE" letterSpacing="1.2">AURA AR 3.0</text>
+          <text x="166" y="25" fontSize="8.5" fontWeight="800" fill="#F472B6" letterSpacing="0.8">7 MODOS</text>
         </svg>
       );
 

@@ -473,6 +473,7 @@ export function useGamesHubController({
       gt === 'pingpong' ||
       gt === 'soccerpong' ||
       gt === 'motiontv' ||
+      gt === 'auraar' ||
       gt === 'gyrohockey' ||
       gt === 'gyrospace' ||
       gt === 'gyrobowling' ||

@@ -79,6 +79,9 @@ const SmashSphereStage = lazyWithRetry(() =>
 const MotionTvArenaStage = lazyWithRetry(() =>
   import('./motion/MotionTvArenaStage').then((m) => ({ default: m.MotionTvArenaStage }))
 );
+const AuraArStage = lazyWithRetry(() =>
+  import('./AuraArStage').then((m) => ({ default: m.AuraArStage }))
+);
 
 interface GamesHubSecondaryStagesProps {
   selectedGame: UnifiedGameId;
@@ -202,6 +205,20 @@ export const GamesHubSecondaryStages: React.FC<GamesHubSecondaryStagesProps> = (
   onResignBoardGame,
   onResetBoardGame,
 }) => {
+  if (selectedGame === 'auraar') {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="w-full h-[560px] rounded-2xl bg-[#040712] border border-cyan-400/20 flex items-center justify-center text-xs font-bold text-cyan-200">
+            Iniciando AURA AR 3.0 PRO...
+          </div>
+        }
+      >
+        <AuraArStage lang={lang} onBack={handleBackToGames} />
+      </React.Suspense>
+    );
+  }
+
   if (selectedGame === 'motiontv') {
     return (
       <React.Suspense

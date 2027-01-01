@@ -218,6 +218,7 @@ export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
       selectedGame !== 'pingpong' &&
       selectedGame !== 'soccerpong' &&
       selectedGame !== 'motiontv' &&
+      selectedGame !== 'auraar' &&
       selectedGame !== 'gyrohockey' &&
       selectedGame !== 'gyrospace' &&
       selectedGame !== 'gyrobowling' &&
@@ -733,6 +734,7 @@ export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
 
 /** Premium games destination. Old room implementations remain for compatibility. */
 const PREMIUM_GAMES = [
+  { id: 'aura-ar', name: 'AURA AR 3.0 PRO', art: 'aura-ar', genre: 'Realidad Aumentada IA', desc: '7 modos · Manos IA · Neon Targets 60s · Mandala 12x' },
   { id: 'snakeclassic', name: 'Snake Party', art: 'snakeclassic', genre: 'Arcade clásico 2D', desc: 'Países · Selfie QR · Fútbol turbo' },
   { id: 'soccerfive', name: 'Soccer 5-a-side', art: 'soccerfive', genre: 'Fútbol 5 contra 5', desc: 'Partidos rápidos · Torneos · Entrenamiento' },
   { id: 'padishooter', name: 'PaDi Shooter 89', art: 'padishooter', genre: 'Penaltis retro 2D', desc: '5 lanzamientos · Portero · 1 o 2 jugadores' },
@@ -793,7 +795,11 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
   }, [playing]);
   useEffect(() => {
     const listener = (event: MessageEvent) => {
-      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'riffan-racing-exit') closeGameRef.current();
+      if (
+        event.origin === window.location.origin &&
+        event.source === frame.current?.contentWindow &&
+        (event.data?.type === 'riffan-racing-exit' || event.data?.type === 'aura-ar-exit')
+      ) closeGameRef.current();
     };
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
@@ -811,7 +817,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
           <button type="button" data-testid="premium-game-close" onClick={closeGame} className="min-h-11 px-2 text-white font-semibold shrink-0">← {copy('Salir','Sortir','Exit')}</button>
           <span className="truncate text-sm text-white/70">{playing.name}</span>
         </div>
-        <iframe ref={frame} src={base + playing.id + '/index.html?embedded=1&v=mobile2'} title={playing.name} allow="autoplay; fullscreen; gamepad" allowFullScreen style={{ display: 'block', flex: '1 1 0%', minHeight: 0, width: '100%', border: 0 }} />
+        <iframe ref={frame} src={base + playing.id + '/index.html?embedded=1&v=mobile2'} title={playing.name} allow="camera; microphone; autoplay; fullscreen; gamepad" allowFullScreen style={{ display: 'block', flex: '1 1 0%', minHeight: 0, width: '100%', border: 0 }} />
       </div>
     </dialog>, document.body
   ) : null;
