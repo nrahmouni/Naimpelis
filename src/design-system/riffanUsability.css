@@ -447,3 +447,86 @@
     color: #111827;
   }
 }
+
+/* ==========================================================================
+   Cine Discover Panel — Pill, Facet Cards & Rating Select enhancements
+   ========================================================================== */
+
+/* Pills: hover, active (pressed), min-height 44px touch target */
+.rtv-obsidian-discover .rtv-discover-pill {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 160ms var(--prestige-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+              border-color 160ms ease,
+              transform 120ms var(--prestige-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.rtv-obsidian-discover .rtv-discover-pill:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.rtv-obsidian-discover .rtv-discover-pill:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Facet cards: subtle hover, pressed, visible focus ring */
+.rtv-discover-facet-card {
+  background-color: var(--bg-elevated) !important;
+  transition: background-color 180ms var(--prestige-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+              border-color 160ms ease,
+              transform 140ms var(--prestige-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rtv-discover-facet-card:hover {
+    background-color: var(--nc-bg-subtle, #1c202e) !important;
+    border-color: var(--prestige-hairline-strong, rgba(255, 255, 255, 0.16)) !important;
+    transform: translateY(-2px);
+  }
+}
+
+.rtv-discover-facet-card:active {
+  transform: scale(0.985);
+  background-color: var(--nc-bg-subtle, #1c202e) !important;
+}
+
+/* Rating select: bg-elevated, text color, option color, min-height 44px */
+.rtv-discover-rating-select {
+  background-color: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.rtv-discover-rating-select option {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+:root[data-theme="light"] .rtv-discover-rating-select,
+:root[data-theme="daylight"] .rtv-discover-rating-select {
+  background-color: var(--bg-elevated) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--prestige-hairline-strong) !important;
+}
+
+:root[data-theme="light"] .rtv-discover-rating-select option,
+:root[data-theme="daylight"] .rtv-discover-rating-select option {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+/* Ensure text color on inputs in explore mode */
+.rtv-obsidian-discover input[type="text"],
+.rtv-obsidian-discover input[type="search"] {
+  color: var(--text-primary) !important;
+}
+
+.rtv-obsidian-discover input[type="text"]::placeholder,
+.rtv-obsidian-discover input[type="search"]::placeholder {
+  color: var(--text-muted) !important;
+}
