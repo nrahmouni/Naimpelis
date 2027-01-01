@@ -1,0 +1,1 @@
+[{"id":"m3u-bridge-pub","label":"GitHub Public Bridge","rawUrl":"https://1.1.1.1/movistar.m3u","udpxyBaseUrl":"http://1.1.1.1:4022","multicastMode":"udp","enabled":true},{"id":"m3u-bridge-evil","label":"Blocked Loopback","rawUrl":"http://127.0.0.1/secret.m3u","enabled":true},{"id":"m3u-bridge-off","label":"Disabled Bridge","rawUrl":"https://8.8.8.8/off.m3u","enabled":false}]

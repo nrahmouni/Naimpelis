@@ -56,6 +56,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
   });
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const actionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -230,8 +231,21 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         e.preventDefault();
         executeAction(target);
       }
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveIndex(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveIndex(flatActions.length - 1);
     }
   };
+
+  useEffect(() => {
+    const el = actionRefs.current[activeIndex];
+    if (el) {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [activeIndex, flatActions.length]);
 
   let runningIdx = 0;
 
@@ -392,7 +406,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             )}
           </div>
         ) : flatActions.length > 0 ? (
-          <div className="space-y-4">
+          <div id="cmd-search-results" role="listbox" className="space-y-4">
             {matchedMovies.length > 0 && (
               <section className="space-y-2.5">
                 <h4 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
@@ -411,8 +425,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     const isFocused = idx === activeIndex;
                     return (
                       <motion.button
+                        ref={(el) => { actionRefs.current[idx] = el; }}
                         key={`m-${item.id}-${idx}`}
                         type="button"
+                        role="option"
+                        aria-selected={isFocused}
+                        id={`cmd-opt-${idx}`}
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => {
@@ -422,7 +440,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         }}
                         className={`p-2 rounded-xl flex items-center gap-3.5 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09]'
+                            ? 'bg-white/[0.09] ring-2 ring-[#A78BFA]/70'
                             : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
@@ -479,8 +497,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     const isFocused = idx === activeIndex;
                     return (
                       <motion.button
+                        ref={(el) => { actionRefs.current[idx] = el; }}
                         key={`s-${item.id}-${idx}`}
                         type="button"
+                        role="option"
+                        aria-selected={isFocused}
+                        id={`cmd-opt-${idx}`}
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => {
@@ -490,7 +512,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         }}
                         className={`p-2 rounded-xl flex items-center gap-3.5 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09]'
+                            ? 'bg-white/[0.09] ring-2 ring-[#A78BFA]/70'
                             : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
@@ -548,8 +570,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     const isFocused = idx === activeIndex;
                     return (
                       <motion.button
+                        ref={(el) => { actionRefs.current[idx] = el; }}
                         key={`c-${ch.id}-${idx}`}
                         type="button"
+                        role="option"
+                        aria-selected={isFocused}
+                        id={`cmd-opt-${idx}`}
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
                         onClick={() => {
@@ -559,7 +585,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         }}
                         className={`min-h-14 p-2.5 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-colors ${
                           isFocused
-                            ? 'bg-white/[0.09]'
+                            ? 'bg-white/[0.09] ring-2 ring-[#A78BFA]/70'
                             : 'bg-white/[0.02] hover:bg-white/[0.06]'
                         }`}
                       >
@@ -664,6 +690,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 ca: 'Títol, gènere o canal...',
                 en: 'Title, genre or channel...',
               })}
+              role="combobox"
+              aria-expanded="true"
+              aria-activedescendant={flatActions.length > 0 ? `cmd-opt-${activeIndex}` : undefined}
+              aria-controls="cmd-search-results"
               className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] !outline-none focus:!outline-none focus-visible:!outline-none pr-1"
             />
             {query.length > 0 && (
@@ -742,6 +772,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
               </button>
             ) : undefined
           }
+          role="combobox"
+          aria-expanded="true"
+          aria-activedescendant={flatActions.length > 0 ? `cmd-opt-${activeIndex}` : undefined}
+          aria-controls="cmd-search-results"
         />
 
         {searchResultsBody}

@@ -34815,8 +34815,21 @@ async function deleteMatchRecap(recapId) {
 
 // server/services/cineStudioV4/sourcePriority.ts
 function isInternalVodCandidate(candidate) {
-  const hint = providerHint(candidate) + " " + String(candidate.streamUrl || "").toLowerCase();
-  return /providers\/vod|belix\/vod|provider-(?:24tv|shark-pro|belix)/.test(hint);
+  const url = String(candidate.streamUrl || "").trim();
+  const internalPath = /^\/api\/(?:providers\/(?:vod|series-stream)|belix\/vod)\//i.test(url);
+  if (internalPath) return true;
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      const local = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost" || parsed.hostname === "::1";
+      if (!local) return false;
+      if (/^\/api\/(?:providers\/(?:vod|series-stream)|belix\/vod)\//i.test(parsed.pathname)) return true;
+    } catch {
+      return false;
+    }
+  }
+  const hint = providerHint(candidate);
+  return /provider(?:24tv|sharkpro|belix)/.test(hint);
 }
 function providerHint(c) {
   return [c.providerId, c.providerName, c.trackId ?? c.id, c.label, c.resolverType, c.pageUrl].join(" ").toLowerCase().replace(/[-_ ]/g, "");
