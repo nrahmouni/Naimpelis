@@ -408,11 +408,11 @@ const TDT_NATIONAL_AND_PAY_CHANNELS_RAW: SpanishTdtChannelDef[] = [
     description: 'Al Rojo Vivo, El Intermedio, Zapeando, Equipo de Investigación y cine',
     channels: [
       {
-        id: 'lasexta-vod4k-hd',
-        label: 'VOD 4K · 1080p FHD (laSexta)',
+        id: 'lasexta-shark-fhd',
+        label: 'Shark Pro · 1080p FHD (laSexta)',
         lang: 'ES',
         quality: '1080p FHD',
-        sourceUrl: '/api/providers/live/vod-4k/397599.m3u8',
+        sourceUrl: '/api/providers/live/shark-pro/743002.m3u8',
         resolverType: 'tdt_hls',
       },
       {
@@ -424,11 +424,11 @@ const TDT_NATIONAL_AND_PAY_CHANNELS_RAW: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
-        id: 'lasexta-shark-fhd',
-        label: 'Shark Pro · 1080p FHD (laSexta)',
+        id: 'lasexta-vod4k-hd',
+        label: 'VOD 4K · 1080p FHD (laSexta)',
         lang: 'ES',
         quality: '1080p FHD',
-        sourceUrl: '/api/providers/live/shark-pro/743002.m3u8',
+        sourceUrl: '/api/providers/live/vod-4k/397599.m3u8',
         resolverType: 'tdt_hls',
       },
       {
