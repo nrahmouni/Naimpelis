@@ -62413,6 +62413,13 @@ var init_playbackRequestTiming = __esm({
 function joinRuns(runs) {
   return Array.isArray(runs) ? runs.map((r) => r?.text || "").join("").trim() : "";
 }
+function titleText(title) {
+  if (!title) return "";
+  if (typeof title.text === "string") {
+    return title.text;
+  }
+  return joinRuns(title.runs);
+}
 function collectVideoRenderers(node, acc, depth = 0) {
   if (depth > 12 || acc.length >= 60) return;
   if (Array.isArray(node)) {
@@ -62426,13 +62433,50 @@ function collectVideoRenderers(node, acc, depth = 0) {
     for (const value of Object.values(obj2)) collectVideoRenderers(value, acc, depth + 1);
   }
 }
+function collectShortsRenderers(node, acc, depth = 0) {
+  if (depth > 12 || acc.length >= 60) return;
+  if (Array.isArray(node)) {
+    for (const el of node) collectShortsRenderers(el, acc, depth + 1);
+    return;
+  }
+  if (node && typeof node === "object") {
+    const obj2 = node;
+    const isShortRenderer = obj2.reelItemRenderer !== void 0 || obj2.reelShelfRenderer !== void 0 || obj2.shortsLockupViewModel !== void 0 || obj2.shortLockupViewModel !== void 0 || obj2.inlinePlayerData && typeof obj2.inlinePlayerData === "object" && obj2.inlinePlayerData.videoId;
+    if (isShortRenderer) {
+      const inner = obj2.reelItemRenderer || obj2.reelShelfRenderer || obj2.shortsLockupViewModel || obj2.shortLockupViewModel || obj2;
+      const videoId = inner.videoId || inner.inlinePlayerData && inner.inlinePlayerData.videoId || void 0;
+      if (videoId) {
+        acc.push({ ...inner, videoId });
+      }
+    }
+    for (const value of Object.values(obj2)) collectShortsRenderers(value, acc, depth + 1);
+  }
+}
 function toCatalogResult(vr) {
+  const title = titleText(vr.title) || "YouTube Video";
+  const avatar = vr.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails?.[0]?.url;
   return {
     videoId: String(vr.videoId),
-    title: joinRuns(vr.title?.runs) || "YouTube Video",
+    title,
     channel: joinRuns(vr.ownerText?.runs) || joinRuns(vr.longBylineText?.runs).split(" ")[0] || "YouTube",
     durationText: vr.lengthText?.simpleText || "",
-    viewsText: vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || ""
+    viewsText: vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || "",
+    published: vr.publishedTimeText?.simpleText || void 0,
+    avatar: avatar && avatar.startsWith("https://yt3.") ? avatar : void 0
+  };
+}
+function toShortsResult(s) {
+  const title = titleText(s.title) || s.headline?.text || "YouTube Short";
+  const avatar = s.avatar?.thumbnail?.sources?.[0]?.url;
+  return {
+    videoId: String(s.videoId),
+    title,
+    channel: joinRuns(s.ownerText?.runs) || s.channel || "YouTube",
+    durationText: "",
+    viewsText: "",
+    published: s.publishedTimeText?.simpleText || s.published || void 0,
+    avatar: avatar && avatar.startsWith("https://yt3.") ? avatar : void 0,
+    isShort: true
   };
 }
 async function innertubeSearchVideos(opts) {
@@ -62468,14 +62512,30 @@ async function innertubeSearchVideos(opts) {
   const data = await res.json();
   const renderers = [];
   collectVideoRenderers(data.contents, renderers);
+  const shortsRenderers = [];
+  collectShortsRenderers(data.contents, shortsRenderers);
   const seen = /* @__PURE__ */ new Set();
   const results = [];
+  const pushUnique = (r) => {
+    if (seen.has(r.videoId)) return;
+    seen.add(r.videoId);
+    results.push(r);
+  };
+  if (opts.preferShorts) {
+    for (const s of shortsRenderers) {
+      pushUnique(toShortsResult(s));
+      if (results.length >= 24) return results;
+    }
+  }
   for (const vr of renderers) {
-    const id = String(vr.videoId);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    results.push(toCatalogResult(vr));
+    pushUnique(toCatalogResult(vr));
     if (results.length >= 24) break;
+  }
+  if (results.length < 24) {
+    for (const s of shortsRenderers) {
+      pushUnique(toShortsResult(s));
+      if (results.length >= 24) break;
+    }
   }
   return results;
 }
@@ -62532,9 +62592,14 @@ function registerYouTubeCatalogRoutes(app2) {
         return res.json({ success: true, disabled: true, videos: [] });
       }
       try {
-        const innertube = await innertubeSearchVideos({ query: q, timeoutMs: 5500 });
+        const innertube = await innertubeSearchVideos({
+          query: q,
+          timeoutMs: 5500,
+          preferShorts: shorts
+        });
         if (innertube.length > 0) {
           const videos2 = innertube.filter((r) => {
+            if (r.isShort) return true;
             if (!shorts) return true;
             const dur = r.durationText || "";
             if (dur === "" || dur === "LIVE") return false;
@@ -62544,8 +62609,10 @@ function registerYouTubeCatalogRoutes(app2) {
             videoId: r.videoId,
             title: r.title,
             channel: r.channel,
-            duration: r.durationText || "LIVE",
+            duration: r.durationText || (r.isShort ? "SHORT" : "LIVE"),
             views: r.viewsText,
+            published: r.published,
+            avatar: r.avatar,
             thumbnail: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`,
             url: `https://www.youtube.com/watch?v=${r.videoId}`
           }));
@@ -104263,7 +104330,43 @@ var init_improvementsRegistry = __esm({
       { id: 97, phase: "F3-TypeSafety-Tests", title: "Test unitario real de fetchJsonWithRetry simulando fallo 503 y recuperaci\xF3n con backoff", target: "tests/improvements100Verification.test.ts" },
       { id: 98, phase: "F3-TypeSafety-Tests", title: "Test de contrato de Vite manualChunks, Workbox caching y fuentes no bloqueantes HTML", target: "tests/improvements100Verification.test.ts" },
       { id: 99, phase: "F3-TypeSafety-Tests", title: "Test de verificaci\xF3n de unicidad 1..100 y l\xEDmite <= 700 l\xEDneas en m\xF3dulos nuevos", target: "tests/improvements100Verification.test.ts" },
-      { id: 100, phase: "F10-Ops-Audit", title: "Validaci\xF3n final completa: Vitest + ESLint + tsc/Vite Build + Restart Dev Server", target: "package.json" }
+      { id: 100, phase: "F10-Ops-Audit", title: "Validaci\xF3n final completa: Vitest + ESLint + tsc/Vite Build + Restart Dev Server", target: "package.json" },
+      // 101-110: F11 YouTube & InnerTube Catalog (oleada 11)
+      { id: 101, phase: "F11-Youtube-Innertube", title: "Cliente InnerTube youtubei/v1/search sin API key con cliente WEB hl=es gl=ES", target: "server/services/youtubeInnertube.ts" },
+      { id: 102, phase: "F11-Youtube-Innertube", title: "Parseo recursivo de videoRenderer cubriendo estructura cl\xE1sica twoColumn y nueva tabbedSearchResultsRenderer", target: "server/services/youtubeInnertube.ts" },
+      { id: 103, phase: "F11-Youtube-Innertube", title: "Deduplicaci\xF3n por videoId y l\xEDmite duro de 24 resultados con profundidad m\xE1x 12", target: "server/services/youtubeInnertube.ts" },
+      { id: 104, phase: "F11-Youtube-Innertube", title: "Plan primario InnerTube con timeout 5.5s y fallback autom\xE1tico a scraping ytInitialData", target: "server/routes/youtubeCatalog.ts" },
+      { id: 105, phase: "F11-Youtube-Innertube", title: "Campo source (innertube|html) en la respuesta para telemetr\xEDa de qu\xE9 plan sirvi\xF3 cada b\xFAsqueda", target: "server/routes/youtubeCatalog.ts" },
+      { id: 106, phase: "F11-Youtube-Innertube", title: "Filtro shorts (duraci\xF3n <= 180s) aplicado tambi\xE9n al plan InnerTube con cacheKey por [shorts,query]", target: "server/routes/youtubeCatalog.ts" },
+      { id: 107, phase: "F11-Youtube-Innertube", title: "9 tests de contrato del cliente InnerTube: estructuras, l\xEDmites, HTTP 429, dedupe y no-API-key", target: "tests/youtubeInnertube.test.ts" },
+      { id: 108, phase: "F11-Youtube-Innertube", title: "Regresi\xF3n de parseYouTubeVideoId cubierta: watch, youtu.be, embed, shorts, live y URLs malformadas", target: "tests/youtubeInnertube.test.ts" },
+      { id: 109, phase: "F11-Youtube-Innertube", title: "Verificaci\xF3n en vivo desde VPS: InnerTube devuelve 18-20 resultados con tildes y \xF1", target: "server/services/youtubeInnertube.ts" },
+      { id: 110, phase: "F11-Youtube-Innertube", title: "Resoluci\xF3n de conflicto de rebase conservando campos published/avatar del remoto + InnerTube", target: "server/routes/youtubeCatalog.ts" },
+      // 111-120: F11 World YouTube Navigation Integration
+      { id: 111, phase: "F11-Youtube-Innertube", title: "ClipboxTabKey incluye youtube y resolveActiveClipboxTab mapea el world a su tab", target: "src/components/AppClipboxNav.tsx" },
+      { id: 112, phase: "F11-Youtube-Innertube", title: "Tab YouTube visible en las tabs desktop del ClipboxTopBar", target: "src/components/AppClipboxNav.tsx" },
+      { id: 113, phase: "F11-Youtube-Innertube", title: "Destino YouTube con icono en el DesktopNavigationRail", target: "src/components/DesktopNavigationRail.tsx" },
+      { id: 114, phase: "F11-Youtube-Innertube", title: "Entrada YouTube en ClipboxDrawer grupo Crear y compartir con subt\xEDtulo i18n ES/CA/EN", target: "src/components/AppClipboxNav.tsx" },
+      { id: 115, phase: "F11-Youtube-Innertube", title: "onSelectWorld del drawer ampliado a PrimaryWorldId | youtube sin romper tipado", target: "src/components/AppClipboxNav.tsx" },
+      { id: 116, phase: "F11-Youtube-Innertube", title: "tabHref mapea youtube -> /youtube para navegaci\xF3n sem\xE1ntica y links compartibles", target: "src/utils/semanticNavigation.ts" },
+      { id: 117, phase: "F11-Youtube-Innertube", title: "handleSelectClipboxTab enruta tab youtube -> enterWorld youtube", target: "src/App.tsx" },
+      { id: 118, phase: "F11-Youtube-Innertube", title: "preloadWorld acepta youtube y precarga MediaCatalogHub en hover/touch", target: "src/hooks/useWorldNavigation.ts" },
+      { id: 119, phase: "F11-Youtube-Innertube", title: "preloadedWorldsCache tipado como Set<PrimaryWorldId | youtube>", target: "src/hooks/useWorldNavigation.ts" },
+      { id: 120, phase: "F11-Youtube-Innertube", title: "Test riffanOsV2Integration alineado con world music BloodyTube (regresi\xF3n del remoto corregida)", target: "tests/riffanOsV2Integration.test.ts" },
+      // 121-130: F11 InnerTube Shorts & Contrato de catálogo (fixes del reviewer)
+      { id: 121, phase: "F11-Youtube-Innertube", title: "Colector de renderers de shorts (reelShelfRenderer/reelItemRenderer/shortsLockupViewModel) con l\xEDmite 60 y profundidad 12", target: "server/services/youtubeInnertube.ts" },
+      { id: 122, phase: "F11-Youtube-Innertube", title: "Opci\xF3n preferShorts en innertubeSearchVideos: los renderers de reels/shorts van primero al pedir la pesta\xF1a Shorts", target: "server/services/youtubeInnertube.ts" },
+      { id: 123, phase: "F11-Youtube-Innertube", title: "Contrato ampliado: InnertubeVideoResult publica published y avatar (saneados a https://yt3.)", target: "server/services/youtubeInnertube.ts" },
+      { id: 124, phase: "F11-Youtube-Innertube", title: "El filtro shorts=1 acepta items isShort sin exigir lengthText (arregla pesta\xF1a Shorts vac\xEDa)", target: "server/routes/youtubeCatalog.ts" },
+      { id: 125, phase: "F11-Youtube-Innertube", title: "Duraci\xF3n SHORT expl\xEDcita para items de reels/shorts sin lengthText", target: "server/routes/youtubeCatalog.ts" },
+      { id: 126, phase: "F11-Youtube-Innertube", title: "published y avatar propagados tambi\xE9n en la respuesta InnerTube (antes solo en el fallback HTML)", target: "server/routes/youtubeCatalog.ts" },
+      { id: 127, phase: "F5-Security-Resilience", title: "Rate limiting createSlidingWindowRateLimiter en /api/catalog/youtube (30 req/min por IP) evitando amplificaci\xF3n DoS", target: "server/bootstrap/routes/mediaRoutes.ts" },
+      { id: 128, phase: "F11-Youtube-Innertube", title: "PreloadRouteKey incluye youtube con loader a MediaCatalogHub (el cast del rail ya no enmascara un no-op)", target: "src/utils/routePreload.ts" },
+      { id: 129, phase: "F4-DesignSystem-i18n", title: 'Marca BloodyTube coherente en WorldEmblemTile zh (antes quedaba "Riffan \u97F3\u4E50")', target: "src/components/home/WorldEmblemTile.tsx" },
+      { id: 130, phase: "F3-TypeSafety-Tests", title: "Import Music2 sin uso eliminado de UniversalHomeSearch tras la retirada de la categor\xEDa m\xFAsica", target: "src/components/home/UniversalHomeSearch.tsx" },
+      // 131-140: F3 Tests y corrección de versión móvil (brandSystemConsistency + versionSyncAndTv)
+      { id: 131, phase: "F3-TypeSafety-Tests", title: "brandSystemConsistency.test.ts alinea expectativa: ENV.appVersionCodeMobile === 101 (vs 100 web/desktop)", target: "tests/brandSystemConsistency.test.ts" },
+      { id: 132, phase: "F3-TypeSafety-Tests", title: "versionSyncAndTv.test.ts alinea expectativa: ENV.appVersionCodeMobile === 101, CLIENT_APK_VERSION_CODE === 100", target: "tests/versionSyncAndTv.test.ts" }
     ];
   }
 });
@@ -148764,12 +148867,30 @@ function registerMediaRoutes(app2, deps2) {
     windowMs: 6e4,
     keyPrefix: "embed-img-proxy"
   });
+  const youtubeCatalogRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 30,
+    windowMs: 6e4,
+    keyPrefix: "youtube-catalog"
+  });
+  const providerLiveRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 90,
+    windowMs: 6e4,
+    keyPrefix: "provider-live"
+  });
+  const providerSegRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 240,
+    windowMs: 6e4,
+    keyPrefix: "provider-seg"
+  });
   app2.use("/api/extract/stream", extractStreamRateLimit);
   app2.use("/api/hls-proxy", hlsProxyRateLimit);
+  app2.use("/api/providers/live", providerLiveRateLimit);
+  app2.use(["/api/providers/seg", "/api/belix/stream", "/api/belix/seg"], providerSegRateLimit);
   app2.use(
     ["/api/img-proxy", "/api/embed-proxy", "/api/embed-script", "/api/embed-fetch"],
     embedAndImgProxyRateLimit
   );
+  app2.use("/api/catalog/youtube", youtubeCatalogRateLimit);
   registerProxyRoutes(app2, { getPublicOrigin: getPublicOrigin2 });
   app2.use("/api/clean-vod/session", extractStreamRateLimit);
   registerCleanVodRoutes(app2);

@@ -70,9 +70,21 @@ export function registerMediaRoutes(
     windowMs: 60_000,
     keyPrefix: 'youtube-catalog',
   });
+  const providerLiveRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 90,
+    windowMs: 60_000,
+    keyPrefix: 'provider-live',
+  });
+  const providerSegRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 240,
+    windowMs: 60_000,
+    keyPrefix: 'provider-seg',
+  });
 
   app.use('/api/extract/stream', extractStreamRateLimit);
   app.use('/api/hls-proxy', hlsProxyRateLimit);
+  app.use('/api/providers/live', providerLiveRateLimit);
+  app.use(['/api/providers/seg', '/api/belix/stream', '/api/belix/seg'], providerSegRateLimit);
   app.use(
     ['/api/img-proxy', '/api/embed-proxy', '/api/embed-script', '/api/embed-fetch'],
     embedAndImgProxyRateLimit
