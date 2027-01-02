@@ -1,16 +1,20 @@
 {
   "id": "/musica",
-  "name": "Riffan Music — Audio 8D, Letras y Radios",
-  "short_name": "Riffan Music",
+  "name": "BloodyTube · RiffanTV",
+  "short_name": "BloodyTube",
   "version": "1.0.0",
-  "description": "Riffan Music: plataforma musical Hi-Fi con Audio 8D binaural, ecualizador de 10 bandas, letras sincronizadas, videoclips y +70 radios 24/7.",
+  "description": "YouTube y archivos locales en RiffanTV",
   "theme_color": "#05080D",
   "background_color": "#05080D",
   "display": "standalone",
   "orientation": "any",
-  "start_url": "/musica?pwa=music",
+  "start_url": "/musica",
   "scope": "/",
-  "categories": ["music", "audio", "entertainment"],
+  "categories": [
+    "music",
+    "audio",
+    "entertainment"
+  ],
   "icons": [
     {
       "src": "/music-pwa-192x192.png",
@@ -39,19 +43,5 @@
       "text": "text",
       "url": "url"
     }
-  },
-  "shortcuts": [
-    {
-      "name": "Radios 24/7",
-      "short_name": "Radios",
-      "url": "/musica?view=radios",
-      "icons": [{ "src": "/music-pwa-192x192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Your Library",
-      "short_name": "Library",
-      "url": "/musica?view=library",
-      "icons": [{ "src": "/music-pwa-192x192.png", "sizes": "192x192" }]
-    }
-  ]
+  }
 }

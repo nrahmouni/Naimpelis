@@ -108,7 +108,7 @@ export const PwaInstallMainOptions: React.FC<PwaInstallMainOptionsProps> = ({
             <span className="block text-sm font-bold text-white">Android Móvil / Tablet (APK Oficial)</span>
             <span className="block text-xs text-zinc-400 leading-snug break-words">
               {pickLang(lang, {
-                es: 'Descarga directa nativa RIFFANTV.apk (con Riffan Music & TV)',
+                es: 'Descarga directa nativa RIFFANTV.apk',
                 ca: 'Descàrrega directa nativa RIFFANTV.apk',
                 en: 'Direct native APK download for Android phone & tablet',
               })}

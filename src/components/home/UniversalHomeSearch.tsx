@@ -7,7 +7,6 @@ import type {
   SpanishTdtChannel,
   SportsMatch,
 } from '../../types';
-import type { MusicArtistRef, MusicRadioStation, MusicTrack } from '../../types/music';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanDiceIcon, RiffanFootballIcon } from '../ui/RiffanIcons';
@@ -79,11 +78,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const overlayDismissed = useAppStore((s) => s.homeSearchOverlayDismissed);
   const setOverlayDismissed = useAppStore((s) => s.setHomeSearchOverlayDismissed);
 
-  const [remoteMusic, setRemoteMusic] = useState<{
-    tracks: MusicTrack[];
-    artists: MusicArtistRef[];
-    radios: MusicRadioStation[];
-  }>({ tracks: [], artists: [], radios: [] });
   const [searchFocusedOpen, setSearchFocusedOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
 
@@ -240,41 +234,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const discovery = useRiffanDiscovery(cleanQuery, showOverlay);
   const recommendations = useRiffanRecommendations(showOverlay && !hasMinQuery);
 
-  // Non-blocking music enrichment: never blocks Movies/Series results or indicators
-  useEffect(() => {
-    if (!showOverlay || cleanQuery.length < 2) {
-      setRemoteMusic((prev) =>
-        prev.tracks.length === 0 && prev.artists.length === 0 && prev.radios.length === 0
-          ? prev
-          : { tracks: [], artists: [], radios: [] }
-      );
-      return;
-    }
-
-    const controller = new AbortController();
-    let active = true;
-    const timer = window.setTimeout(() => {
-      fetch(`/api/music/search?q=${encodeURIComponent(cleanQuery)}`, {
-        signal: controller.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active) return;
-          setRemoteMusic({
-            tracks: Array.isArray(data?.tracks) ? data.tracks.slice(0, 10) : [],
-            artists: Array.isArray(data?.artists) ? data.artists.slice(0, 8) : [],
-            radios: Array.isArray(data?.radios) ? data.radios.slice(0, 6) : [],
-          });
-        })
-        .catch(() => undefined);
-    }, 220);
-
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [showOverlay, cleanQuery]);
 
   const triggerAiWebSearch = useCallback(
     async (qToSearch: string) => {
@@ -479,11 +438,8 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     });
   }, [deferredHasMinQuery, deferredNormQuery, queryMatchesFields]);
 
-  const matchedMusicCount =
-    remoteMusic.tracks.length + remoteMusic.artists.length + remoteMusic.radios.length;
 
   const totalHits =
-    matchedMusicCount +
     matchedMovies.length +
     matchedSeries.length +
     matchedSports.length +
@@ -491,7 +447,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     matchedGames.length;
 
   const visibleCategoryHits = useMemo(() => {
-    if (activeCategory === 'music') return matchedMusicCount;
     if (activeCategory === 'movies') return matchedMovies.length;
     if (activeCategory === 'series') return matchedSeries.length;
     if (activeCategory === 'sports') return matchedSports.length;
@@ -500,7 +455,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     return totalHits;
   }, [
     activeCategory,
-    matchedMusicCount,
     matchedMovies.length,
     matchedSeries.length,
     matchedSports.length,
@@ -565,12 +519,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       label: pickLang(lang, { es: 'Todo', ca: 'Tot', en: 'All' }),
       count: totalHits,
       icon: <Sparkles className="w-3.5 h-3.5" />,
-    },
-    {
-      id: 'music',
-      label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),
-      count: matchedMusicCount,
-      icon: <Music2 className="w-3.5 h-3.5" />,
     },
     {
       id: 'movies',
@@ -649,9 +597,9 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
               }
             }}
             placeholder={pickLang(lang, {
-              es: 'Buscar películas, series, música, canales...',
-              ca: 'Cercar pel·lícules, sèries, música, canals...',
-              en: 'Search movies, series, music, channels...',
+              es: 'Buscar películas, series, canales...',
+              ca: 'Cercar pel·lícules, sèries, canals...',
+              en: 'Search movies, series, channels...',
             })}
             className="flex-1 min-w-0 bg-transparent text-sm sm:text-[15px] font-medium text-white placeholder:text-zinc-500 focus:outline-none"
           />
@@ -740,9 +688,9 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       }
                     }}
                     placeholder={pickLang(lang, {
-                      es: 'Buscar películas, series, música, deportes, canales...',
-                      ca: 'Cercar pel·lícules, sèries, música, esports, canals...',
-                      en: 'Search movies, series, music, sports, channels...',
+                      es: 'Buscar películas, series, deportes, canales...',
+                      ca: 'Cercar pel·lícules, sèries, esports, canals...',
+                      en: 'Search movies, series, sports, channels...',
                     })}
                     className="flex-1 min-w-0 h-full bg-transparent text-base font-medium text-white placeholder:text-[#9CA3B5] !outline-none focus:!outline-none focus-visible:!outline-none"
                   />
@@ -1045,7 +993,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     lang={lang}
                     cleanQuery={cleanQuery}
                     activeCategory={activeCategory}
-                    matchedMusic={remoteMusic}
                     matchedSports={matchedSports}
                     matchedTdt={matchedTdt}
                     matchedGames={matchedGames}

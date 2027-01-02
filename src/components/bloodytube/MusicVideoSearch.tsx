@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { YouTubeWorldView } from '../catalog/YouTubeWorldView';
 import type { YouTubeSearchItem } from '../../types';
 import { pickLang } from '../../utils/i18n';
-import { useMusicStore } from '../../store/useMusicStore';
 
 export type VideoActions = Pick<React.ComponentProps<typeof YouTubeWorldView>, 'onPlayVideo' | 'onAddToQueue'>;
 type Props = VideoActions & Pick<React.ComponentProps<typeof YouTubeWorldView>, 'lang' | 'onSelectTopic'> & { query: string };
@@ -30,7 +29,6 @@ export function MusicVideoSearch({query, lang, onPlayVideo, ...actions}: Props) 
   return <>
     <YouTubeWorldView {...actions} lang={lang} debouncedQuery={query} results={results}
       loading={status === 'loading'} onPlayVideo={video => {
-        useMusicStore.getState().setIsPlaying(false);
         onPlayVideo(video);
       }} />
     {status !== 'loading' && !results.length && <div role="status" className="p-5 text-sm text-zinc-300">

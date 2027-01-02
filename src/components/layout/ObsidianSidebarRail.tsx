@@ -136,7 +136,7 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
   }> = [
     {
       id: 'music',
-      label: 'Riffan Music',
+      label: 'BloodyTube',
       icon: Music2,
     },
     {

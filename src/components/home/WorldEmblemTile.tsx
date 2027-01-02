@@ -377,10 +377,10 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
     ambient:
       'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(255,51,102,0.24) 0%, rgba(245,158,11,0.12) 44%, rgba(7,5,10,0) 76%)',
     title: {
-      es: 'Riffan Music',
-      ca: 'Riffan Music',
-      en: 'Riffan Music',
-      rif: 'Riffan Music',
+      es: 'BloodyTube',
+      ca: 'BloodyTube',
+      en: 'BloodyTube',
+      rif: 'BloodyTube',
       zh: 'Riffan 音乐',
     },
     subtitle: {

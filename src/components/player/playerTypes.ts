@@ -31,6 +31,7 @@ export interface PlayerMatchContext {
 }
 
 export interface YouTubePlayerInstance {
+  getIframe?: () => HTMLIFrameElement;
   unMute?: () => void;
   mute?: () => void;
   isMuted?: () => boolean;

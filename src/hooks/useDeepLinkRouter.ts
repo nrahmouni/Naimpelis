@@ -13,8 +13,6 @@ import {
   type UrlLocaleCode,
 } from '../shared/dedicatedRoutes';
 import { useAppStore, type SessionMode, type WorldId } from '../store/useAppStore';
-import { useMusicStore } from '../store/useMusicStore';
-import { decodeMusicTrackShare } from '../utils/musicDedupe';
 import { normalizeDeepLinkGameType } from '../utils/appSessionHelpers';
 import { getPremiumGameFromPath, setPremiumGameLink, usePremiumGameLink } from '../shared/premiumGameLinks';
 import { showAppShareToast } from '../utils/shareDedicatedLink';
@@ -248,49 +246,6 @@ export function useDeepLinkRouter({
               if (lastResolvedRouteKeyRef.current === routeKey) setDeepLinkResolving(false);
             }
           }
-        }
-        if (target.world === 'music' && (target.musicTrackParam || target.musicQuery)) {
-          void (async () => {
-            const musicState = useMusicStore.getState();
-            if (target.musicTrackParam) {
-              const decoded = decodeMusicTrackShare(target.musicTrackParam);
-              if (decoded) {
-                musicState.playTrack(decoded);
-                musicState.setShowNowPlayingModal(true);
-                return;
-              }
-              const res = await fetch(
-                `/api/music/search?q=${encodeURIComponent(target.musicTrackParam)}`
-              )
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null);
-              const firstTrack = Array.isArray(res?.tracks) ? res.tracks[0] : null;
-              if (firstTrack) {
-                musicState.playTrack(firstTrack, res.tracks);
-                musicState.setShowNowPlayingModal(true);
-              }
-              return;
-            }
-            if (target.musicQuery) {
-              musicState.clearMusicDetailStack();
-              musicState.setMusicNavTab('search');
-              musicState.setMusicSearchQuery(target.musicQuery);
-              const res = await fetch(
-                `/api/music/search?q=${encodeURIComponent(target.musicQuery)}`
-              )
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null);
-              if (res && Array.isArray(res.tracks)) {
-                musicState.setMusicSearchResults({
-                  tracks: res.tracks || [],
-                  albums: res.albums || [],
-                  artists: res.artists || [],
-                  playlists: res.playlists || [],
-                  radios: res.radios || [],
-                });
-              }
-            }
-          })().catch(() => undefined);
         }
         return;
       }
@@ -686,20 +641,18 @@ export function useDeepLinkRouter({
     activeServerId,
   ]);
 
-  // Keep PWA manifest, iOS Safari apple-touch-icon, and browser theme synced with Riffan Music vs RiffanTV
   useEffect(() => {
     if (typeof document === 'undefined' || isTvMode || isTvPairLobby) return;
     if (isNotFoundPage) {
       document.title = '404 · RiffanTV';
       return;
     }
-    const isMusic = activeWorld === 'music';
 
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (manifestLink) {
       manifestLink.setAttribute(
         'href',
-        isMusic ? '/music-manifest.webmanifest' : '/manifest.webmanifest'
+        '/manifest.webmanifest'
       );
     }
 
@@ -707,13 +660,13 @@ export function useDeepLinkRouter({
     if (appleTouchIcon) {
       appleTouchIcon.setAttribute(
         'href',
-        isMusic ? '/music-apple-touch-icon.png' : '/apple-touch-icon.png'
+        '/apple-touch-icon.png'
       );
     }
 
     const svgIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
     if (svgIcon) {
-      svgIcon.setAttribute('href', isMusic ? '/music-icon.svg' : '/icon.svg');
+      svgIcon.setAttribute('href', '/icon.svg');
     }
 
     const appleTitle = document.querySelector<HTMLMetaElement>(
@@ -739,7 +692,7 @@ export function useDeepLinkRouter({
       champions: 'RiffanTV · Champions MultiView',
       juegos: 'RiffanTV · Juegos',
       sala: 'RiffanTV · Ver en compañía',
-      music: 'RiffanTV · Música y radios',
+      music: 'RiffanTV · BloodyTube',
       trailers: 'RiffanTV · Tráilers',
       atresplayer: 'RiffanTV · Atresmedia',
       movistardazn: 'RiffanTV · Deportes Premium',

@@ -4,8 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { MusicVideoSearch } from './MusicVideoSearch';
 
-const pause = vi.hoisted(() => vi.fn());
-vi.mock('../../store/useMusicStore', () => ({ useMusicStore: { getState: () => ({ setIsPlaying: pause }) } }));
 vi.mock('../ui/PosterImage', () => ({ PosterImage: () => null }));
 vi.mock('../ui/RiffanIcons', () => ({ RiffanSubBrandLockup: () => null }));
 it('routes video and queue actions independently', async () => {
@@ -23,9 +21,7 @@ it('routes video and queue actions independently', async () => {
     expect(fetcher).toHaveBeenCalledWith('/api/catalog/youtube?q=a%20%26%20b', expect.anything());
     el.querySelector<HTMLButtonElement>('article button[aria-label]')!.click();
     expect(queue).toHaveBeenCalledWith(expect.objectContaining({kind:'youtube', youtubeId:'a'}));
-    expect(pause).not.toHaveBeenCalled();
     el.querySelector<HTMLButtonElement>('article button')!.click();
-    expect(pause).toHaveBeenCalledWith(false);
     expect(play).toHaveBeenCalledWith(video);
   } finally {
     act(() => root.unmount());

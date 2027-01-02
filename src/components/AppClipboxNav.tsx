@@ -142,7 +142,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
       { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }) },
       { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }) },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
-      { id: 'music', label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
+      { id: 'music', label: 'BloodyTube' },
       ...(isOwner
         ? [{ id: 'juegos' as const, label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) }]
         : []),
@@ -487,7 +487,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
     { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }), Icon: RiffanTvIcon },
     { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
-    { id: 'music', label: pickLang(lang,{es:'Música',ca:'Música',en:'Music'}), Icon: RiffanMusicIcon },
+    { id: 'music', label: 'BloodyTube', Icon: RiffanMusicIcon },
     ...(isOwner
       ? [{ id: 'juegos' as const, label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: RiffanGamesIcon }]
       : []),
@@ -797,7 +797,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
       ...(isOwner
         ? [{ id: 'cinestudio' as const, label: 'CineStudio', Icon: RiffanStudioIcon }]
-        : [{ id: 'music' as const, label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }), Icon: RiffanMusicIcon }]),
+        : [{ id: 'music' as const, label: 'BloodyTube', Icon: RiffanMusicIcon }]),
     ],
     [lang, isOwner]
   );
@@ -886,8 +886,8 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     },
     {
       id: 'music',
-      label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),
-      subtitle: pickLang(lang, { es: 'Canciones, listas y radios', ca: 'Cançons, llistes i ràdios', en: 'Songs, playlists & radio' }),
+      label: 'BloodyTube',
+      subtitle: 'YouTube · Audio · Vídeo',
       Icon: RiffanMusicIcon,
     },
     {

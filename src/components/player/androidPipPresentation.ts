@@ -26,7 +26,7 @@ html[data-riffan-native-pip] [data-riffan-pip-ancestor] {
   will-change: auto !important; overflow: visible !important; clip-path: none !important;
   mask: none !important; opacity: 1 !important; border-radius: 0 !important;
 }
-html[data-riffan-native-pip] video[data-riffan-pip-video] {
+html[data-riffan-native-pip] :is(video,iframe)[data-riffan-pip-video] {
   visibility: visible !important; display: block !important;
   position: fixed !important; inset: 0 !important;
   width: 100vw !important; height: 100vh !important;
@@ -40,7 +40,7 @@ html[data-riffan-native-pip] video[data-riffan-pip-video] {
 }
 `;
 
-export function setAndroidPipPresentation(video: HTMLVideoElement | null, active: boolean): void {
+export function setAndroidPipPresentation(video: HTMLVideoElement | HTMLIFrameElement | null, active: boolean): void {
   if (typeof document === 'undefined') return;
   if (!active || !video?.isConnected) {
     document.documentElement.removeAttribute(ROOT_ATTR);

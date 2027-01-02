@@ -7,7 +7,6 @@ import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { GlobalA11yHost } from './ui/A11yUtilities';
 import { DriveConfirmModal } from './drive/DriveConfirmModal';
 import { useAppStore } from '../store/useAppStore';
-import { useMusicStore } from '../store/useMusicStore';
 import { useDriveStore } from '../store/useDriveStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
@@ -45,9 +44,6 @@ const SmartTvQuickModal = lazyWithRetry(() =>
 const SettingsBottomSheet = lazyWithRetry(() =>
   import('./SettingsBottomSheet').then((m) => ({ default: m.SettingsBottomSheet }))
 );
-const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
-);
 const SpainVpnGatewayModal = lazyWithRetry(() =>
   import('./settings/SpainVpnGatewayModal').then((m) => ({ default: m.SpainVpnGatewayModal }))
 );
@@ -69,7 +65,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
   const [vpnGatewayOpen, setVpnGatewayOpen] = React.useState(false);
   const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
   const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);
-  const showMusicImportModal = useMusicStore((s) => s.showImportModal);
   const movieRecapModalOpen = useDriveStore((s) => s.movieRecapModalOpen);
 
   const playTdtChannelById = React.useCallback(
@@ -524,7 +519,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           />
         )}
 
-        {showMusicImportModal && <SpotifyYtmImportModal />}
       </React.Suspense>
 
       <AppDiscoveryModalsGroup

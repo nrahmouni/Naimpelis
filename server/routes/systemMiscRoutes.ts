@@ -72,19 +72,6 @@ export function registerSystemMiscRoutes(app: express.Express, deps: SystemMiscR
       })
   );
 
-  app.get(
-    ['/RIFFAN-MUSIC.apk', '/riffan-music.apk', '/riffanmusic.apk', '/music.apk', '/api/download/apk-music'],
-    (req, res) =>
-      sendApkPackageResponse(req, res, {
-        rootDir,
-        variant: 'music',
-        filename: 'RIFFAN-MUSIC.apk',
-        candidateFilenames: ['RIFFAN-MUSIC.apk'],
-        errorMessage: 'Unable to build Riffan Music APK package',
-        logKey: 'music_apk_build_failed',
-        getPublicOrigin,
-      })
-  );
 
   app.get('/manifest.webmanifest', (_req, res) => {
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');

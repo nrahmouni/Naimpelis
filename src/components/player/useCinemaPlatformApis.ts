@@ -5,12 +5,13 @@ import { useAppStore } from '../../store/useAppStore';
 import { getOrCreateVideoAudioTap } from '../../utils/videoAudioTap';
 import { detectNativeApkContext } from '../../utils/versionSync';
 import { isCompactAndroidPipViewport, setAndroidPipPresentation } from './androidPipPresentation';
-import type { WakeLockSentinelLike, WebKitVideoElement } from './playerTypes';
+import type { YouTubePlayerInstance, WakeLockSentinelLike, WebKitVideoElement } from './playerTypes';
 
 interface UseCinemaPlatformApisParams {
   lang: AppLanguage;
   videoState: VideoState;
   stageWrapperRef: React.RefObject<HTMLDivElement | null>;
+  ytPlayerRef: React.RefObject<YouTubePlayerInstance | null>;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   ambilightEnabled: boolean;
   vocalBoostEnabled: boolean;
@@ -37,6 +38,7 @@ export function useCinemaPlatformApis({
   lang,
   videoState,
   stageWrapperRef,
+  ytPlayerRef,
   videoRef,
   ambilightEnabled,
   vocalBoostEnabled,
@@ -442,7 +444,7 @@ export function useCinemaPlatformApis({
   useEffect(() => {
     const native = detectNativeApkContext();
     if (!native.isNativeApkShell || !native.isAndroidMobileApk ||
-        (videoState.mode !== 'hls' && videoState.mode !== 'direct')) return;
+        (videoState.mode !== 'hls' && videoState.mode !== 'direct' && videoState.mode !== 'youtube')) return;
 
     const sync = () => {
       const viewport = window.visualViewport;
@@ -450,7 +452,7 @@ export function useCinemaPlatformApis({
         viewport?.width ?? window.innerWidth,
         viewport?.height ?? window.innerHeight
       );
-      const video = videoRef.current;
+      const video = videoState.mode === 'youtube' ? ytPlayerRef.current?.getIframe?.() : videoRef.current;
       if (!video) return;
       if (compact) {
         setAndroidPipPresentation(video, true);
@@ -473,7 +475,7 @@ export function useCinemaPlatformApis({
       document.removeEventListener('visibilitychange', sync);
       setAndroidPipPresentation(videoRef.current, false);
     };
-  }, [videoState.mode, videoRef, setIsInPiP]);
+  }, [videoState.mode, videoRef, ytPlayerRef, localPlaying, setIsInPiP]);
 
   // Arm browser Auto-PiP & native Android APK Home-button Auto-PiP while media plays actively
   useEffect(() => {
@@ -654,6 +656,10 @@ export function useCinemaPlatformApis({
       });
 
       navigator.mediaSession.setActionHandler('play', () => {
+        if (videoState.mode === 'youtube') {
+          ytPlayerRef.current?.playVideo();
+          return;
+        }
         const v = videoRef.current;
         if (v) {
           delete v.dataset.riffanUserPaused;
@@ -663,6 +669,10 @@ export function useCinemaPlatformApis({
         }
       });
       navigator.mediaSession.setActionHandler('pause', () => {
+        if (videoState.mode === 'youtube') {
+          ytPlayerRef.current?.pauseVideo();
+          return;
+        }
         const v = videoRef.current;
         if (v) {
           v.dataset.riffanUserPaused = '1';
@@ -673,6 +683,11 @@ export function useCinemaPlatformApis({
       });
       if (!videoState.isLive) {
         navigator.mediaSession.setActionHandler('seekbackward', () => {
+          if (videoState.mode === 'youtube') {
+            const yt = ytPlayerRef.current;
+            yt?.seekTo?.(Math.max(0, (yt.getCurrentTime?.() || 0) - 10), true);
+            return;
+          }
           const v = videoRef.current;
           if (!v) return;
           const next = Math.max(0, (v.currentTime || 0) - 10);
@@ -680,6 +695,11 @@ export function useCinemaPlatformApis({
           onSyncAction('seek', { currentTime: next, isPlaying: !v.paused });
         });
         navigator.mediaSession.setActionHandler('seekforward', () => {
+          if (videoState.mode === 'youtube') {
+            const yt = ytPlayerRef.current;
+            yt?.seekTo?.(Math.max(0, (yt.getCurrentTime?.() || 0) + 10), true);
+            return;
+          }
           const v = videoRef.current;
           if (!v) return;
           const next = (v.currentTime || 0) + 10;
@@ -696,7 +716,7 @@ export function useCinemaPlatformApis({
         const ms = navigator.mediaSession as MediaSession & {
           setActionHandler: (action: string, handler: (() => void) | null) => void;
         };
-        ms.setActionHandler('enterpictureinpicture', async () => {
+        ms.setActionHandler('enterpictureinpicture', videoState.mode === 'youtube' ? null : async () => {
           const v = videoRef.current as WebKitVideoElement | null;
           if (v?.requestPictureInPicture && !document.pictureInPictureElement) {
             await v.requestPictureInPicture();
@@ -708,7 +728,13 @@ export function useCinemaPlatformApis({
     } catch {
       // ignore
     }
+    return () => {
+      for (const action of ['play','pause','seekbackward','seekforward','nexttrack'] as const) {
+        try { navigator.mediaSession.setActionHandler(action, null); } catch { /* Optional OS action. */ }
+      }
+    };
   }, [
+    ytPlayerRef,
     videoState.mode,
     videoState.title,
     videoState.subtitle,

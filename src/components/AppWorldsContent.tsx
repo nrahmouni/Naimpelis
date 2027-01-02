@@ -46,9 +46,9 @@ const DaznMovistarWorldView = lazyWithRetry(() =>
   }))
 );
 const TrailerFeed = lazyWithRetry(() => import('./reels/TrailerFeed').then(m=>({default:m.TrailerFeed})));
-const RiffanMusicWorldView = lazyWithRetry(() =>
-  import('./music/RiffanMusicWorldView').then((m) => ({
-    default: m.RiffanMusicWorldView,
+const BloodyTube = lazyWithRetry(() =>
+  import('./bloodytube/BloodyTube').then((m) => ({
+    default: m.BloodyTube,
   }))
 );
 const ChampionsWorldView = lazyWithRetry(() =>
@@ -334,7 +334,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       target = { kind: 'world', world: 'trailers' };
     } else if (activeWorld === 'music') {
       target = { kind: 'world', world: 'music' };
-      title = 'RiffanTV · Música y radios';
+      title = 'RiffanTV · BloodyTube';
     } else if (activeWorld === 'champions') {
       target = { kind: 'world', world: 'champions' };
       title = 'RiffanTV · Champions League & Multi-Partido';
@@ -918,7 +918,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     return (
       <WorldShell
         world="music"
-        title={pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' })}
+        title="BloodyTube"
         lang={lang}
         sessionMode={sessionMode}
         onUpgradeSoloToParty={() =>
@@ -930,7 +930,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
-        <RiffanMusicWorldView
+        <BloodyTube
           onPlayVideo={playback.handlePlayYouTubeVideo}
           onAddToQueue={lifecycle.handleAddToQueue}
           lang={lang}

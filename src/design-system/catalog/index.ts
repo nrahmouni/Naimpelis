@@ -39,9 +39,9 @@ export const RIFFAN_BRAND_PILLARS = [
   },
   {
     code: 'RM',
-    name: 'Riffan Music',
-    scope: 'Audio Hi-Fi, letras en vivo y radio 24/7 (/musica)',
-    targets: 'Ruta dedicada · Manifiesto PWA propio · APK Audio',
+    name: 'BloodyTube',
+    scope: 'YouTube y archivos locales (/musica)',
+    targets: 'Web · PWA · RiffanTV',
   },
   {
     code: 'RTV-TV',
@@ -88,7 +88,7 @@ export const RIFFAN_SYSTEM_CHANGES: readonly RiffanChangeRecord[] = [
     title: 'Identidad & Constitución de Marca',
     badge: 'RTV + RM',
     summary:
-      'Consolidación completa bajo RiffanTV (RTV) y Riffan Music (RM), retirando la marca heredada NAIMCINE de toda interfaz visible, metadatos y copias legales.',
+      'Consolidación completa bajo RiffanTV (RTV) y BloodyTube (RM), retirando la marca heredada NAIMCINE de toda interfaz visible, metadatos y copias legales.',
     highlights: [
       'Origen canónico fijado en https://tvriffan.ai.studio/',
       'Documentación normativa completa en BRANDING.md',

@@ -103,6 +103,7 @@ export function useCinemaEnginesBundle(args: UseCinemaEnginesBundleArgs) {
   });
 
   const { toggleVocalBoost } = useCinemaPlatformApis({
+    ytPlayerRef: args.ytPlayerRef,
     lang: args.lang,
     videoState: args.videoState,
     stageWrapperRef: args.stageWrapperRef,

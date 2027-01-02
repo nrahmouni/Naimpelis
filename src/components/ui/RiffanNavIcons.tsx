@@ -76,7 +76,7 @@ export const RiffanSportsIcon: React.FC<RiffanNavIconProps> = ({ filled = false,
   </svg>
 );
 
-/** Ribbon acoustic equalizer wave for Riffan Music */
+/** Ribbon acoustic equalizer wave for BloodyTube */
 export const RiffanMusicIcon: React.FC<RiffanNavIconProps> = ({ filled = false, ...props }) => (
   <svg {...baseProps} {...props}>
     <path d="M9 17.5V6.25L19.5 4.25V15.5" />

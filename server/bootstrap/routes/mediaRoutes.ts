@@ -26,7 +26,6 @@ import { registerFutbolVivoRoutes } from '../../routes/futbolVivoRoutes.ts';
 import { registerProvidersRoutes } from '../../routes/providersRoutes.ts';
 import { registerAtresplayerRoutes } from '../../routes/atresplayerRoutes.ts';
 import { registerMovistarDaznRoutes } from '../../routes/movistarDaznRoutes.ts';
-import { registerMusicRoutes } from '../../routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from '../../routes/vpnGatewayRoutes.ts';
 import { registerPushRoutes } from '../../routes/pushRoutes.ts';
 import { registerClipsRoutes } from '../../routes/clipsRoutes.ts';
@@ -66,11 +65,6 @@ export function registerMediaRoutes(
     windowMs: 60_000,
     keyPrefix: 'hls-proxy',
   });
-  const musicMatchRateLimit = createSlidingWindowRateLimiter({
-    maxRequests: 20,
-    windowMs: 60_000,
-    keyPrefix: 'music-match',
-  });
   const embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
     maxRequests: 180,
     windowMs: 60_000,
@@ -79,7 +73,6 @@ export function registerMediaRoutes(
 
   app.use('/api/extract/stream', extractStreamRateLimit);
   app.use('/api/hls-proxy', hlsProxyRateLimit);
-  app.use('/api/music/match-tracks', musicMatchRateLimit);
   app.use(
     ['/api/img-proxy', '/api/embed-proxy', '/api/embed-script', '/api/embed-fetch'],
     embedAndImgProxyRateLimit
@@ -129,7 +122,6 @@ export function registerMediaRoutes(
   registerProvidersRoutes(app, { getPublicOrigin });
   registerAtresplayerRoutes(app);
   registerMovistarDaznRoutes(app);
-  registerMusicRoutes(app);
   registerVpnGatewayRoutes(app);
   registerPushRoutes(app);
   registerClipsRoutes(app);

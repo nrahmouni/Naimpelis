@@ -63,7 +63,7 @@ export const DesignOverviewTab: React.FC<DesignOverviewTabProps> = ({ onSelectTa
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
               Este apartado documenta y muestra en vivo cada cambio ejecutado para unificar{' '}
               <strong className="text-white font-semibold">RiffanTV</strong> y{' '}
-              <strong className="text-white font-semibold">Riffan Music</strong>: retiro de la marca
+              <strong className="text-white font-semibold">BloodyTube</strong>: retiro de la marca
               legada <code className="font-mono text-xs text-zinc-300">NAIMCINE</code> en superficies
               públicas, tokens cromáticos Electric Violet <code className="font-mono text-xs text-[#A78BFA]">#9146FF</code>,
               isotipo vectorial 3-Fold Ribbon R, carteles multiidioma, receptor Smart TV ES5 y
@@ -172,7 +172,7 @@ export const DesignOverviewTab: React.FC<DesignOverviewTabProps> = ({ onSelectTa
           <div className="p-3.5 rounded-[var(--radius-md)] bg-[#000000] border border-white/10 flex items-center justify-between gap-3">
             <RiffanBrandLogo size={36} variant="full" frameStyle="glass" />
             <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-white/[0.06] text-[10px] font-mono text-zinc-300 whitespace-nowrap">
-              Riffan Music · RM
+              BloodyTube · RM
             </span>
           </div>
         </div>

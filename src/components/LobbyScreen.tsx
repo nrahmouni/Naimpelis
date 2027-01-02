@@ -35,9 +35,6 @@ import { useAppStore } from '../store/useAppStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
 
-const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
-);
 
 interface LobbyScreenProps {
   initialProfile: StoredProfile;
@@ -825,7 +822,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         />
 
         <React.Suspense fallback={null}>
-          <SpotifyYtmImportModal />
         </React.Suspense>
       </div>
     </div>

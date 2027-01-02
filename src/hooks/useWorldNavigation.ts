@@ -169,7 +169,7 @@ export function useWorldNavigation({
     } else if (world === 'trailers') {
       void import('../components/reels/TrailerFeed').catch(noop);
     } else if (world === 'music') {
-      void import('../components/music/RiffanMusicWorldView').catch(noop);
+      void import('../components/bloodytube/BloodyTube').catch(noop);
     } else if (world === 'server') {
       void import('../components/providers/ServerPortalAppView').catch(noop);
     } else if (world === 'mas') {

@@ -1032,19 +1032,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
-                      <div className="flex items-center justify-between text-white font-semibold">
-                        <span>Riffan Music APK / PWA</span>
-                        <Music2 className="w-4 h-4 text-zinc-500" />
-                      </div>
-                      <div className="font-mono text-zinc-300">{snapshot.verticals.riffanMusic.packageName}</div>
-                      <div className="text-zinc-400 tabular-nums">
-                        v{snapshot.verticals.riffanMusic.versionName} (code {snapshot.verticals.riffanMusic.versionCode})
-                      </div>
-                      <div className="text-zinc-400 tabular-nums">
-                        Stream Proxy Audio: {snapshot.verticals.riffanMusic.musicProxyRequests}
-                      </div>
-                    </div>
+
                   </div>
 
                   {/* Client Web Vitals & QoE Table */}

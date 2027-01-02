@@ -23,7 +23,6 @@ import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { ServersPortalHub } from '../providers/ServersPortalHub';
 
 interface MasHubWorldViewProps {
@@ -110,13 +109,9 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
     },
     {
       id: 'music',
-      title: 'Riffan Music',
-      subtitle: pickLang(lang, {
-        es: 'Audio Hi-Fi, letras sincronizadas y radios 24/7',
-        ca: 'Àudio Hi-Fi, lletres sincronitzades i ràdios 24/7',
-        en: 'Hi-Fi audio, synced lyrics & 24/7 radios',
-      }),
-      icon: <RiffanMusicLogo variant="mark" size={44} frameStyle="obsidian" />,
+      title: 'BloodyTube',
+      subtitle: 'YouTube · Audio · Vídeo',
+      icon: <span className="text-rose-400 text-3xl">▶</span>,
       accentBorder: 'hover:border-[#3B82F6]/60',
     },
     {

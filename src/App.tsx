@@ -1,3 +1,4 @@
+import { LocalMediaDock } from './components/bloodytube/LocalMediaDock';
 import { VodUpdate } from './components/player/vodRefresh';
 import { openMovieFicha } from './utils/openFicha';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -17,7 +18,6 @@ import { PlayerStageContainer } from './components/PlayerStageContainer';
 import { useAppController } from './hooks/useAppController';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { LocalAuthModal } from './components/LocalAuthModal';
-import { useMusicStore } from './store/useMusicStore';
 import { useAppStore } from './store/useAppStore';
 import {
   ClipboxBottomNav,
@@ -42,9 +42,6 @@ import { initMotionFlowEngine } from './utils/motionFlowEngine';
 const RIFFI_ENABLED = false;
 const RiffiCompanion = lazyWithRetry(() => import('./components/riffi/RiffiCompanion').then(m=>({default:m.RiffiCompanion})));
 const RiffiPlayground = lazyWithRetry(() => import('./components/riffi/RiffiPlayground').then(m=>({default:m.RiffiPlayground})));
-const GlobalMusicLayer = lazyWithRetry(() =>
-  import('./components/music/GlobalMusicLayer').then((m) => ({ default: m.GlobalMusicLayer }))
-);
 const CookieConsentBanner = lazyWithRetry(() =>
   import('./components/ui/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
 );
@@ -103,7 +100,6 @@ export function App() {
   const [stadiumDismissedLocally, setStadiumDismissedLocally] = useState(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
-  const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
   const showAppFooter = shouldShowAppFooter({
     activeWorld,
     isInActiveGame: roomState.isInActiveGame,
@@ -337,12 +333,6 @@ export function App() {
     [setShowWatchlistOnly, enterWorld]
   );
 
-  const handleOpenMusicWorldFromBar = useCallback(() => {
-    if (!inRoom && !hasEnteredApp) {
-      lifecycle.handleEnterSolo(profile);
-    }
-    enterWorld('music');
-  }, [inRoom, hasEnteredApp, lifecycle, profile, enterWorld]);
 
   const renderEarlyRoute = () => <AppEarlyRouteBridge controller={c} />;
 
@@ -366,7 +356,7 @@ export function App() {
             : undefined
         }
         data-cinema-immersive={showCinemaOverlay ? 'true' : undefined}
-        data-reels-immersive={activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar ? 'true' : undefined}
+        data-reels-immersive={activeWorld === 'trailers' && !isPlayerActive ? 'true' : undefined}
         data-desktop-rail={isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame ? 'true' : undefined}
         className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)] text-[var(--text-primary)] ${
           isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
@@ -451,7 +441,7 @@ export function App() {
               className={
                 isPlayerFullscreenStage
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-visible'
-                  : activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
+                  : activeWorld === 'trailers' && !isPlayerActive
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rtv-reels-scroll-root'
                   : lockMainWorkspaceScroll
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
@@ -652,10 +642,9 @@ export function App() {
                   className={
                     [
                       'flex flex-col flex-1 min-h-full min-w-0',
-                      activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
+                      activeWorld === 'trailers' && !isPlayerActive
                         ? 'rtv-trailer-workspace rtv-reels-workspace'
                         : '',
-                      hasActiveMusicBar && activeWorld !== 'music' ? 'pb-32 md:pb-24' : '',
                       !isMobileChatWithKeyboard &&
                         !isAutoImmersiveLandscape &&
                         !isPlayerFullscreenStage &&
@@ -781,16 +770,7 @@ export function App() {
         </div>
       </div>
       )}
-      {!isTvMode && (activeWorld === 'music' || hasActiveMusicBar) && (
-        <React.Suspense fallback={null}>
-          <GlobalMusicLayer
-            isFullscreenVideoActive={
-              !isEarlyRoute && isPlayerActive && !isDockedMini && !isPlayerClosedLocally
-            }
-            onOpenMusicWorld={handleOpenMusicWorldFromBar}
-          />
-        </React.Suspense>
-      )}
+      <LocalMediaDock />
       <LocalAuthModal />
       </VodUpdate.Provider>
     </MotionConfig>
