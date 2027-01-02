@@ -153,7 +153,10 @@ describe('Champions World, Multi-Partido (up to 4 screens) & Smart TV ES5 integr
         epgMatches: [],
       },
     });
-    expect(madridTracks.some((t) => t.sourceUrl.includes('mligacampeones'))).toBe(true);
-    expect(madridTracks.some((t) => t.sourceUrl.includes('tntsports'))).toBe(true);
+    // El mapeo actual de canales confirmados emite rutas internas del proxy
+    // de providers (/api/providers/live/...) en vez de URLs externas de
+    // mligacampeones/tntsports (cambio deliberado de ranking/proxy).
+    expect(madridTracks.some((t) => t.sourceUrl.includes('/api/providers/live/vod-4k/'))).toBe(true);
+    expect(madridTracks.some((t) => t.sourceUrl.includes('/api/providers/live/shark-pro/'))).toBe(true);
   });
 });

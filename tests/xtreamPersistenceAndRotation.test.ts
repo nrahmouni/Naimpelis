@@ -84,6 +84,7 @@ describe('PG Persistence, Belix + 7 Xtream Auto-Seed, Rotation, 404 Re-resolutio
     expect(ALL_SEED_PROVIDERS).toHaveLength(8);
     expect(DEFAULT_PROVIDER_SUMMARIES).toHaveLength(8);
 
+    // `active-cdns` está disabled en el seed actual: solo 7 activos + Belix.
     const activeAll = getAllActiveProviders({ includeBelix: true });
     expect(activeAll.map((p) => p.id)).toEqual([
       'belix',
@@ -92,7 +93,6 @@ describe('PG Persistence, Belix + 7 Xtream Auto-Seed, Rotation, 404 Re-resolutio
       '24tv',
       '2m2h',
       'dana-4k-pro',
-      'active-cdns',
       'octopus-tv',
     ]);
 
@@ -132,8 +132,9 @@ describe('PG Persistence, Belix + 7 Xtream Auto-Seed, Rotation, 404 Re-resolutio
     const activeAccounts = getActiveProviderAccounts(
       getAllProviders({ includeDisabled: true }).find((p) => p.id === 'shark-pro')!
     );
+    // El seed actual de shark-pro tiene 4 cuentas; al desactivar la primera quedan 3.
     expect(activeAccounts).toHaveLength(3);
-    expect(activeAccounts.some((a) => a.username === '17518770')).toBe(false);
+    expect(activeAccounts.some((a) => a.username === '8996754342')).toBe(false);
 
     const now = Date.now();
     const meta = new Map<string, AccountRuntimeMeta>([
@@ -141,8 +142,8 @@ describe('PG Persistence, Belix + 7 Xtream Auto-Seed, Rotation, 404 Re-resolutio
       ['shark-pro:8996754342', { activeCons: 0, maxConnections: 2, lastSuccessAt: now - 1000 }],
     ]);
     const ranked = rankProviderAccounts('shark-pro', mutatedAccounts, meta, 0, now);
-    expect(ranked.some((r) => r.account.username === '17518770')).toBe(false);
-    expect(ranked[0].account.username).toBe('8996754342');
+    expect(ranked.some((r) => r.account.username === '8996754342')).toBe(false);
+    expect(ranked[0].account.username).toBe('7561512170');
 
     // Admin list & public catalog summary never leak plaintext credentials or raw baseUrl
     const adminList = await listProvidersForAdmin();

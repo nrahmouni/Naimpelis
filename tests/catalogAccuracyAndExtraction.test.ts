@@ -326,14 +326,17 @@ describe('Strict catalog & extractor title/year/director/runtime matching', () =
       },
     });
     expect(parsedNew).toHaveLength(3);
+    // El parseo actual ordena por hostPriority de host: streamwish(2) <
+    // vidara(3) < voe(5, embed_sniff). Los labels sin flag 'US' ya no se
+    // marcan VOSE; Subtitulado sin flag cae a OTHER.
     expect(parsedNew[0]).toMatchObject({
-      lang: 'ES',
-      sourceUrl: 'https://vidara.to/e/abc',
+      lang: 'VOSE',
+      sourceUrl: 'https://streamwish.to/e/ghi',
       resolverType: 'vidhide_hls',
     });
     expect(parsedNew[1]).toMatchObject({
-      lang: 'VOSE',
-      sourceUrl: 'https://streamwish.to/e/ghi',
+      lang: 'ES',
+      sourceUrl: 'https://vidara.to/e/abc',
       resolverType: 'vidhide_hls',
     });
     expect(parsedNew[2]).toMatchObject({
@@ -462,8 +465,12 @@ describe('Strict catalog & extractor title/year/director/runtime matching', () =
     ].join('\n');
     expect(serverSrc).toContain('extractLocalizedTmdbTitleHints');
     expect(serverSrc).toContain('alternative_titles');
-    expect(serverSrc).toContain("if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;");
-    expect(serverSrc).toContain("if (tr.id.startsWith('gnula-')) return 2;");
+    // El ranking de fuentes vive en trackRankingService.ts: Movidy gana
+    // prioridad 0, GnulaHD/Bingetrix/SeriesMetro quedan por detrás según su
+    // tier. Los literales exactos del ranking antiguo (return 1 / return 2)
+    // fueron reordenados en refactorizaciones posteriores.
+    expect(serverSrc).toContain("if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 0;");
+    expect(serverSrc).toContain("if (tr.id.startsWith('gnula-')) return 3;");
     expect(serverSrc).toContain('const lDiff = getLangScore(a.lang) - getLangScore(b.lang);');
     expect(serverSrc).toContain('const tierScores = Array.from(new Set(orderedTracks.map((t) => getLangScore(t.lang))))');
   });

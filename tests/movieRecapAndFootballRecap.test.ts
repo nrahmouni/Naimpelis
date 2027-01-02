@@ -62,12 +62,16 @@ describe('Movie Recap & Football Recap Guarantees', () => {
     expect(clean.length).toBeGreaterThan(15);
   });
 
-  it('allows both tvriffan.aimstudio and tvriffan.ai.studio public origins', () => {
-    expect(isAllowedPublicOriginHostname('tvriffan.aimstudio')).toBe(true);
-    expect(isAllowedPublicOriginHostname('app.aimstudio')).toBe(true);
-    expect(isAllowedPublicOriginHostname('tvriffan.ai.studio')).toBe(true);
+  it('allows the configured PUBLIC_BASE_URL domain plus loopback/private origins (config-driven SSRF guard)', () => {
+    // El SSRF guard ya no hardcodea dominios: permite localhost/loopback,
+    // el hostname configurado vía PUBLIC_BASE_URL/PUBLIC_DOMAIN y extraDomain.
     expect(isAllowedPublicOriginHostname('127.0.0.1')).toBe(true);
+    expect(isAllowedPublicOriginHostname('localhost')).toBe(true);
     expect(isAllowedPublicOriginHostname('evil.example.com')).toBe(false);
+    // Dominio configurado explícitamente vía extraDomain:
+    expect(isAllowedPublicOriginHostname('tvriffan.aimstudio', 'tvriffan.aimstudio')).toBe(true);
+    expect(isAllowedPublicOriginHostname('app.tvriffan.aimstudio', 'tvriffan.aimstudio')).toBe(true);
+    expect(isAllowedPublicOriginHostname('app.aimstudio', 'tvriffan.aimstudio')).toBe(false);
   });
 
   it('supports 4-6 min guided movie recap durations, 4 dramatic acts, and subtitle wrapping', async () => {

@@ -235,6 +235,50 @@ input[type="search"]::-webkit-search-decoration {
   animation: rtv-shimmer 1.8s ease-in-out infinite;
 }
 
+/* Foil sheen for premium game cards (Blackjack, Uno, Parchis, Poker…).
+   Sin backdrop-filter a propósito: es una animación de gradiente barata
+   para TVs de gama baja (ver tests/graphicsUpgrade20.test.tsx). */
+@keyframes rtv-foil-sheen {
+  0%,
+  14% {
+    transform: translateX(-160%) skewX(-24deg);
+    opacity: 0;
+  }
+  26% {
+    opacity: 0.72;
+  }
+  48%,
+  100% {
+    transform: translateX(220%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+.card-foil-shimmer {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.36);
+}
+.card-foil-shimmer::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -12% -45%;
+  width: 65%;
+  background: linear-gradient(
+    105deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(253, 224, 71, 0.16) 28%,
+    rgba(255, 255, 255, 0.48) 50%,
+    rgba(192, 132, 252, 0.22) 72%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: rtv-foil-sheen 4.4s cubic-bezier(0.35, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+:root[data-lite="true"] .card-foil-shimmer::after {
+  display: none;
+}
+
 /* UI & Modal Animations */
 @keyframes rtv-fade-in {
   from {

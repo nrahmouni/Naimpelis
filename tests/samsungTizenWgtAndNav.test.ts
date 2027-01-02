@@ -153,7 +153,9 @@ describe('Samsung Smart TV (Tizen .wgt) Architecture, Navigation & Packager', ()
     expect(combined).toContain('startLiveStallMonitor');
     expect(combined).toContain('extractTvTrackHostKey');
     expect(combined).toContain('activeLiveFailedHostKeys');
-    expect(combined).toContain('nonFatalNetErrors');
+    // El guard de errores HLS no fatales evolucionó: hoy se contabiliza con
+    // `nonFatalMediaErrors` + `netErrorCount` en el stall monitor.
+    expect(combined).toContain('nonFatalMediaErrors');
   });
 
   it('includes cloud auto-signing GitHub Actions workflow for .wgt builds', () => {

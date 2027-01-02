@@ -36,14 +36,16 @@
   --text-heading: 1.75rem;  /* 28px */
   --text-hero: 2.5rem;      /* 40px */
 
-  /* Radii Scale: align Tailwind utility radii so compact buttons/badges stay crisp, while cards/sheets/heroes use semantic tokens */
+  /* Radii Scale oficial 4-tier (catálogo RIFFAN_RADII_SCALE): 6px (sm), 12px (md),
+     20px (lg), 28px (xl). Aligned con src/design-system/catalog para que el
+     showcase y el runtime no diverjan en una sola verdad de diseño. */
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
   --radius-card: 12px;
   --radius-card-lg: 20px;
-  --radius-sheet: 20px;
+  --radius-sheet: 28px;
   --radius-pill: 999px;
 
   /* 3 Official Elevation Shadows */

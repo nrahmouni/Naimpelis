@@ -55,15 +55,19 @@ describe('Head Soccer Engine', () => {
     expect(sim.players[0].x).toBeGreaterThan(210);
     expect(sim.players[0].y).toBeLessThan(HS_GROUND_Y - HS_HEAD_RADIUS);
     expect(sim.players[0].kickTimer).toBeGreaterThan(0);
-    // Ball drops with gravity
-    stepHeadSoccerFrame(
-      sim,
-      [
-        { left: false, right: false, jump: false, kick: false },
-        { left: false, right: false, jump: false, kick: false },
-      ],
-      1 / 60
-    );
+    // Ball drops with gravity. El kickoff sirve el balón hacia arriba (vy:-40),
+    // así que tras el saque primero sube y luego cae: verificamos que tras ~12
+    // frames de gravedad el balón acaba por debajo de su posición inicial.
+    for (let i = 0; i < 12; i += 1) {
+      stepHeadSoccerFrame(
+        sim,
+        [
+          { left: false, right: false, jump: false, kick: false },
+          { left: false, right: false, jump: false, kick: false },
+        ],
+        1 / 60
+      );
+    }
     expect(sim.ball.y).toBeGreaterThan(startBallY);
   });
 

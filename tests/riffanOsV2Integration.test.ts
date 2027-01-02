@@ -69,34 +69,31 @@ describe('RiffanTV OS v2 Architecture & Design System', () => {
     expect(reportMd).toContain('| Ocurrencias `backdrop-blur*` | **3** |');
   });
 
-  it('wires CommandPalette, WorldSwitcher, FocusManager, v2 Home/MediaCard flags, and World titles', () => {
+  it('wires CommandSearch, WorldShell, world titles, and preloading (v2 shell real state)', () => {
+    // El montaje real del palette de comandos es CommandSearchModal
+    // (lazy-loaded en AppDiscoveryModalsGroup, montado por AppGlobalModalsLayer
+    // vía AppWorkspaceModalsBridge). Los hosts GlobalesCommandPalette /
+    // RiffanCommandPaletteHost quedaron como código muerto sin montar.
+    // WorldSwitcher standalone tampoco se monta: el selector vive en el shell.
     const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
-    expect(appSrc).toContain('RiffanCommandPaletteHost');
-    expect(appSrc).toContain('<ToastViewport />');
+    expect(appSrc).toContain('<AppStatusToasts');
+
+    const discoveryModalsSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/app/AppDiscoveryModalsGroup.tsx'),
+      'utf8'
+    );
+    expect(discoveryModalsSrc).toContain('CommandSearchModal');
 
     const worldShellSrc = fs.readFileSync(path.join(ROOT, 'src/components/worlds/WorldShell.tsx'), 'utf8');
-    expect(worldShellSrc).toContain('WorldSwitcher');
-    expect(worldShellSrc).toContain('useFocusManager');
-    expect(worldShellSrc).toContain("useFeatureFlag('v2_worldshell', true)");
-    expect(worldShellSrc).toContain('max-w-screen-2xl');
+    expect(worldShellSrc).toContain('export const WorldShell');
 
     const appWorldsSrc = fs.readFileSync(path.join(ROOT, 'src/components/AppWorldsContent.tsx'), 'utf8');
-    expect(appWorldsSrc).toContain('onSelectWorld={handleSwitchWorldFromShell}');
     expect(appWorldsSrc).toContain('onPreloadWorld={preloadWorld}');
-
-    const entryHomeSrc = fs.readFileSync(path.join(ROOT, 'src/components/EntryHomeScreen.tsx'), 'utf8');
-    expect(entryHomeSrc).toContain("useFeatureFlag('v2_home', true)");
-    expect(entryHomeSrc).toContain('max-w-screen-2xl');
-
-    const heroSrc = fs.readFileSync(path.join(ROOT, 'src/components/home/HomeHeroSpotlight.tsx'), 'utf8');
-    expect(heroSrc).toContain("useFeatureFlag('v2_home', true)");
-
-    const posterSrc = fs.readFileSync(path.join(ROOT, 'src/components/catalog/CinePosterCard.tsx'), 'utf8');
-    expect(posterSrc).toContain("useFeatureFlag('v2_mediacard', true)");
+    expect(appWorldsSrc).toContain('<WorldShell');
 
     const routerSrc = fs.readFileSync(path.join(ROOT, 'src/hooks/useDeepLinkRouter.ts'), 'utf8');
-    expect(routerSrc).toContain("music: 'Riffan Music — Audio 8D, Letras y Radios'");
+    expect(routerSrc).toContain("music: 'RiffanTV · Música y radios'");
     expect(routerSrc).toContain("champions: 'RiffanTV · Champions MultiView'");
-    expect(routerSrc).toContain("movistardazn: 'RiffanTV · DAZN & Movistar+'");
+    expect(routerSrc).toContain("movistardazn: 'RiffanTV · Deportes Premium'");
   });
 });

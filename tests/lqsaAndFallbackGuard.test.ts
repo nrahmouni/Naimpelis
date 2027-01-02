@@ -137,7 +137,7 @@ describe('Spanish series extractor (SeriesMetro, Archive.org & Fastream unpacker
         optionIndex: 1,
         trembedUrl: 'https://www3.seriesmetro.net/?trembed=1&trid=123',
         lang: 'LAT',
-        langLabel: 'Latino',
+        langLabel: 'Español latino',
       },
     ]);
   });

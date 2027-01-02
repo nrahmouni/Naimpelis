@@ -1,6 +1,20 @@
 import { defineConfig, configDefaults } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
+
+// Stub de got-scraping para tests: la librería ejecuta `new HeaderGenerator()`
+// en top-level (lee un .zip de definiciones Bayesianas) y revienta con
+// "Unexpected end of JSON input" en el entorno jsdom de Vitest. El server la
+// usa solo en runtime (tlsFetch -> stealthHttpClient); en tests siempre se
+// mockea tlsFetch/httpClient, así que este stub evita el side-effect sin
+// tocar código de producción.
+const gotScrapingStub = fileURLToPath(new URL('./tests/stubs/gotScrapingStub.ts', import.meta.url));
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      'got-scraping': gotScrapingStub,
+    },
+  },
   test: {
     exclude: [...configDefaults.exclude, '**/.agents/**', 'tests/e2e/**'],
     // Mejora 97 (oleada 10): coverage v8 con umbrales mínimos realistas.

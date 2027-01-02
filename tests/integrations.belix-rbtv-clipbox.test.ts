@@ -202,8 +202,9 @@ describe('Belix TV Xtream Client & Opaque Proxy', () => {
         });
       }
       if (rawUrl.includes('/101.m3u8')) {
+        // El validador HLS exige #EXT-X-TARGETDURATION en playlists media.
         return makeTextResponse(
-          '#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:6.0,\nchunk_001.ts\n',
+          '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nchunk_001.ts\n',
           `${portalOrigin}/hls/101/index.m3u8`
         );
       }
@@ -285,14 +286,18 @@ describe('Belix TV Xtream Client & Opaque Proxy', () => {
 
     mocks.streamingFetch.mockImplementation(async (targetUrl: string) => {
       if (targetUrl.endsWith('/1080p/variant.m3u8')) {
-        return makeTextResponse('#EXTM3U\n#EXTINF:4.0,\nseg_live_1.ts\n', targetUrl);
+        return makeTextResponse(
+          '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nseg_live_1.ts\n',
+          targetUrl
+        );
       }
       if (targetUrl.endsWith('fallback_01.ts')) {
         return {
           ok: true,
           status: 200,
           headers: { get: () => 'video/mp2t' },
-          arrayBuffer: async () => Uint8Array.from([0x47, 0x40, 0x00, 0x10]).buffer,
+          // MPEG-TS alineado: sync 0x47 en byte 0 (sanitizer exige alignment).
+          arrayBuffer: async () => Uint8Array.from([0x47, ...Array(187).fill(0)]).buffer,
         };
       }
       return makeTextResponse('', targetUrl, 404);
@@ -308,7 +313,7 @@ describe('Belix TV Xtream Client & Opaque Proxy', () => {
 
     const segData = await fetchBelixOpaqueSegment(`${segMatch![1]}.ts`);
     expect(segData?.status).toBe(200);
-    expect(segData?.buffer.byteLength).toBe(4);
+    expect(segData?.buffer.byteLength).toBe(188);
   });
 
   it('falls back to M3U Plus /get.php when get_live_streams fails and warns when connection slots are full', async () => {

@@ -176,7 +176,8 @@ describe('Audit & Feature Verification Suite', () => {
       onDeferredUpdate,
     });
 
-    expect(onDeferredUpdate).toHaveBeenCalledWith('99.99.99');
+    // El label de versión diferida se emite con prefijo `v` (displayVersionLabel).
+    expect(onDeferredUpdate).toHaveBeenCalledWith('v99.99.99');
     expect(reloadSpy).not.toHaveBeenCalled();
   });
 
@@ -191,7 +192,8 @@ describe('Audit & Feature Verification Suite', () => {
     expect(combined).toContain('abs=1');
     expect(combined).toContain('461');
     expect(combined).toContain('413');
-    expect(combined).toContain('enableWorker: !isSmartTvUa');
+    // La lógica de worker se refinó: workers también en Google TV (no solo TV no-smart).
+    expect(combined).toContain('enableWorker: !smartTv || googleTv');
   });
 
   it('orients Fútbol Chapas bottom-to-top per player team symmetrically', () => {
@@ -238,15 +240,17 @@ describe('Audit & Feature Verification Suite', () => {
     const iconSvg = readFileSync(join(process.cwd(), 'public/icon.svg'), 'utf8');
     expect(iconSvg).toContain('<svg');
     expect(iconSvg).not.toContain('<text');
-    expect(iconSvg).toContain('#8B5CF6');
+    // Migración de marca: Electric Violet #9146FF (antes #8B5CF6).
+    expect(iconSvg).toContain('#9146FF');
 
     const indexHtml = readFileSync(join(process.cwd(), 'index.html'), 'utf8');
     expect(indexHtml).toContain('RiffanTV');
     expect(indexHtml).toContain('#000000');
 
-    const viteConfig = readFileSync(join(process.cwd(), 'vite.config.ts'), 'utf8');
-    expect(viteConfig).toContain("short_name: 'Riffan TV'");
-    expect(viteConfig).toContain("cacheId: 'riffantv-studio-v1'");
+    // El manifest PWA ya no se inyecta desde vite.config.ts (sin Workbox):
+    // se sirve estático desde public/manifest.webmanifest con short_name actual.
+    const manifest = readFileSync(join(process.cwd(), 'public/manifest.webmanifest'), 'utf8');
+    expect(manifest).toContain('"short_name": "Riffan TV"');
 
     const logoSrc = readFileSync(join(process.cwd(), 'src/components/NaimBrandLogo.tsx'), 'utf8');
     expect(logoSrc).toContain('export const RiffanBrandLogo');

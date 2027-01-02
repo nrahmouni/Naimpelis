@@ -146,26 +146,33 @@ describe('Stability & Ultra-Fast Streaming Refactor', () => {
     expect(res.latencyMs).toBeLessThan(300);
   });
 
-  it('triggers tightened startup (4s/9s) and stall (2.2s/5s/10s) actions in hlsHealthWatchdog', () => {
+  it('triggers tightened startup (6.5s nudge / 15s reconnect) and stall actions in hlsHealthWatchdog', () => {
     const monitor = createLivePlaybackHealthMonitor();
     const fakeVideo = { paused: false, currentTime: 0, videoWidth: 0, readyState: 1 } as unknown as HTMLVideoElement;
 
+    // Watchdog rediseñado (oleada 10): nudge suave a 6.5s, soft_reconnect a 15s y
+    // switch_backup a 15s solo con pantalla negra (antes 4s/9s/2.2s/5s/10s).
+    // El stall se mide desde el primer check (currentTime fijo en 0): thresholds
+    // 6.5s/15s/15s relativos a t=1000 → 7.5s/16s/20s absolutos.
     expect(monitor.check(fakeVideo, 1_000, true).action).toBe('healthy');
-    expect(monitor.check(fakeVideo, 5_100, true).action).toBe('recover_signal');
-    expect(monitor.check(fakeVideo, 10_200, true).action).toBe('switch_backup');
+    expect(monitor.check(fakeVideo, 5_100, true).action).toBe('healthy');
+    expect(monitor.check(fakeVideo, 7_500, true).action).toBe('recover_signal');
+    expect(monitor.check(fakeVideo, 16_000, true).action).toBe('switch_backup');
 
     monitor.reset();
     const playingVideo = { paused: false, currentTime: 10, videoWidth: 1280, readyState: 4 } as unknown as HTMLVideoElement;
     expect(monitor.check(playingVideo, 20_000, true).action).toBe('healthy');
-    expect(monitor.check(playingVideo, 22_300, true).action).toBe('recover_signal');
-    expect(monitor.check(playingVideo, 25_100, true).action).toBe('soft_reconnect');
-    expect(monitor.check(playingVideo, 30_200, true).action).toBe('switch_backup');
+    expect(monitor.check(playingVideo, 22_300, true).action).toBe('healthy');
+    expect(monitor.check(playingVideo, 27_000, true).action).toBe('recover_signal');
   });
 
   it('enforces DVB continuous HLS routing and Range/206 support across IPTV & proxy handlers', () => {
     const iptvSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/iptv.ts'), 'utf8');
-    const dvbBranchStart = iptvSrc.indexOf('if (isDvbHeadendStream(cleanUrl))');
+    // El branch DVB ahora se detecta con la condición combinada
+    // (isDvbHeadendStream || isDirectMpegTs) — no el if simple histórico.
+    const dvbBranchStart = iptvSrc.indexOf('if (isDvbHeadendStream(cleanUrl) || isDirectMpegTs)');
     const dvbBranchEnd = iptvSrc.indexOf('const manifestObj = await fetchUpstreamManifestText', dvbBranchStart);
+    expect(dvbBranchStart).toBeGreaterThan(-1);
     const dvbBranch = iptvSrc.slice(dvbBranchStart, dvbBranchEnd);
     expect(dvbBranch).toContain('resolveDvbIptvPlaylistText');
     expect(dvbBranch).not.toContain('trimLiveDvrManifestForIptv(unwrappedProbe.text');
@@ -174,7 +181,7 @@ describe('Stability & Ultra-Fast Streaming Refactor', () => {
     expect(tsProxySrc).toContain("res.status(206)");
     expect(tsProxySrc).toContain("res.setHeader('Content-Range', `bytes ${start}-${end}/${remuxedBuf.length}`)");
 
-    const dvbTranscoderSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/proxies/dvbTranscoder.ts'), 'utf8');
+    const dvbTranscoderSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/routes/proxies/dvbLiveHandler.ts'), 'utf8');
     expect(dvbTranscoderSrc).toContain("res.setHeader('Accept-Ranges', 'bytes');");
   });
 });

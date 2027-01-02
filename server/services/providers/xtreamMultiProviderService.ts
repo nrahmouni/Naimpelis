@@ -480,6 +480,8 @@ export function clearProviderRuntimeStateForTest(): void {
   providerCooldownMap.clear();
   serverCatalogCache.clear();
   inFlightSyncMap.clear();
+  inFlightLiveSyncMap.clear();
+  warmLiveSportsIndexCache = null;
   seriesInfoCache.clear();
   vodCodecProbeCache.clear();
   opaqueSubPlaylistCache.clear();

@@ -156,7 +156,9 @@ describe('8D Spatial Audio Presets & Web Audio DSP Engine', () => {
       path.resolve(process.cwd(), 'src/components/music/SpatialAudioPresetModal.tsx'),
       'utf8'
     );
-    expect(modalSrc).toContain('bg-[#000000]');
+    // El modal evolucionó a glass dark (#0B0B10/98 + backdrop-blur) manteniendo
+    // la estética minimalista sin sliders DAW.
+    expect(modalSrc).toContain('bg-[#0B0B10]');
     expect(modalSrc).toContain('SPATIAL_PRESET_LIST.map');
     expect(modalSrc).not.toContain('type="range"');
   });

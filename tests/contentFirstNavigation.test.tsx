@@ -49,8 +49,11 @@ describe('content-first navigation',()=>{
     act(()=>root.render(<DesktopNavigationRail lang="es" activeTab="series" onSelectTab={select} onSearch={()=>{}} onParty={()=>{}}/>));
     expect(host.querySelector('a[href="/reelsstudio"]')).toBeNull();
     expect(host.querySelector('a[href="/cinestudio"]')).toBeNull();
-    expect(host.querySelector('a[href="/cinetic"]')?.textContent).toBe('Cinetic');
-    expect(host.querySelector('a[href="/aichat"]')?.textContent).toBe('AICHAT');
+    // Cinetic Studio y AICHAT fueron retirados por completo (311e3d77); el rail
+    // ya no debe ofrecer ningún studio muerto ni sus rutas.
+    expect(host.querySelector('a[href="/cinetic"]')).toBeNull();
+    expect(host.querySelector('a[href="/aichat"]')).toBeNull();
+    expect(host.querySelector('a[href="/world2code"]')).toBeNull();
   });
   it('keeps owner-only shortcuts hidden from other users',()=>{
     access.owner=false;

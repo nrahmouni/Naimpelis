@@ -109,14 +109,13 @@ describe('Sports Editorial Persistence, Redis Keys & Stuck-Loading Guards', () =
     expect(REDIS_V1_TTL_SECONDS.sportsNews).toBe(300);
   });
 
-  it('prevents stuck skeletons and keeps permanent Movistar LaLiga TV DIAL 54 access in FootballMatchboard & FootballWorldView', () => {
+  it('prevents stuck skeletons and keeps permanent Movistar LaLiga TV DIAL 54 access reachable', () => {
     const boardSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/FootballMatchboard.tsx'),
       'utf8'
     );
     expect(boardSrc).toContain('AbortController');
     expect(boardSrc).toContain('dayOffset !== 0');
-    expect(boardSrc).toContain('Movistar LaLiga TV');
 
     const worldSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/catalog/FootballWorldView.tsx'),
@@ -124,8 +123,23 @@ describe('Sports Editorial Persistence, Redis Keys & Stuck-Loading Guards', () =
     );
     expect(worldSrc).toContain("id: 'standings'");
     expect(worldSrc).toContain("id: 'news'");
-    expect(worldSrc).toContain('Movistar LaLiga TV');
-    expect(worldSrc).toContain('DIAL 54');
+    expect(worldSrc).toContain("id: 'movistar'");
+
+    // El acceso permanente "Movistar LaLiga TV · DIAL 54" se movió del mundo de
+    // fútbol al TV en vivo (LiveTvWorldView) y al overlay de zapping rápido;
+    // ambos puntos de entrada deben seguir ofreciéndolo.
+    const liveTvSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/catalog/LiveTvWorldView.tsx'),
+      'utf8'
+    );
+    expect(liveTvSrc).toContain('Movistar LaLiga TV');
+    expect(liveTvSrc).toContain('DIAL 54');
+
+    const zappingSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/player/QuickZappingOverlay.tsx'),
+      'utf8'
+    );
+    expect(zappingSrc).toContain('DIAL 54');
   });
 
   it('keeps all Smart TV receiver scripts in public/tv/*.js strictly ES5-compatible', () => {

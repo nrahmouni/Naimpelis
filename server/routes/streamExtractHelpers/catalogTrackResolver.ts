@@ -29,7 +29,7 @@ import { quarantineVodSourceUrl } from '../../services/vodSourceMapService.ts';
 import { recordVodHostOutcome } from '../../services/vodHostCircuitBreaker.ts';
 import { resolveDomainHeaderProfile } from '../proxies/domainHeaderProfiles.ts';
 import { prewarmVodHlsPipeline, setWarmRawManifest } from '../proxies/liveManifestWarmCache.ts';
-import { getSeriesProviderPriority, getVodSourceTier } from '../../services/trackRankingService.ts';
+import { getSeriesProviderPriority, getVodSourceTier, normalizeTrackLangCode } from '../../services/trackRankingService.ts';
 import { rememberVodIdentity } from '../../services/signalLearningEngine.ts';
 
 export interface SubtitleCandidateRecord {
@@ -624,10 +624,10 @@ export async function buildResolvedCatalogStreamResult(opts: {
   subtitlesPromise: Promise<SubtitleCandidateRecord[]>;
 }): Promise<ExtractedStreamResult> {
   const { primaryStreamUrl, primaryMode, resolvedTrack, validTracks } = opts.resolvedSelection;
-  const resolvedLang = String(resolvedTrack?.lang || opts.preferLang).toUpperCase();
+  const resolvedLang = normalizeTrackLangCode(String(resolvedTrack?.lang || opts.preferLang));
   const resolvedLabel = resolvedTrack?.label || opts.preferLang;
   const availableLanguages = Array.from(
-    new Set(validTracks.map((t) => String(t.lang || '').toUpperCase()).filter(Boolean))
+    new Set(validTracks.map((t) => normalizeTrackLangCode(String(t.lang || ''))).filter(Boolean))
   );
   const languageFallbackUsed =
     (opts.preferLang === 'ES' && resolvedLang !== 'ES') ||

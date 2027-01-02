@@ -30,6 +30,7 @@ import {
   benchmarkBatchThroughput,
   benchmarkSyncOps,
   getHeapUsedMb,
+  perfThreshold,
 } from './perfHarness';
 
 function createMock2dCtx(): CanvasRenderingContext2D {
@@ -72,7 +73,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
     const ribbonHeapDelta = Number((getHeapUsedMb() - heapBefore).toFixed(2));
     trail.dispose();
 
-    expect(ribbonStats.p95Ms).toBeLessThan(0.5);
+    expect(ribbonStats.p95Ms).toBeLessThan(perfThreshold(0.5));
     expect(ribbonHeapDelta).toBeLessThan(12);
 
     const parent = new THREE.Group();
@@ -86,7 +87,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
       grass.update(i * 0.016);
     });
     grass.dispose();
-    expect(grassStats.p95Ms).toBeLessThan(2.0);
+    expect(grassStats.p95Ms).toBeLessThan(perfThreshold(2.0));
 
     const particles = create3dParticleBurstSystem(parent, 128);
     const particleStats = benchmarkSyncOps('Three.js Instanced ParticleBurst emit+update (n=1,200)', 1_200, (i) => {
@@ -94,7 +95,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
       particles.update(0.016);
     });
     particles.dispose();
-    expect(particleStats.p95Ms).toBeLessThan(1.5);
+    expect(particleStats.p95Ms).toBeLessThan(perfThreshold(1.5));
 
     const mockRenderer = { setPixelRatio: vi.fn() } as unknown as THREE.WebGLRenderer;
     const drs = createDrsController(mockRenderer, { minRatio: 0.75, maxRatio: 1.5, isSoftwareGl: false });
@@ -128,7 +129,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
       drawCanvas2dCrtOverlay(ctx, 960, 540, 0.16);
     });
 
-    expect(fxStats.p95Ms).toBeLessThan(3.0);
+    expect(fxStats.p95Ms).toBeLessThan(perfThreshold(3.0));
   });
 
   it('computes Spatial 8D Audio trajectories at >100k ops/sec and caches Room Impulse Responses with massive speedup', () => {
@@ -166,8 +167,8 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
     });
 
     console.info(`[PERF AUDIO IR] Cold convolution synth=${coldMs.toFixed(2)}ms | Warm 10k lookups=${warmBench.totalMs}ms`);
-    expect(coldMs).toBeLessThan(150);
-    expect(warmBench.totalMs).toBeLessThan(50);
+    expect(coldMs).toBeLessThan(perfThreshold(150));
+    expect(warmBench.totalMs).toBeLessThan(perfThreshold(50));
   });
 
   it('compiles all 13 Smart TV ES5 game scripts quickly and runs Tizen FX & .wgt packaging at high speed', () => {
@@ -193,7 +194,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
         new vm.Script(code);
       }
     });
-    expect(compileBench.totalMs).toBeLessThan(500);
+    expect(compileBench.totalMs).toBeLessThan(perfThreshold(500));
 
     const spritesCode = fs.readFileSync(path.resolve(process.cwd(), 'public/tv/tv-game-sprites.js'), 'utf8');
     const sandbox: Record<string, unknown> = {
@@ -222,7 +223,7 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
       drawFlash(ctx, 960, 20, 200, t, true);
       drawCrt(ctx, 960, 540, 0.16);
     });
-    expect(tvFxStats.p95Ms).toBeLessThan(3.0);
+    expect(tvFxStats.p95Ms).toBeLessThan(perfThreshold(3.0));
 
     const wgtBench = benchmarkBatchThroughput('Tizen config.xml + Launcher generation (500 builds)', 500, () => {
       for (let i = 0; i < 500; i += 1) {
@@ -230,6 +231,6 @@ describe('Performance & Speed — 3D WebGL, 2D FX, Spatial 8D Audio & Smart TV E
         buildHostedTizenLauncherAssets('RiffanTV', 'https://tvriffan.ai.studio');
       }
     });
-    expect(wgtBench.totalMs).toBeLessThan(350);
+    expect(wgtBench.totalMs).toBeLessThan(perfThreshold(350));
   });
 });

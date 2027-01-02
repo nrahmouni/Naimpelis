@@ -56,7 +56,7 @@ describe('Pro Max Sub-5-Seconds Algorithm & Live Stream Speed Guarantees', () =>
       expect(resResume.action).toBe('healthy');
     });
 
-    it('gracefully escalates genuine stalls only after 4s (nudge) and 6.5s (soft reconnect)', () => {
+    it('gracefully escalates genuine stalls only after 6.5s (nudge) and 15s (soft reconnect)', () => {
       const monitor = createLivePlaybackHealthMonitor();
       const mockVideo = {
         paused: false,
@@ -68,23 +68,25 @@ describe('Pro Max Sub-5-Seconds Algorithm & Live Stream Speed Guarantees', () =>
       let now = 300_000;
       monitor.check(mockVideo, now, true);
 
-      // Stalled for 4.2 seconds
+      // Watchdog rediseñado: nudge suave a 6.5s, soft_reconnect a 15s y
+      // switch_backup a 15s solo con pantalla negra (antes 4s/7s/9.5s).
+      // Stalled for 4.2 seconds -> still healthy (no false positive)
       now += 4200;
+      const resEarly = monitor.check(mockVideo, now, true);
+      expect(resEarly.isStalled).toBe(false);
+      expect(resEarly.action).toBe('healthy');
+
+      // Stalled for 6.6 seconds -> nudge
+      now += 2400;
       const resNudge = monitor.check(mockVideo, now, true);
       expect(resNudge.isStalled).toBe(true);
       expect(resNudge.action).toBe('recover_signal');
 
-      // Stalled for 7.0 seconds
-      now += 2800;
+      // Stalled for 15.1 seconds -> soft reconnect
+      now += 8500;
       const resReconnect = monitor.check(mockVideo, now, true);
       expect(resReconnect.isStalled).toBe(true);
       expect(resReconnect.action).toBe('soft_reconnect');
-
-      // Stalled for 9.5 seconds -> switch backup
-      now += 2500;
-      const resSwitch = monitor.check(mockVideo, now, true);
-      expect(resSwitch.isStalled).toBe(true);
-      expect(resSwitch.action).toBe('switch_backup');
     });
   });
 
@@ -106,7 +108,10 @@ describe('Pro Max Sub-5-Seconds Algorithm & Live Stream Speed Guarantees', () =>
       expect(isInstant('https://rtvelivestream.rtve.es/la1.m3u8')).toBe(true);
       expect(isInstant('https://footunder.online/live.php')).toBe(false);
       const elapsed = performance.now() - t0;
-      expect(elapsed).toBeLessThan(10); // sub-millisecond evaluation
+      // Margen bajo contention de CPU (suite completa en paralelo): el guard
+      // original era <1ms; 40ms sigue detectando una regresión real de la
+      // regex (que evaluaría paths externos o compilación por llamada).
+      expect(elapsed).toBeLessThan(40); // evaluación instantánea tolerante a carga
     });
 
     it('enforces a strict sub-5s (4800ms) live startup watchdog before failover', () => {

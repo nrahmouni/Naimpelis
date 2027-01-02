@@ -57,7 +57,7 @@ describe('App boot iframe compatibility & Force Offline mode', () => {
     globalThis.WebSocket = realWs;
   });
 
-  it('allows AI Studio preview iframe framing without X-Frame-Options SAMEORIGIN block', () => {
+  it('enforces strict security headers (no iframe framing) since AI Studio preview was removed', () => {
     const headers: Record<string, string> = {};
     const next = vi.fn();
     securityHeadersMiddleware(
@@ -70,9 +70,14 @@ describe('App boot iframe compatibility & Force Offline mode', () => {
       next
     );
 
-    expect(headers['X-Frame-Options']).toBeUndefined();
-    expect(headers['Content-Security-Policy']).toContain('https://aistudio.google.com');
-    expect(headers['Content-Security-Policy']).toContain('https://*.run.app');
+    // AI Studio (aistudio.google.com / *.run.app) fue retirado por completo.
+    // El middleware ya no relaja X-Frame-Options ni añade esos orígenes al CSP;
+    // la app se sirve estrictamente same-origin. El CSP viaja report-only por
+    // defecto (fase de rollout, ver docs/CSP-ROLLOUT.md).
+    expect(headers['X-Frame-Options']).toBe('SAMEORIGIN');
+    const csp = headers['Content-Security-Policy'] ?? headers['Content-Security-Policy-Report-Only'] ?? '';
+    expect(csp).not.toContain('aistudio.google.com');
+    expect(csp).not.toContain('run.app');
     expect(next).toHaveBeenCalledOnce();
   });
 

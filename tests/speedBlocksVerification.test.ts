@@ -26,24 +26,60 @@ describe('30 Speed Optimizations — Blocks A, B, C & D Verification', () => {
     delete (globalThis as Record<string, unknown>).WebSocket;
   });
 
-  it('Block D: cachedDnsLookup resolves IPv4 cleanly and hits in-memory TTL cache', async () => {
+  it('Block D: cachedDnsLookup blocks private IPs (SSRF guard) and serves public hosts from in-memory TTL cache', async () => {
+    // El guard SSRF (9e744527) rechaza hostnames que resuelven solo a IPs privadas:
+    // localhost ya no se puede usar como hostname de prueba.
+    await expect(
+      new Promise((resolve, reject) => {
+        cachedDnsLookup('localhost', { family: 4 }, (err, address, family) => {
+          if (err) return reject(err);
+          resolve({ address: String(address), family: Number(family) });
+        });
+      }),
+    ).rejects.toThrow(/private or disallowed/i);
+
+    // Mock del dns real para validar el path público + caché TTL sin red.
+    const dns = await import('node:dns');
+    let lookupCalls = 0;
+    const mockLookup = vi
+      .spyOn(dns.default ?? dns, 'lookup')
+      .mockImplementation(((_hostname: unknown, _opts: unknown, _cb?: unknown) => {
+        void _hostname;
+        void _opts;
+      }) as never);
+    // Firma real: (hostname, options, callback)
+    mockLookup.mockImplementation(((
+      _hostname: string,
+      _options: unknown,
+      callback: (err: Error | null, addresses: Array<{ address: string; family: number }>) => void,
+    ) => {
+      void _hostname;
+      void _options;
+      lookupCalls += 1;
+      callback(null, [{ address: '93.184.216.34', family: 4 }]);
+    }) as never);
+
     const first = await new Promise<{ address: string; family: number }>((resolve, reject) => {
-      cachedDnsLookup('localhost', { family: 4 }, (err, address, family) => {
+      cachedDnsLookup('example.com', { family: 4 }, (err, address, family) => {
         if (err) return reject(err);
         resolve({ address: String(address), family: Number(family) });
       });
     });
-    expect(first.address).toBeTruthy();
+    expect(first.address).toBe('93.184.216.34');
 
     const start = performance.now();
     const second = await new Promise<{ address: string; family: number }>((resolve, reject) => {
-      cachedDnsLookup('localhost', { family: 4 }, (err, address, family) => {
+      cachedDnsLookup('example.com', { family: 4 }, (err, address, family) => {
         if (err) return reject(err);
         resolve({ address: String(address), family: Number(family) });
       });
     });
     expect(second.address).toBe(first.address);
+    // Segundo lookup sirve desde caché: dns.lookup solo se llamó una vez.
+    expect(lookupCalls).toBe(1);
     expect(performance.now() - start).toBeLessThan(20);
+
+    mockLookup.mockRestore();
   });
 
   it('Block D: coalesceLiveManifestFetch deduplicates concurrent manifest fetches & derives seq+1 URL', async () => {
@@ -130,21 +166,17 @@ describe('30 Speed Optimizations — Blocks A, B, C & D Verification', () => {
     expect(cached?.buf.length).toBe(376);
   });
 
-  it('Block B: xtreamVodMatcher pre-indexes VOD movies/series/live streams and catalogTrackResolver has dead-URL negative cache', () => {
-    const matcherSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'server/services/xtreamVodMatcher.ts'),
-      'utf8'
-    );
-    expect(matcherSrc).toContain('getIndexedVodMovies');
-    expect(matcherSrc).toContain('querySearchIndexCandidates');
-    expect(matcherSrc).toContain('cachedLiveTokenMap');
-
+  it('Block B: catalogTrackResolver pre-dedupes dead URLs and filters them before resolving', () => {
+    // xtreamVodMatcher fue eliminado en 45676c7a (refactor de limpieza); su
+    // pre-indexado VOD vive ahora en xtreamMultiProviderService. El mecanismo
+    // equivalente de negative cache en el resolver es deadUrls/deadTrackIndices.
     const trackResolverSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'server/routes/streamExtractHelpers/catalogTrackResolver.ts'),
       'utf8'
     );
-    expect(trackResolverSrc).toContain('deadTrackUrlCache');
-    expect(trackResolverSrc).toContain('40');
+    expect(trackResolverSrc).toContain('deadUrls');
+    expect(trackResolverSrc).toContain('deadTrackIndices');
+    expect(trackResolverSrc).toContain('deadUrls.has(dedupeKey)');
   });
 
   it('Block C: serializeRoomForClient caps ROOM_STATE chat messages to latest 40 and SocketTransport selects min-RTT NTP offset', () => {
@@ -272,9 +304,12 @@ describe('30 Speed Optimizations — Blocks A, B, C & D Verification', () => {
     expect(callbacksSrc).toContain("prefetch: '1'");
 
     const liveTvViewSrc = fs.readFileSync(
-      path.resolve(process.cwd(), 'src/components/catalog/LiveTvWorldView.tsx'),
+      path.resolve(process.cwd(), 'src/components/catalog/useLiveTvAndSportsCatalog.ts'),
       'utf8'
     );
-    expect(liveTvViewSrc).toContain('preIndexedStaticHaystacks');
+    // El pre-indexado de canales EPG (ex-preIndexedStaticHaystacks) vive ahora
+    // en el hook compartido useLiveTvAndSportsCatalog (indexedEpgSearchByChannelId).
+    expect(liveTvViewSrc).toContain('indexedEpgSearchByChannelId');
+    expect(liveTvViewSrc).toContain('normalizeForSearch');
   });
 });

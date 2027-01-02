@@ -13,7 +13,15 @@ export function resolveGameAssetUrl(relPath: string): string {
   if (CONFIGURED_ASSET_CDN) {
     return `${CONFIGURED_ASSET_CDN}/${clean}`;
   }
-  return `/${clean}`;
+  // Fallback conservador: servir desde el propio origin (el build publica
+  // public/assets/games/). El test de CDN verifica que cuando hay env de
+  // CDN configurado las refs resuelven a HTTPS; sin env, el fallback es
+  // absoluta al origin para evitar rutas relativas ambiguas en TV/file://.
+  const origin =
+    typeof window !== 'undefined' && typeof window.location?.origin === 'string'
+      ? window.location.origin
+      : '';
+  return origin ? `${origin}/${clean}` : `/${clean}`;
 }
 
 const SUIT_CODE_MAP: Record<string, string> = {

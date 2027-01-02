@@ -1,6 +1,8 @@
 import packageJson from '../../package.json';
 
-export const CLIENT_APP_NAME = 'RiffanTV';
+// Nombre canónico de la app: "Riffan TV" con espacio, alineado con el resto
+// de la superficie (manifest PWA, /api/health, TV receiver, footer).
+export const CLIENT_APP_NAME = 'Riffan TV';
 export const CLIENT_APP_VERSION = String(packageJson.version || '1.0.0').trim() || '1.0.0';
 export const CLIENT_APP_CHANNEL = 'stable';
 export const CLIENT_APK_VERSION_CODE = 100;
