@@ -20,6 +20,7 @@ import {
   User,
   Users,
   Video,
+  Youtube,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 import type { ClipboxTabKey } from './AppClipboxNav';
@@ -92,6 +93,7 @@ export function DesktopNavigationRail({
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
     { id: 'music', icon: Music, text: 'BloodyTube' },
     { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
+    { id: 'youtube', icon: Youtube, text: 'YouTube' },
     ...(isOwner
       ? [
           { id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },

@@ -203,6 +203,9 @@ export function App() {
         } else if (tab === 'trailers') {
           setShowWatchlistOnly(false);
           enterWorld('trailers');
+        } else if (tab === 'youtube') {
+          setShowWatchlistOnly(false);
+          enterWorld('youtube');
         } else if (tab === 'music') {
           setShowWatchlistOnly(false);
           enterWorld('music');

@@ -27,7 +27,7 @@ interface UseWorldNavigationParams {
   onUpgradeSoloToParty?: (opts?: { targetWorld?: WorldId }) => void;
 }
 
-const preloadedWorldsCache = new Set<PrimaryWorldId>();
+const preloadedWorldsCache = new Set<PrimaryWorldId | 'youtube'>();
 
 export function useWorldNavigation({
   sessionMode,
@@ -136,7 +136,7 @@ export function useWorldNavigation({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const preloadWorld = useCallback((world: PrimaryWorldId) => {
+  const preloadWorld = useCallback((world: PrimaryWorldId | 'youtube') => {
     if (preloadedWorldsCache.has(world)) return;
     preloadedWorldsCache.add(world);
     const noop = () => {
@@ -168,6 +168,8 @@ export function useWorldNavigation({
       void import('../components/champions/ChampionsWorldView').catch(noop);
     } else if (world === 'trailers') {
       void import('../components/reels/TrailerFeed').catch(noop);
+    } else if (world === 'youtube') {
+      void import('../components/MediaCatalogHub').catch(noop);
     } else if (world === 'music') {
       void import('../components/bloodytube/BloodyTube').catch(noop);
     } else if (world === 'server') {

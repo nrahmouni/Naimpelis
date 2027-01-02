@@ -42,6 +42,7 @@ export type ClipboxTabKey =
   | 'futbol'
   | 'music'
   | 'trailers'
+  | 'youtube'
   | 'juegos'
   | 'servidores'
   | 'mi_lista'
@@ -60,6 +61,7 @@ export function resolveActiveClipboxTab(params: {
   }
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'trailers') return 'trailers';
+  if (activeWorld === 'youtube') return 'youtube';
   if (activeWorld === 'juegos') return 'juegos';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
@@ -130,6 +132,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
       { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }) },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
       { id: 'music', label: 'BloodyTube' },
+      { id: 'youtube', label: 'YouTube' },
       ...(isOwner
         ? [{ id: 'juegos' as const, label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) }]
         : []),
@@ -413,7 +416,7 @@ interface ClipboxDrawerProps {
   futbolTab?: string;
   onClose: () => void;
   onSelectMainTab: (tab: ClipboxTabKey) => void;
-  onSelectWorld: (world: PrimaryWorldId) => void;
+  onSelectWorld: (world: PrimaryWorldId | 'youtube') => void;
   onChangeLang: (lang: AppLanguage) => void;
   onOpenSettings: () => void;
 }
@@ -462,7 +465,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   ];
 
   const creativeAndSocialWorlds: Array<{
-    world: PrimaryWorldId;
+    world: PrimaryWorldId | 'youtube';
     label: string;
     subtitle: string;
     Icon: React.FC<RiffanIconProps>;
@@ -472,6 +475,16 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
       subtitle: pickLang(lang, { es: 'Salas sincronizadas con chat', ca: 'Sales sincronitzades amb xat', en: 'Synced rooms with chat' }),
       Icon: RiffanPartyIcon,
+    },
+    {
+      world: 'youtube',
+      label: 'YouTube',
+      subtitle: pickLang(lang, {
+        es: 'Busca y proyecta vídeos en sala o solo',
+        ca: 'Cerca i projecta vídeos en sala o sol',
+        en: 'Search & stream videos in sync or solo',
+      }),
+      Icon: RiffanCinemaIcon as React.FC<RiffanIconProps>,
     },
   ];
 
