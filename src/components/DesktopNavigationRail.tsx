@@ -90,7 +90,7 @@ export function DesktopNavigationRail({
     { id: 'peliculas', icon: Film, text: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }) },
     { id: 'tv', icon: Tv, text: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }) },
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
-    { id: 'music', icon: Music, text: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
+    { id: 'music', icon: Music, text: 'BloodyTube' },
     { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
     ...(isOwner
       ? [

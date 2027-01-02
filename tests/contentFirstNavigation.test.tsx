@@ -15,7 +15,7 @@ describe('content-first navigation',()=>{
     const select=vi.fn();
     act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="mi_lista" onSelectTab={select}/>));
     const buttons=Array.from(host.querySelectorAll('nav a,nav button')) as HTMLElement[];
-    expect(buttons.map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','Música','Más']);
+    expect(buttons.map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','BloodyTube','Más']);
     act(()=>buttons[5].click());
     expect(buttons[5].getAttribute('aria-expanded')).toBe('true');
     const saved=host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-current="page"]')!;
@@ -37,7 +37,7 @@ describe('content-first navigation',()=>{
     expect(host.querySelector('a[href="/juegos"]')).not.toBeNull();
     const toggle=host.querySelector<HTMLButtonElement>('.rtv-rail-toggle')!;
     const before=toggle.getAttribute('aria-expanded');act(()=>toggle.click());expect(toggle.getAttribute('aria-expanded')).not.toBe(before);
-    act(()=>buttons.find(b=>b.textContent==='Música')!.click());
+    act(()=>buttons.find(b=>b.textContent==='BloodyTube')!.click());
     expect(select).toHaveBeenCalledWith('music');
   });
   it('no longer offers removed studio worlds (CineStudio/ReelsStudio/Sculta)',()=>{
@@ -58,7 +58,7 @@ describe('content-first navigation',()=>{
   it('keeps owner-only shortcuts hidden from other users',()=>{
     access.owner=false;
     act(()=>root.render(<ClipboxBottomNav lang="es" activeTab="inicio" onSelectTab={vi.fn()}/>));
-    expect(Array.from(host.querySelectorAll('nav a,nav button')).map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','Música']);
+    expect(Array.from(host.querySelectorAll('nav a,nav button')).map(b=>b.textContent)).toEqual(['Inicio','Cine','TV','Deportes','BloodyTube']);
     expect(host.querySelector('a[href="/juegos"]')).toBeNull();
   });
 });
