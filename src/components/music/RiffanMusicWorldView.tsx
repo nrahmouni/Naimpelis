@@ -1,3 +1,4 @@
+import { MusicVideoSearch, type VideoActions } from './MusicVideoSearch';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -80,7 +81,7 @@ import mixHeroCover from '../../assets/images/riffan_music_bento_1795218458890.w
 import mixUrbanoCover from '../../assets/images/riffan_mix_urbano_1795218458959.webp';
 import mixElectronicCover from '../../assets/images/riffan_mix_electronic_1795218458940.webp';
 
-interface RiffanMusicWorldViewProps {
+interface RiffanMusicWorldViewProps extends VideoActions {
   lang: AppLanguage;
   externalSearchQuery?: string;
 }
@@ -148,7 +149,7 @@ function downloadPlaylistFile(name: string, content: string, ext: string, mime: 
 let lastHandledExternalMusicSearch = '';
 
 export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
-  externalSearchQuery = '',
+  lang, onPlayVideo, onAddToQueue, externalSearchQuery = '',
 }) => {
   const storedProfile = useMemo(() => getStoredProfile(), []);
   const userInitial = (storedProfile.name || 'R').slice(0, 1).toUpperCase();
@@ -164,6 +165,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
   const clearMusicDetailStack = useMusicStore((s) => s.clearMusicDetailStack);
   const searchQuery = useMusicStore((s) => s.musicSearchQuery);
   const setSearchQuery = useMusicStore((s) => s.setMusicSearchQuery);
+  const [videos, setVideos] = useState(false);
   const searchFilter = useMusicStore((s) => s.musicSearchFilter);
   const setSearchFilter = useMusicStore((s) => s.setMusicSearchFilter);
   const searchResults = useMusicStore((s) => s.musicSearchResults);
@@ -516,6 +518,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
 
   // Debounced search stored in useMusicStore
   useEffect(() => {
+    if (videos) return;
     const clean = searchQuery.trim();
     if (!clean) {
       setSearchResults(null);
@@ -550,7 +553,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, setSearchResults]);
+  }, [searchQuery, setSearchResults, videos]);
 
   const openAlbumDetail = useCallback(
     async (albumId: string, previewAlbum?: MusicAlbumRef) => {
@@ -2527,14 +2530,19 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               <>
                 {/* Search Category Filter Buttons */}
                 <HorizontalRail compact gapClassName="gap-2">
+                  <button type="button" aria-pressed={videos} onClick={() => setVideos(true)}
+                    className={`min-h-10 shrink-0 rounded-xl px-4 text-xs font-semibold ${videos ? 'bg-white text-black' : 'bg-white/10 text-white'}`}>
+                    YouTube
+                  </button>
                   {searchFilterTabs.map((ft) => {
-                    const selected = searchFilter === ft.id;
+                    const selected = !videos && searchFilter === ft.id;
                     return (
                       <button
                         key={ft.id}
                         type="button"
                         onClick={() => {
                           triggerHaptic('light');
+                          setVideos(false);
                           setSearchFilter(ft.id);
                         }}
                         className={`min-h-10 px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
@@ -2550,7 +2558,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                   })}
                 </HorizontalRail>
 
-                {searchLoading ? (
+                {videos ? (
+                  <MusicVideoSearch key={searchQuery.trim()} query={searchQuery.trim()} lang={lang}
+                    onSelectTopic={setSearchQuery} onPlayVideo={onPlayVideo} onAddToQueue={onAddToQueue} />
+                ) : searchLoading ? (
                   <div className="py-14 flex flex-col items-center gap-2 text-sm text-zinc-400">
                     <Loader2 className="w-5 h-5 text-[#C4B5FD] animate-spin" />
                     <span>{m.searchingWorld}</span>

@@ -931,6 +931,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <RiffanMusicWorldView
+          onPlayVideo={playback.handlePlayYouTubeVideo}
+          onAddToQueue={lifecycle.handleAddToQueue}
           lang={lang}
           externalSearchQuery={worldSearchQuery}
         />
