@@ -25,3 +25,11 @@ it('ignores late responses after episode changes', () => {
   const next = {...video, seriesMeta:{...video.seriesMeta!, episode:2}};
   expect(applySources(next, vodKey(video), [{...track, sourceUrl:'b'}])).toBe(next);
 });
+
+import { onlyProviderSources } from './vodRefresh';
+it('retries provider-only episodes but leaves mixed results alone', () => {
+  const direct = {...track, sourceUrl:'/api/providers/series-stream/belix/1.mp4'};
+  expect(onlyProviderSources([direct])).toBe(true);
+  expect(onlyProviderSources([direct, track])).toBe(false);
+  expect(onlyProviderSources([])).toBe(false);
+});

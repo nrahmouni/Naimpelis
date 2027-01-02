@@ -3,7 +3,9 @@ import { RefreshCw } from 'lucide-react';
 import type { AppLanguage, StreamTrack, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { fetchVodSearchJson } from '../../utils/safeFetchJson';
-import { appendSources, applySources, refreshParams, VodUpdate, vodKey } from './vodRefresh';
+import { onlyProviderSources, appendSources, applySources, refreshParams, VodUpdate, vodKey } from './vodRefresh';
+
+let lastAutomatic = { key: "", at: 0 };
 
 export function VodRefreshButton({ video, lang, language, showAll }: {
   video: VideoState; lang: AppLanguage; language: string; showAll: () => void;
@@ -13,15 +15,28 @@ export function VodRefreshButton({ video, lang, language, showAll }: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   useEffect(() => () => request.current?.abort(), []);
+  // The drawer mounts a fresh keyed button for each episode.
+  useEffect(() => {
+    if (!update || video.isLive || !video.title || !onlyProviderSources(video.tracks)) return;
+    const key = vodKey(video);
+    if (lastAutomatic.key === key && Date.now() - lastAutomatic.at < 60000) return;
+    const timer = setTimeout(() => {
+      if (!request.current) {
+        lastAutomatic = { key, at: Date.now() };
+        void search(true);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, []);
   if (!update || video.isLive || !video.title) return null;
-  async function search() {
+  async function search(automatic = false) {
     if (request.current || !update) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
     setStatus('');
     try {
-      const params = refreshParams(video, language);
+      const params = refreshParams(video, automatic ? 'ES' : language);
       const { data } = await fetchVodSearchJson<{ tracks: StreamTrack[] }>(
         '/api/extract/stream?' + params, { signal: controller.signal, headers: { 'Cache-Control': 'no-cache' }, retries: 0 }
       );
@@ -31,7 +46,7 @@ export function VodRefreshButton({ video, lang, language, showAll }: {
       if (added) {
         const key = vodKey(video);
         update(current => applySources(current, key, data.tracks));
-        showAll();
+        if (!automatic) showAll();
       }
       setStatus(added ? pickLang(lang, { es: 'Fuentes nuevas', ca: 'Fonts noves', en: 'New sources' }) + ' +' + added
         : pickLang(lang, { es: 'Sin fuentes nuevas', ca: 'Cap font nova', en: 'No new sources' }));
@@ -43,7 +58,7 @@ export function VodRefreshButton({ video, lang, language, showAll }: {
     }
   }
   return <div className="shrink-0 px-3 pt-1">
-    <button type="button" disabled={busy} onClick={search} aria-busy={busy}
+    <button type="button" disabled={busy} onClick={() => void search()} aria-busy={busy}
       className="flex items-center justify-center gap-2 min-h-11 w-full rounded-xl border border-violet-400/30 bg-violet-500/15 text-violet-100 text-sm font-semibold hover:bg-violet-500/25 disabled:opacity-70">
       <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
       {busy ? pickLang(lang, { es: 'Buscando servidores…', ca: 'Cercant servidors…', en: 'Searching servers…' })

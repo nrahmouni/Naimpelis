@@ -209,7 +209,7 @@ export async function handleCatalogMediaExtract(
     shouldQueryVest,
   } = await resolveCatalogMediaMetadata({
     readySource: !forceExtract && earlyMap ? earlyMap.then(tracks => tracks.some(tr =>
-      tr.lang === preferLang && Boolean(tr.resolvedStreamUrl) &&
+      getSeriesProviderPriority(tr) < 3 && tr.lang === preferLang && Boolean(tr.resolvedStreamUrl) &&
       (tr.resolverType === 'direct_hls' || tr.resolverType === 'direct_mp4')
     )) : undefined,
     rawInput,
@@ -877,8 +877,8 @@ export async function handleCatalogMediaExtract(
 
   // Manual refresh gives slow providers a chance before accepting the first playable result.
   if (params.moreSources) {
-    const remaining = extractStartedAt + 6500 - Date.now();
-    if (remaining > 0) await withExtractTimeout(fullDiscoveryPromise, remaining, undefined);
+    const remaining = extractStartedAt + 9_500 - Date.now();
+    if (remaining > 0) await withExtractTimeout(Promise.allSettled([movidyP, gnulaExplicitP, seriesMetroP]).then(() => undefined), remaining, undefined);
   }
 
   const deadUrls = new Set<string>(excludedUrlSet);
@@ -1236,6 +1236,7 @@ export async function handleCatalogMediaExtract(
   }
 
   if (resolvedSelection) {
+    resolvedSelection = attachReadyBackups(resolvedSelection);
     if (resolvedSelection.primaryMode === 'hls' && resolvedSelection.primaryStreamUrl) {
       void prewarmVodHlsProxyUrl(resolvedSelection.primaryStreamUrl).catch(() => {});
     }

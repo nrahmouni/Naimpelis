@@ -732,7 +732,8 @@ export function createTrackAndQueuePlaybackHandlers(
             ...(meta?.title ? { title: meta.title } : {}),
             ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
           });
-      const { ok: resOk, data } = await safeFetchJson<{
+      const fetchStream = isProviderVodOrSeries ? fetchVodSearchJson : safeFetchJson;
+      const { ok: resOk, data } = await fetchStream<{
         success?: boolean;
         streamUrl?: string;
         mode?: VideoState['mode'];
@@ -832,7 +833,11 @@ export function createTrackAndQueuePlaybackHandlers(
           currentTime: 0,
           isPlaying: true,
           isLive: false,
-          tracks: [],
+          tracks: [{
+            id: 'provider-direct', label: meta?.sourceLabel || 'Servidor directo',
+            sourceUrl: rawUrl, resolvedStreamUrl: rawUrl, lang: meta?.sourceLang || 'UNKNOWN',
+            resolverType: fallbackMode === 'hls' ? 'direct_hls' : 'direct_mp4',
+          }],
           activeTrackIndex: 0,
           ...(fallbackTmdbId > 0 ? { tmdbId: fallbackTmdbId } : {}),
           seriesMeta: buildProviderSeriesMeta(fallbackTmdbId),
@@ -869,7 +874,11 @@ export function createTrackAndQueuePlaybackHandlers(
           currentTime: 0,
           isPlaying: true,
           isLive: false,
-          tracks: [],
+          tracks: [{
+            id: 'provider-direct', label: meta?.sourceLabel || 'Servidor directo',
+            sourceUrl: rawUrl, resolvedStreamUrl: rawUrl, lang: meta?.sourceLang || 'UNKNOWN',
+            resolverType: fallbackMode === 'hls' ? 'direct_hls' : 'direct_mp4',
+          }],
           activeTrackIndex: 0,
           ...(fallbackTmdbId > 0 ? { tmdbId: fallbackTmdbId } : {}),
           seriesMeta:

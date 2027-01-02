@@ -211,7 +211,7 @@ export function registerStreamExtractRoute(
     }
 
     const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);
-    const vodAudioCacheVersion = 'vod-audio-v2|';
+    const vodAudioCacheVersion = 'vod-audio-v3|';
     const cacheKey = `${vodAudioCacheVersion}v8|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${sourceLangParam}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}|${origTitleHint}`;
     const canonicalTmdbCacheKey =
       tmdbIdParam && !rawInput && (mediaTypeParam === 'movie' || mediaTypeParam === 'tv')

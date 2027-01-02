@@ -42,3 +42,9 @@ export function applySources(current: VideoState, key: string, incoming: StreamT
   const tracks = appendSources(current.tracks, incoming);
   return tracks === current.tracks ? current : { ...current, tracks };
 }
+
+export function onlyProviderSources(tracks: StreamTrack[]) {
+  return tracks.length > 0 && tracks.every(t =>
+    [t.sourceUrl, t.resolvedStreamUrl].some(url => /^\/api\/(?:providers\/(?:series-stream|vod)|belix)\//i.test(url || ''))
+  );
+}
