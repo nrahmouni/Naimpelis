@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, Clock, CornerDownLeft, Film, Loader2, Search, Sparkles, Trophy, Tv, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Clock, CornerDownLeft, Film, Gamepad2, Loader2, Mic, MicOff, Search, Sparkles, Trophy, Tv, Wand2, X } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SpanishTdtChannel } from '../types';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
@@ -10,6 +10,9 @@ import { useAppStore } from '../store/useAppStore';
 import { mergeAndRankCatalogResults, compactSearchText, normalizeSearchText } from '../utils/catalogSearchRank';
 import { useUniversalSearch } from '../hooks/useUniversalSearch';
 import { useRiffanDiscovery, useRiffanRecommendations } from '../hooks/useRiffanDiscovery';
+import { useVoiceSearch } from '../hooks/useVoiceSearch';
+import { useSearchHistoryStore } from '../store/searchHistory';
+import { HALLMARK_GAMES, type HallmarkGameItem } from './home/homeSearchTypes';
 import { BottomSheet, StandardInput } from './ui/DesignSystem';
 import { DiscoveryIntentPills, DiscoveryPromptChips, DISCOVERY_PROMPT_CHIPS } from './home/DiscoveryIntentPills';
 import { PosterImage } from './ui/PosterImage';
@@ -24,14 +27,29 @@ interface CommandSearchModalProps {
   tdtChannels: SpanishTdtChannel[];
   onSelectCatalogItem: (item: CatalogMovie) => void;
   onSelectChannel?: (ch: SpanishTdtChannel) => void;
+  /** MEJORA 62: lanzar un juego del catálogo (id de HALLMARK_GAMES). */
+  onSelectGame?: (gameId: string) => void;
+  /** MEJORA 66: abrir el modo "Sorpréndeme" (modal de sorpresa). */
+  onSurpriseMe?: () => void;
   onSearchWithAi?: (query: string, mediaType?: 'all' | 'movie' | 'tv') => void;
+}
+
+/** MEJORA 62: igual que el matcher de UniversalHomeSearch para juegos. */
+function gameMatchesQuery(game: HallmarkGameItem, rawNormQuery: string): boolean {
+  const norm = normalizeSearchText(rawNormQuery);
+  if (!norm) return false;
+  const isGeneralGame = /\b(juego|juegos|game|games|partida|sala)\b/i.test(norm);
+  if (isGeneralGame) return true;
+  const hay = [game.title, ...game.matchKeywords].map(normalizeSearchText);
+  return hay.some((field) => field.includes(norm) || compactSearchText(field).includes(compactSearchText(norm)));
 }
 
 const RECENT_SEARCHES_KEY = 'naimcine_recent_searches_v1';
 
 type FlatSearchAction =
   | { kind: 'movie' | 'series'; key: string; label: string; item: CatalogMovie }
-  | { kind: 'channel'; key: string; label: string; channel: SpanishTdtChannel };
+  | { kind: 'channel'; key: string; label: string; channel: SpanishTdtChannel }
+  | { kind: 'game'; key: string; label: string; game: HallmarkGameItem };
 
 export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   isOpen,
@@ -42,6 +60,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   tdtChannels,
   onSelectCatalogItem,
   onSelectChannel,
+  onSelectGame,
+  onSurpriseMe,
   onSearchWithAi,
 }) => {
   const [query, setQuery] = useState('');
@@ -106,7 +126,34 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     } catch {
       // ignore
     }
+    // MEJORA 63: además del legacy localStorage, alimenta el store Zustand compartido
+    // (surfaz de búsqueda global con timestamps, máx 20, migración legacy incluida).
+    useSearchHistoryStore.getState().addHistory(clean);
   };
+
+  // MEJORA 69: búsqueda por voz (Web Speech API). El transcript final se vuelca
+  // en el input; interim se muestra como hint bajo el campo. Sin soporte (Firefox,
+  // TV, iOS parcial) `supported` oculta el botón y nada más.
+  const voiceSearchLang = lang === 'en' ? 'en-US' : lang === 'ca' ? 'ca-ES' : 'es-ES';
+  const voice = useVoiceSearch({
+    lang: voiceSearchLang,
+    onResult: (transcript) => {
+      setQuery(transcript);
+      inputRef.current?.focus();
+    },
+  });
+  const voiceInterim = voice.state === 'listening' ? voice.interimTranscript : '';
+  const voiceErrorMessage = useMemo(() => {
+    if (!voice.error) return '';
+    if (voice.error.startsWith('Permiso') || voice.error.includes('denegado')) {
+      return lang === 'en'
+        ? 'Microphone permission denied. Enable it in your browser settings.'
+        : lang === 'ca'
+          ? "Permís de micròfon denegat. Activa'l a la configuració del navegador."
+          : voice.error;
+    }
+    return voice.error;
+  }, [voice.error, lang]);
 
   const universalSearch = useUniversalSearch({
     query: debouncedQuery,
@@ -196,6 +243,28 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     return [...base, ...extras].slice(0, 10);
   }, [tdtChannels, universalSearch.live, normQuery, compactQuery, normText, normCompact]);
 
+  // MEJORA 62: juegos del catálogo filtrados por la query (mismo matcher que la home).
+  const matchedGames = useMemo(() => {
+    if (!onSelectGame) return [];
+    if (normQuery.length < 2) return [];
+    return HALLMARK_GAMES.filter((game) => gameMatchesQuery(game, normQuery)).slice(0, 6);
+  }, [normQuery, onSelectGame]);
+
+  // MEJORA 68: fallback trending cuando no hay resultados — usa las recomendaciones
+  // ya cargadas ("Para ti") y, si no hay, el inicio del catálogo local como respaldo.
+  const trendFallback = useMemo(() => {
+    const base = recommendations.length > 0 ? recommendations : [...movies, ...series];
+    const seen = new Set<string>();
+    const out: CatalogMovie[] = [];
+    for (const item of base) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+      if (out.length >= 10) break;
+    }
+    return out;
+  }, [recommendations, movies, series]);
+
   const flatActions = useMemo<FlatSearchAction[]>(() => {
     const list: FlatSearchAction[] = [];
     for (const m of matchedMovies) {
@@ -209,8 +278,12 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         list.push({ kind: 'channel', key: `c-${ch.id}`, label: ch.name, channel: ch });
       }
     }
+    // MEJORA 62: los juegos entran en la navegación por teclado (Enter activa).
+    for (const game of matchedGames) {
+      list.push({ kind: 'game', key: `g-${game.id}`, label: game.title, game });
+    }
     return list;
-  }, [matchedMovies, matchedSeries, matchedChannels, onSelectChannel]);
+  }, [matchedMovies, matchedSeries, matchedChannels, matchedGames, onSelectChannel]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -220,6 +293,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     recordQuery(query || action.label);
     if (action.kind === 'channel') {
       onSelectChannel?.(action.channel);
+    } else if (action.kind === 'game') {
+      // MEJORA 62: lanzar el juego (el bridge hace setForcedOpenGame + enterWorld('juegos')).
+      onSelectGame?.(action.game.id);
     } else {
       onSelectCatalogItem(action.kind === 'series' ? { ...action.item, mediaType: 'tv' } : action.item);
     }
@@ -451,8 +527,53 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     <span>{recentQueries[0]}</span>
                   </button>
                 )}
+                {/* MEJORA 66: acceso directo a Sorpréndeme desde el estado vacío */}
+                {onSurpriseMe && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onClose();
+                      onSurpriseMe();
+                    }}
+                    className="min-h-9 px-3 rounded-lg bg-[#9E5CFF]/15 hover:bg-[#9E5CFF]/28 border border-[#9E5CFF]/35 text-xs font-semibold text-[#E9D5FF] cursor-pointer transition-colors active:scale-95 inline-flex items-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{pickLang(lang, { es: 'Sorpréndeme', ca: 'Sorprèn-me', en: 'Surprise Me' })}</span>
+                  </button>
+                )}
               </div>
             </div>
+
+            {/* MEJORA 68: trending como red de seguridad — en lugar de un callejón sin
+                salida, sugerimos títulos populares cuando la búsqueda no dio nada. */}
+            {trendFallback.length > 0 && (
+              <div className="pt-2 space-y-2 text-left">
+                <span className="block text-[11px] font-medium text-zinc-400">
+                  {pickLang(lang, {
+                    es: 'Mientras tanto, tendencias:',
+                    ca: 'Mentrestant, tendències:',
+                    en: 'Meanwhile, trending:',
+                  })}
+                </span>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {trendFallback.slice(0, 10).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectCatalogItem(item);
+                        onClose();
+                      }}
+                      className="w-16 shrink-0 text-left cursor-pointer"
+                    >
+                      <PosterImage src={item.poster} alt="" className="w-16 h-24 object-cover rounded-lg" />
+                      <span className="mt-1 block text-[10px] text-zinc-300 line-clamp-2">{item.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : flatActions.length > 0 ? (
           <div id="cmd-search-results" role="listbox" className="space-y-4">
@@ -655,6 +776,61 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 </div>
               </section>
             )}
+
+            {/* MEJORA 62: resultados de juegos (tab tipo mundo-juegos) */}
+            {matchedGames.length > 0 && onSelectGame && (
+              <section className="space-y-2.5">
+                <h4 className="text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
+                  <Gamepad2 className="w-3.5 h-3.5 text-[#C084FC]" />
+                  <span>
+                    {pickLang(lang, {
+                      es: `Juegos (${matchedGames.length})`,
+                      ca: `Jocs (${matchedGames.length})`,
+                      en: `Games (${matchedGames.length})`,
+                    })}
+                  </span>
+                </h4>
+                <div className="rtv-query-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {matchedGames.map((game) => {
+                    const idx = runningIdx++;
+                    const isFocused = idx === activeIndex;
+                    return (
+                      <motion.button
+                        ref={(el) => { actionRefs.current[idx] = el; }}
+                        key={`g-${game.id}-${idx}`}
+                        type="button"
+                        role="option"
+                        aria-selected={isFocused}
+                        id={`cmd-opt-${idx}`}
+                        whileTap={{ scale: 0.985 }}
+                        onMouseEnter={() => setActiveIndex(idx)}
+                        onClick={() => {
+                          recordQuery(query || game.title);
+                          onSelectGame(game.id);
+                          onClose();
+                        }}
+                        className={`p-2.5 rounded-xl flex items-center gap-3 text-left cursor-pointer transition-colors ${
+                          isFocused
+                            ? 'bg-white/[0.09] ring-2 ring-[#A78BFA]/70'
+                            : 'bg-white/[0.02] hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <span className="w-10 h-10 rounded-lg bg-[#C084FC]/15 flex items-center justify-center text-xl shrink-0">
+                          {game.icon}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-white leading-snug truncate">{game.title}</div>
+                          <div className="text-xs text-[var(--text-secondary)] line-clamp-1">{game.desc}</div>
+                        </div>
+                        {isFocused && (
+                          <CornerDownLeft className="w-3.5 h-3.5 text-white shrink-0 mr-1" aria-hidden="true" />
+                        )}
+                      </motion.button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
             {onSearchWithAi && query.trim().length >= 2 && !loadingRemote && (
               <div className="pt-1">
                 <div className="p-3.5 rounded-lg bg-white/[0.03] border border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
@@ -667,25 +843,41 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       })}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cleanQ = query.trim();
-                      recordQuery(cleanQ);
-                      onClose();
-                      onSearchWithAi(cleanQ, 'all');
-                    }}
-                    className="min-h-11 px-4 rounded-lg rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <Wand2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      {pickLang(lang, {
-                        es: 'Buscar título',
-                        ca: 'Cercar títol',
-                        en: 'Find title',
-                      })}
-                    </span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {onSurpriseMe && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          onClose();
+                          onSurpriseMe();
+                        }}
+                        className="min-h-11 px-3.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
+                      >
+                        <Sparkles className="w-4 h-4 shrink-0 text-[#C084FC]" />
+                        <span>{pickLang(lang, { es: 'Sorpréndeme', ca: 'Sorprèn-me', en: 'Surprise Me' })}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleanQ = query.trim();
+                        recordQuery(cleanQ);
+                        onClose();
+                        onSearchWithAi(cleanQ, 'all');
+                      }}
+                      className="min-h-11 px-4 rounded-lg rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
+                    >
+                      <Wand2 className="w-4 h-4 shrink-0" />
+                      <span>
+                        {pickLang(lang, {
+                          es: 'Buscar título',
+                          ca: 'Cercar títol',
+                          en: 'Find title',
+                        })}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -763,8 +955,42 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 <X className="w-4 h-4" />
               </button>
             )}
+            {/* MEJORA 69: micrófono (solo si el navegador soporta Web Speech API) */}
+            {voice.supported && (
+              <button
+                type="button"
+                data-testid="mobile-search-voice"
+                onClick={() => {
+                  triggerHaptic('light');
+                  voice.toggle();
+                }}
+                aria-label={voice.state === 'listening'
+                  ? pickLang(lang, { es: 'Detener búsqueda por voz', ca: 'Aturar la cerca per veu', en: 'Stop voice search' })
+                  : pickLang(lang, { es: 'Buscar por voz', ca: 'Cercar per veu', en: 'Search by voice' })}
+                className={`min-w-10 min-h-10 w-10 h-10 rounded-lg flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                  voice.state === 'listening'
+                    ? 'bg-[#EF4444]/20 text-[#F87171] animate-pulse'
+                    : voice.state === 'error'
+                      ? 'text-[#FBBF24] hover:bg-white/10'
+                      : 'text-zinc-300 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {voice.state === 'listening' ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+            )}
           </div>
         </div>
+
+        {voiceInterim && (
+          <div className="px-3 pt-2 text-xs text-[#A78BFA] font-medium truncate" aria-live="polite">
+            «{voiceInterim}»
+          </div>
+        )}
+        {voiceErrorMessage && (
+          <div className="px-3 pt-2 text-xs text-[#FBBF24] font-medium" role="alert">
+            {voiceErrorMessage}
+          </div>
+        )}
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4 pb-8">
           {searchResultsBody}
@@ -803,29 +1029,64 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           })}
           icon={<Search className="w-4 h-4" />}
           rightElement={
-            query ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  inputRef.current?.focus();
-                }}
-                className="min-h-11 min-w-11 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
-                aria-label={pickLang(lang, {
-                  es: 'Limpiar búsqueda',
-                  ca: 'Netejar cerca',
-                  en: 'Clear search',
-                })}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            ) : undefined
+            <div className="flex items-center gap-0.5 pr-1">
+              {voice.supported && (
+                <button
+                  type="button"
+                  data-testid="desktop-search-voice"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    voice.toggle();
+                  }}
+                  aria-label={voice.state === 'listening'
+                    ? pickLang(lang, { es: 'Detener búsqueda por voz', ca: 'Aturar la cerca per veu', en: 'Stop voice search' })
+                    : pickLang(lang, { es: 'Buscar por voz', ca: 'Cercar per veu', en: 'Search by voice' })}
+                  className={`min-h-11 min-w-11 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                    voice.state === 'listening'
+                      ? 'bg-[#EF4444]/20 text-[#F87171] animate-pulse'
+                      : voice.state === 'error'
+                        ? 'text-[#FBBF24] hover:text-white'
+                        : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {voice.state === 'listening' ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+              )}
+              {query ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    inputRef.current?.focus();
+                  }}
+                  className="min-h-11 min-w-11 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  aria-label={pickLang(lang, {
+                    es: 'Limpiar búsqueda',
+                    ca: 'Netejar cerca',
+                    en: 'Clear search',
+                  })}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              ) : undefined}
+            </div>
           }
           role="combobox"
           aria-expanded="true"
           aria-activedescendant={flatActions.length > 0 ? `cmd-opt-${activeIndex}` : undefined}
           aria-controls="cmd-search-results"
         />
+
+        {voiceInterim && (
+          <div className="px-1 text-xs text-[#A78BFA] font-medium truncate" aria-live="polite">
+            «{voiceInterim}»
+          </div>
+        )}
+        {voiceErrorMessage && (
+          <div className="px-1 text-xs text-[#FBBF24] font-medium" role="alert">
+            {voiceErrorMessage}
+          </div>
+        )}
 
         {searchResultsBody}
       </div>
