@@ -531,17 +531,19 @@ export function computeLiveCandidateBudget(opts: {
     ? 1_800
     : !opts.allowDvbTranscode
       ? 3_400
-      : reserveMs >= 4_500
-        ? opts.attemptIdx === 0
-          ? 3_400
-          : 2_500
-        : reserveMs > 0
+      : candidatesLeft === 1
+        ? 6_000
+        : reserveMs >= 4_500
           ? opts.attemptIdx === 0
-            ? 3_900
-            : 2_200
-          : opts.attemptIdx === 0
-            ? 4_800
-            : 3_400;
+            ? 3_400
+            : 2_500
+          : reserveMs > 0
+            ? opts.attemptIdx === 0
+              ? 3_900
+              : 2_200
+            : opts.attemptIdx === 0
+              ? 4_800
+              : 3_400;
   const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, safeRemaining));
   return { exhausted: false, primaryDeadline, m3u8Timeout };
 }

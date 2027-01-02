@@ -34225,7 +34225,7 @@ function computeLiveCandidateBudget(opts) {
   const safeRemaining = Math.max(700, remainingForPrimary);
   const candidatesLeft = Math.max(1, opts.candidatesLeft);
   const fairSliceMs = candidatesLeft > 1 ? opts.attemptIdx === 0 && candidatesLeft === 2 ? Math.max(1800, Math.floor(safeRemaining * 0.9)) : Math.max(1250, Math.floor(safeRemaining / candidatesLeft) + 200) : safeRemaining;
-  const baseTimeout = opts.isTestEnv ? 1800 : !opts.allowDvbTranscode ? 3400 : reserveMs >= 4500 ? opts.attemptIdx === 0 ? 3400 : 2500 : reserveMs > 0 ? opts.attemptIdx === 0 ? 3900 : 2200 : opts.attemptIdx === 0 ? 4800 : 3400;
+  const baseTimeout = opts.isTestEnv ? 1800 : !opts.allowDvbTranscode ? 3400 : candidatesLeft === 1 ? 6e3 : reserveMs >= 4500 ? opts.attemptIdx === 0 ? 3400 : 2500 : reserveMs > 0 ? opts.attemptIdx === 0 ? 3900 : 2200 : opts.attemptIdx === 0 ? 4800 : 3400;
   const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, safeRemaining));
   return { exhausted: false, primaryDeadline, m3u8Timeout };
 }
