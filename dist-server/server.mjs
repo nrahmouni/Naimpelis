@@ -126,7 +126,7 @@ var init_env = __esm({
       spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
       spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
       appVersionName: process.env.NAIM_APP_VERSION || PACKAGE_APP_VERSION,
-      appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 100,
+      appVersionCodeMobile: Math.max(101, Number(process.env.NAIM_MOBILE_VERSION_CODE) || 101),
       appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 100,
       appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 100,
       androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
@@ -202,6 +202,42 @@ var init_env = __esm({
         return raw;
       })()
     };
+    (() => {
+      const env10 = process.env;
+      const isProd = env10.NODE_ENV === "production";
+      const isTest = env10.NODE_ENV === "test" || Boolean(env10.VITEST);
+      const hasPg = Boolean(String(env10.DATABASE_URL || "").trim()) || Boolean(String(env10.PGHOST || "").trim()) && Boolean(String(env10.PGDATABASE || "").trim()) && Boolean(String(env10.PGUSER || "").trim());
+      const missingCritical = [];
+      if (!hasPg) missingCritical.push("DATABASE_URL (o PGHOST+PGDATABASE+PGUSER)");
+      const warnOptional = [];
+      if (!String(env10.TMDB_API_KEY || "").trim()) warnOptional.push("TMDB_API_KEY");
+      const warnSecrets = [];
+      if (!String(env10.JWT_SECRET || "").trim()) warnSecrets.push("JWT_SECRET");
+      if (!String(env10.ADMIN_SESSION_SECRET || "").trim()) warnSecrets.push("ADMIN_SESSION_SECRET");
+      if (missingCritical.length > 0) {
+        const lines = missingCritical.map((name) => `  - ${name}`).join("\n");
+        if (isProd && !isTest) {
+          console.error(
+            `\u274C ENV fail-fast: faltan variables cr\xEDticas de entorno en producci\xF3n:
+${lines}
+Corrige la configuraci\xF3n (Dokploy/env) y reinicia. No se imprimir\xE1n valores.`
+          );
+          process.exit(1);
+        }
+        console.warn(`\u26A0\uFE0F Faltan variables de entorno cr\xEDticas:
+${lines}`);
+      }
+      if (warnOptional.length > 0) {
+        console.warn(
+          `\u26A0\uFE0F Variables opcionales sin configurar (features degradadas, no bloqueante): ${warnOptional.join(", ")}`
+        );
+      }
+      if (warnSecrets.length > 0) {
+        console.warn(
+          `\u26A0\uFE0F Secrets con fallback autogenerado (considera fijarlos en producci\xF3n): ${warnSecrets.join(", ")}`
+        );
+      }
+    })();
   }
 });
 
@@ -843,6 +879,37 @@ var init_logger = __esm({
 });
 
 // server/db/redisClient.ts
+var redisClient_exports = {};
+__export(redisClient_exports, {
+  buildRedisKey: () => buildRedisKey,
+  closeRedis: () => closeRedis,
+  exchangeExpiringJson: () => exchangeExpiringJson,
+  getRedisHealthSnapshot: () => getRedisHealthSnapshot,
+  getRedisMemoryCacheStats: () => getRedisMemoryCacheStats,
+  initializeRedis: () => initializeRedis,
+  isRedisConfigured: () => isRedisConfigured,
+  isRedisReady: () => isRedisReady,
+  onRedisReady: () => onRedisReady,
+  pingRedisAndRefreshInfo: () => pingRedisAndRefreshInfo,
+  redisAcquireLock: () => redisAcquireLock,
+  redisAcquireRawLock: () => redisAcquireRawLock,
+  redisAtomicTurboBreakerTrip: () => redisAtomicTurboBreakerTrip,
+  redisDel: () => redisDel,
+  redisDelByPatternRaw: () => redisDelByPatternRaw,
+  redisDelRaw: () => redisDelRaw,
+  redisExtendLock: () => redisExtendLock,
+  redisGetJson: () => redisGetJson,
+  redisGetRawJson: () => redisGetRawJson,
+  redisIncrWindow: () => redisIncrWindow,
+  redisLrangeJson: () => redisLrangeJson,
+  redisReleaseLock: () => redisReleaseLock,
+  redisRpushTrim: () => redisRpushTrim,
+  redisScanRawKeyCounts: () => redisScanRawKeyCounts,
+  redisSetJson: () => redisSetJson,
+  redisSetRawJson: () => redisSetRawJson,
+  resetRedisForTest: () => resetRedisForTest,
+  resolveRedisConfig: () => resolveRedisConfig
+});
 import crypto2 from "crypto";
 import Redis from "ioredis";
 function setMemoryCacheEntry(key, raw, expiresAt) {
@@ -864,6 +931,10 @@ function deleteMemoryCacheEntry(key) {
 function touchMemoryCacheEntry(key, entry) {
   memoryCache.delete(key);
   memoryCache.set(key, entry);
+}
+function clearMemoryCache() {
+  memoryCache.clear();
+  memoryCacheTotalBytes = 0;
 }
 function clampInt(raw, fallback, min, max) {
   const n = Number(raw);
@@ -1029,6 +1100,16 @@ function isRedisReady() {
 }
 function getRedisClient() {
   return isRedisReady() ? sharedClient : null;
+}
+function onRedisReady(listener) {
+  readyListeners.add(listener);
+  if (isRedisReady()) {
+    void Promise.resolve(listener()).catch(() => {
+    });
+  }
+  return () => {
+    readyListeners.delete(listener);
+  };
 }
 async function notifyReadyListeners() {
   for (const listener of Array.from(readyListeners)) {
@@ -1869,6 +1950,58 @@ async function closeRedis() {
   });
   return closeInFlight;
 }
+async function resetRedisForTest() {
+  await closeRedis();
+  closing = false;
+  initInFlight = null;
+  closeInFlight = null;
+  pingInFlight = null;
+  lastConnectedAt = null;
+  lastError = null;
+  reconnectAttempts = 0;
+  lastLatencyMs = null;
+  usedMemoryMb = null;
+  connectedClients = null;
+  lastInfoRefreshAt = 0;
+  totalCommands = 0;
+  failedCommands = 0;
+  fallbackHits = 0;
+  resolvedMeta = null;
+  clearMemoryCache();
+  memoryLists.clear();
+  memoryLocks.clear();
+  memoryCounters.clear();
+}
+function getRedisMemoryCacheStats() {
+  return {
+    entries: memoryCache.size,
+    totalBytes: memoryCacheTotalBytes,
+    maxEntries: MAX_MEMORY_CACHE_ENTRIES,
+    maxBytes: MAX_MEMORY_CACHE_BYTES
+  };
+}
+async function exchangeExpiringJson(key, expected, next, ttlSeconds) {
+  const full = buildRedisKey(key);
+  const old = expected === null ? "" : JSON.stringify(expected);
+  const value = next === null ? "" : JSON.stringify(next);
+  if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || Buffer.byteLength(value) > MAX_REDIS_JSON_BYTES) return false;
+  const client = getRedisClient();
+  if (client) {
+    return await client.eval(`
+      if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end
+      if ARGV[2] == '' then redis.call('DEL', KEYS[1])
+      else redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) end
+      return 1
+    `, 1, full, old, value, ttlSeconds) === 1;
+  }
+  if (isRedisConfigured()) throw new Error("Redis unavailable");
+  const current = memoryCache.get(full);
+  if ((current && current.expiresAt > Date.now() ? current.raw : "") !== old) return false;
+  if (value) setMemoryCacheEntry(full, value, Date.now() + ttlSeconds * 1e3);
+  else deleteMemoryCacheEntry(full);
+  evictExpiredMemoryEntries();
+  return true;
+}
 var MAX_MEMORY_CACHE_ENTRIES, MAX_MEMORY_CACHE_BYTES, MAX_REDIS_JSON_BYTES, INFO_REFRESH_MIN_MS, memoryCacheTotalBytes, LUA_RELEASE_LOCK, LUA_EXTEND_LOCK, LUA_INCR_WINDOW, LUA_TURBO_BREAKER_TRIP, REDIS_CLOSE_TIMEOUT_MS, sharedClient, initInFlight, closeInFlight, pingInFlight, ready, closing, lastConnectedAt, lastError, reconnectAttempts, lastLatencyMs, usedMemoryMb, connectedClients, lastInfoRefreshAt, totalCommands, failedCommands, fallbackHits, resolvedMeta, readyListeners, memoryCache, memoryLists, memoryLocks, memoryCounters, MAX_MEMORY_LISTS, MAX_MEMORY_COUNTERS;
 var init_redisClient = __esm({
   "server/db/redisClient.ts"() {
@@ -1966,6 +2099,60 @@ return nextObj
   }
 });
 
+// server/middleware/securityHeaders.ts
+function resolveCspDeliveryMode() {
+  const raw = String(process.env.CSP_ENFORCE || "").trim().toLowerCase();
+  if (raw === "1" || raw === "true" || raw === "enforce") return "enforce";
+  return "report-only";
+}
+function securityHeadersMiddleware(req, res, next) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader(
+    "Permissions-Policy",
+    [
+      "camera=(self)",
+      "microphone=(self)",
+      "geolocation=()",
+      "payment=()",
+      "usb=()",
+      "serial=()",
+      "magnetometer=()",
+      "gyroscope=()",
+      "accelerometer=()",
+      "fullscreen=(self)"
+    ].join(", ")
+  );
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  res.setHeader("X-DNS-Prefetch-Control", "on");
+  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  const csp = buildContentSecurityPolicy();
+  if (resolveCspDeliveryMode() === "enforce") {
+    res.setHeader("Content-Security-Policy", csp);
+  } else {
+    res.setHeader("Content-Security-Policy-Report-Only", csp);
+  }
+  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+    res.setHeader(
+      "Strict-Transport-Security",
+      `max-age=31536000; includeSubDomains; preload`
+    );
+  }
+  res.setHeader("X-Riffan-Security-Headers", SECURITY_HEADERS_VERSION);
+  void ENV;
+  next();
+}
+var SECURITY_HEADERS_VERSION;
+var init_securityHeaders = __esm({
+  "server/middleware/securityHeaders.ts"() {
+    init_env();
+    init_errorHandler();
+    SECURITY_HEADERS_VERSION = "2";
+  }
+});
+
 // server/middleware/errorHandler.ts
 function buildContentSecurityPolicy(options) {
   const isProd = options?.isProd ?? ENV.isProd;
@@ -1974,11 +2161,32 @@ function buildContentSecurityPolicy(options) {
   const allowUnsafeEval = options?.allowUnsafeEval ?? (!isProd || String(process.env.CSP_ALLOW_UNSAFE_EVAL || "").trim() === "1");
   const frameAncestors = ["'self'", publicBaseUrl || "", extraFrameAncestors].filter(Boolean).join(" ");
   const scriptTokens = ["'self'", "https:", "'unsafe-inline'", "'wasm-unsafe-eval'", ...allowUnsafeEval ? ["'unsafe-eval'"] : []];
+  const externalHosts = [
+    "https://fonts.googleapis.com",
+    // hojas de estilo de fuentes (Manrope, JetBrains Mono, ...)
+    "https://fonts.gstatic.com",
+    // binarios woff2 y sender de Cast
+    "https://image.tmdb.org",
+    // posters/backdrops del catálogo TMDB
+    "https://www.gstatic.com",
+    // cast_sender.js
+    "https://cdn.jsdelivr.net",
+    // three-globe textures + mediapipe wasm
+    "https://i.imgur.com",
+    // imágenes compartidas
+    "https://upload.wikimedia.org",
+    "https://raw.githubusercontent.com",
+    "https://www.youtube.com",
+    // embebebidos de tráilers
+    "https://www.youtube-nocookie.com",
+    "https://www.googleapis.com",
+    "https://storage.googleapis.com"
+  ].join(" ");
   return [
     "default-src 'self' https:",
-    `script-src ${scriptTokens.join(" ")}`,
+    `script-src 'self' ${externalHosts} 'unsafe-inline' 'wasm-unsafe-eval'${allowUnsafeEval ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' https: 'unsafe-inline'",
-    "img-src 'self' https: data: blob:",
+    `img-src 'self' ${externalHosts} data: blob:`,
     "media-src 'self' https: http: data: blob:",
     "connect-src 'self' https: http: ws: wss: data: blob:",
     "font-src 'self' https: data:",
@@ -1989,22 +2197,8 @@ function buildContentSecurityPolicy(options) {
     `frame-ancestors ${frameAncestors}`
   ].join("; ") + ";";
 }
-function securityHeadersMiddleware(req, res, next) {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(self), microphone=*, geolocation=()");
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-  res.setHeader("X-DNS-Prefetch-Control", "on");
-  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
-  res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
-  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
-    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  }
-  next();
-}
-function resolveApiRouteDeadlineMs(path50) {
-  const cleanPath = String(path50 || "").toLowerCase();
+function resolveApiRouteDeadlineMs(path49) {
+  const cleanPath = String(path49 || "").toLowerCase();
   if (!cleanPath.startsWith("/api")) return null;
   if (STREAM_OR_LONG_POLL_API_PREFIXES.some((prefix) => cleanPath.startsWith(prefix))) {
     return null;
@@ -2188,6 +2382,24 @@ function validateQuery(schema) {
     next();
   };
 }
+function validateQueryReadOnly(schema) {
+  return function zodQueryReadOnlyMiddleware(req, res, next) {
+    const parsed = schema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: "Invalid query parameters",
+        issues: parsed.error.issues.slice(0, 5).map((i) => ({
+          path: i.path.join("."),
+          message: i.message
+        }))
+      });
+      return;
+    }
+    req.validatedQuery = parsed.data;
+    next();
+  };
+}
 function asyncHandler(fn) {
   return (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
@@ -2218,6 +2430,7 @@ var init_errorHandler = __esm({
     init_env();
     init_redisClient();
     init_logger();
+    init_securityHeaders();
     STREAM_OR_LONG_POLL_API_PREFIXES = [
       "/api/hls-proxy",
       "/api/ts-proxy",
@@ -3180,10 +3393,10 @@ function buildSeatDefs() {
   if (_seatListCache.length > 0) return _seatListCache;
   const d = STADIUM_DIMENSIONS;
   const screenTarget = d.screenCenter;
-  const pushSeat = (section, sectionLabel, prefix, row, col, x, y, z15, isVip) => {
+  const pushSeat = (section, sectionLabel, prefix, row, col, x, y, z16, isVip) => {
     const id = `${prefix}-r${row}-c${col}`;
     const dx = screenTarget.x - x;
-    const dz = screenTarget.z - z15;
+    const dz = screenTarget.z - z16;
     const facingYaw = round2(Math.atan2(-dx, -dz));
     const seat = {
       id,
@@ -3192,8 +3405,8 @@ function buildSeatDefs() {
       row,
       col,
       label: `${sectionLabel} \xB7 F${row} \xB7 B${col}`,
-      position: { x: round2(x), y: round2(y), z: round2(z15) },
-      eyePosition: { x: round2(x), y: round2(y + 1.18), z: round2(z15 - 0.1) },
+      position: { x: round2(x), y: round2(y), z: round2(z16) },
+      eyePosition: { x: round2(x), y: round2(y + 1.18), z: round2(z16 - 0.1) },
       facingYaw,
       lookAtScreen: {
         x: screenTarget.x,
@@ -3208,46 +3421,46 @@ function buildSeatDefs() {
   for (let row = 1; row <= 2; row += 1) {
     const riserIdx = row + 5;
     const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
-    const z15 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
+    const z16 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 8; col += 1) {
       const x = (col - 4.5) * 1.15;
-      pushSeat("vip_center", "VIP", "vip", row, col, x, y, z15, true);
+      pushSeat("vip_center", "VIP", "vip", row, col, x, y, z16, true);
     }
   }
   for (let row = 1; row <= 3; row += 1) {
     const riserIdx = row + 1;
     const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
-    const z15 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
+    const z16 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 12; col += 1) {
       const x = (col - 6.5) * 1.25;
-      pushSeat("south_lower", "Sur Baja", "sl", row, col, x, y, z15, false);
+      pushSeat("south_lower", "Sur Baja", "sl", row, col, x, y, z16, false);
     }
   }
   for (let row = 1; row <= 3; row += 1) {
     const riserIdx = row + 1;
     const y = d.upperBaseY + riserIdx * d.upperRowRise + 0.36;
-    const z15 = d.bowlInnerHalfZ + d.upperOffsetZ + riserIdx * d.upperRowDepth;
+    const z16 = d.bowlInnerHalfZ + d.upperOffsetZ + riserIdx * d.upperRowDepth;
     for (let col = 1; col <= 10; col += 1) {
       const x = (col - 5.5) * 1.45;
-      pushSeat("south_upper", "Sur Alta", "su", row, col, x, y, z15, false);
+      pushSeat("south_upper", "Sur Alta", "su", row, col, x, y, z16, false);
     }
   }
   for (let row = 1; row <= 2; row += 1) {
     const riserIdx = row + 4;
     const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
-    const z15 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
+    const z16 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 5; col += 1) {
       const x = -23 - (col - 1) * 1.35;
-      pushSeat("west_corner", "C\xF3rner O", "wc", row, col, x, y, z15, false);
+      pushSeat("west_corner", "C\xF3rner O", "wc", row, col, x, y, z16, false);
     }
   }
   for (let row = 1; row <= 2; row += 1) {
     const riserIdx = row + 4;
     const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
-    const z15 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
+    const z16 = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 5; col += 1) {
       const x = 23 + (col - 1) * 1.35;
-      pushSeat("east_corner", "C\xF3rner E", "ec", row, col, x, y, z15, false);
+      pushSeat("east_corner", "C\xF3rner E", "ec", row, col, x, y, z16, false);
     }
   }
   return _seatListCache;
@@ -6464,7 +6677,7 @@ function detectVodAudioLanguage(code, label) {
   if (/^(?:vose|sub|subs|sub-es|es-sub)$/.test(raw) || /\b(?:vose|subtitulad[oa]s?|subtitles?|subs?|sub-es|es-sub|sub\s+espanol)\b/.test(text3)) return "VOSE";
   const latinLocale = /\bes-(?:419|la|mx|ar|bo|cl|co|cr|cu|do|ec|gt|hn|ni|pa|pe|pr|py|sv|uy|ve)\b/;
   if (/^(?:lat|la|mx|latam|spa-lat)$/.test(raw) || latinLocale.test(raw) || latinLocale.test(text3) || /\b(?:lat|latam|latino(?:american[oa]|america)?|latin (?:american|spanish)|mexic[oa](?:n[oa])?|mx)\b/.test(text3) || text3.includes("\u{1F1F2}\u{1F1FD}") || raw === "\u{1F1F2}\u{1F1FD}") return "LAT";
-  if (/^(?:es|esp|spa|es-es|castellano)$/.test(raw) || /\b(?:castellano|espana|es-es)\b/.test(text3) || text3.includes("\u{1F1EA}\u{1F1F8}") || raw === "\u{1F1EA}\u{1F1F8}") return "ES";
+  if (/^(?:es|esp|spa|es-es|castellano|espanol)$/.test(raw) || /\b(?:castellano|espana|espanol|es-es)\b/.test(text3) || text3.includes("\u{1F1EA}\u{1F1F8}") || raw === "\u{1F1EA}\u{1F1F8}") return "ES";
   if (/^(?:en(?:-[a-z]{2})?|eng|vo|english)$/.test(raw) || /\b(?:english|ingles|original|vo)\b/.test(text3)) return "EN";
   return void 0;
 }
@@ -6905,12 +7118,12 @@ var init_freeAiProvider = __esm({
 });
 
 // server/services/riffanAiHubService.ts
-async function gatewayFetchJson(path50, init = {}) {
+async function gatewayFetchJson(path49, init = {}) {
   const { timeoutMs = 45e3, ...rest } = init;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${DEFAULT_GATEWAY_URL}${path50}`, {
+    const res = await fetch(`${DEFAULT_GATEWAY_URL}${path49}`, {
       ...rest,
       signal: controller.signal,
       headers: {
@@ -7633,6 +7846,26 @@ var init_cineStudioFallbackAi = __esm({
 });
 
 // server/db/postgresClient.ts
+var postgresClient_exports = {};
+__export(postgresClient_exports, {
+  POSTGRES_MIGRATIONS: () => POSTGRES_MIGRATIONS,
+  closePostgres: () => closePostgres,
+  ensureCoreSchemaForActivePool: () => ensureCoreSchemaForActivePool,
+  ensurePostgresSchemaTables: () => ensurePostgresSchemaTables,
+  getPostgresHealthSnapshot: () => getPostgresHealthSnapshot,
+  getPostgresPool: () => getPostgresPool,
+  initializePostgres: () => initializePostgres,
+  isNonRetryablePostgresInitError: () => isNonRetryablePostgresInitError,
+  isPostgresConfigured: () => isPostgresConfigured,
+  isPostgresReady: () => isPostgresReady,
+  isUndefinedTableError: () => isUndefinedTableError,
+  onPostgresReady: () => onPostgresReady,
+  pgExec: () => pgExec,
+  pgQuery: () => pgQuery,
+  recordPostgresOperationError: () => recordPostgresOperationError,
+  resetPostgresForTest: () => resetPostgresForTest,
+  resolvePostgresConfig: () => resolvePostgresConfig
+});
 import fs4 from "node:fs";
 import path3 from "node:path";
 import pg from "pg";
@@ -8263,6 +8496,22 @@ async function closePostgres() {
     closeInFlight2 = null;
   });
   return closeInFlight2;
+}
+async function resetPostgresForTest() {
+  await closePostgres();
+  closing2 = false;
+  initInFlight2 = null;
+  closeInFlight2 = null;
+  migrationsApplied = 0;
+  lastMigrationAt = null;
+  lastConnectedAt2 = null;
+  lastError2 = null;
+  reconnectAttempts2 = 0;
+  fallbackNoticeLogged = false;
+  totalQueries = 0;
+  failedQueries = 0;
+  lastQueryLatencyMs = null;
+  resolvedMeta2 = null;
 }
 var POSTGRES_MIGRATIONS, RECONNECT_BASE_MS, RECONNECT_MAX_MS, PG_CLOSE_TIMEOUT_MS, sharedPool, initInFlight2, closeInFlight2, ready2, closing2, migrationsApplied, lastMigrationAt, lastConnectedAt2, lastError2, reconnectAttempts2, reconnectTimer, fallbackNoticeLogged, totalQueries, failedQueries, lastQueryLatencyMs, resolvedMeta2, readyListeners2, schemaRepairInFlight, verifiedSchemaPools, REQUIRED_CORE_TABLES;
 var init_postgresClient = __esm({
@@ -15240,13 +15489,13 @@ function computeDecayedBeta(alphaOk, betaFail, elapsedMs, halfLifeMs = FAST_DECA
     betaFail: Math.max(0, betaFail * decay)
   };
 }
-function computeWilsonLowerBound(ok, total, z15 = 1.645) {
+function computeWilsonLowerBound(ok, total, z16 = 1.645) {
   if (total <= 0) return 0.5;
   const p = Math.max(0, Math.min(1, ok / total));
-  const z22 = z15 * z15;
+  const z22 = z16 * z16;
   const denom = 1 + z22 / total;
   const center = p + z22 / (2 * total);
-  const spread = z15 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
+  const spread = z16 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
   return Math.max(0, Math.min(1, (center - spread) / denom));
 }
 function computeExponentialBackoffMs(backoffLevel) {
@@ -19572,22 +19821,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path50 = u.pathname.toLowerCase();
+    const path49 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path50);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path49);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path50
+        path49
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path50
+        path49
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path50);
+      return /^\/jquery-/i.test(path49);
     }
     if (/(?:^|\.)(?:example\.com|jwplayer\.com)$/i.test(host)) {
       return true;
@@ -27340,6 +27589,204 @@ var init_dvbLiveHandler = __esm({
   }
 });
 
+// server/services/hlsHealthWatchdog.ts
+var DEFAULT_STALL_THRESHOLD_MS, DEFAULT_MAX_TRACKED_SESSIONS, DEFAULT_SWEEP_INTERVAL_MS, HlsHealthWatchdog, hlsHealthWatchdog;
+var init_hlsHealthWatchdog = __esm({
+  "server/services/hlsHealthWatchdog.ts"() {
+    init_logger();
+    DEFAULT_STALL_THRESHOLD_MS = 9e4;
+    DEFAULT_MAX_TRACKED_SESSIONS = 2e3;
+    DEFAULT_SWEEP_INTERVAL_MS = 15e3;
+    HlsHealthWatchdog = class {
+      sessions = /* @__PURE__ */ new Map();
+      stallThresholdMs;
+      maxTrackedSessions;
+      onStalled;
+      timer = null;
+      constructor(options = {}) {
+        const threshold = Number(options.stallThresholdMs);
+        this.stallThresholdMs = Number.isFinite(threshold) && threshold > 0 ? threshold : DEFAULT_STALL_THRESHOLD_MS;
+        const maxSessions = Number(options.maxTrackedSessions);
+        this.maxTrackedSessions = Number.isFinite(maxSessions) && maxSessions > 0 ? maxSessions : DEFAULT_MAX_TRACKED_SESSIONS;
+        this.onStalled = options.onStalled;
+      }
+      /** Start (or restart) tracking a session; also marks it active now. */
+      track(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const now = Date.now();
+          const existing = this.sessions.get(clean);
+          if (existing) {
+            existing.lastActivityAt = now;
+            return;
+          }
+          if (this.sessions.size >= this.maxTrackedSessions) {
+            let oldestKey = null;
+            let oldestTs = Number.POSITIVE_INFINITY;
+            for (const [key, state2] of this.sessions) {
+              if (state2.lastActivityAt < oldestTs) {
+                oldestTs = state2.lastActivityAt;
+                oldestKey = key;
+              }
+            }
+            if (oldestKey !== null) this.sessions.delete(oldestKey);
+          }
+          this.sessions.set(clean, {
+            url: clean,
+            lastActivityAt: now,
+            failureCount: 0,
+            lastReconnectAt: 0
+          });
+        } catch {
+        }
+      }
+      /** Mark activity for a session (resets the stall clock, keeps counters). */
+      touch(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) existing.lastActivityAt = Date.now();
+        } catch {
+        }
+      }
+      /** Record a failure for a session and stamp it as the last activity. */
+      recordFailure(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) {
+            existing.failureCount += 1;
+            existing.lastActivityAt = Date.now();
+            return;
+          }
+          this.track(clean);
+          const created = this.sessions.get(clean);
+          if (created) created.failureCount = 1;
+        } catch {
+        }
+      }
+      /** Mark that the caller is about to reconnect this session. */
+      markReconnectAttempt(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) existing.lastReconnectAt = Date.now();
+        } catch {
+        }
+      }
+      /** Reset a session's failure counter (e.g. after a successful reconnect). */
+      resetFailures(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) existing.failureCount = 0;
+        } catch {
+        }
+      }
+      /** Stop tracking a session entirely. */
+      untrack(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          this.sessions.delete(clean);
+        } catch {
+        }
+      }
+      /** Read a snapshot of a tracked session (or null). */
+      getSession(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return null;
+          const existing = this.sessions.get(clean);
+          return existing ? { ...existing } : null;
+        } catch {
+          return null;
+        }
+      }
+      /** Number of currently tracked sessions. */
+      get trackedCount() {
+        return this.sessions.size;
+      }
+      /**
+       * Run one sweep: fires `onStalled` for every session silent longer than the
+       * threshold. Safe to call from a timer or manually; never throws.
+       */
+      sweep() {
+        try {
+          const now = Date.now();
+          const stalled = [];
+          for (const state2 of this.sessions.values()) {
+            const stalledMs = now - state2.lastActivityAt;
+            if (stalledMs > this.stallThresholdMs) {
+              stalled.push({
+                url: state2.url,
+                lastActivityAt: state2.lastActivityAt,
+                failureCount: state2.failureCount,
+                lastReconnectAt: state2.lastReconnectAt,
+                stalledMs
+              });
+            }
+          }
+          if (stalled.length === 0) return;
+          logger.debug({ count: stalled.length }, "hls_watchdog_stalled_streams");
+          for (const report of stalled) {
+            try {
+              this.onStalled?.(report);
+            } catch {
+            }
+          }
+        } catch {
+        }
+      }
+      /** Start an internal periodic sweep. Idempotent; restarts if already running. */
+      start(intervalMs = DEFAULT_SWEEP_INTERVAL_MS) {
+        try {
+          this.stop();
+          const interval = Number.isFinite(Number(intervalMs)) && Number(intervalMs) > 0 ? Number(intervalMs) : DEFAULT_SWEEP_INTERVAL_MS;
+          this.timer = setInterval(() => this.sweep(), interval);
+          this.timer.unref?.();
+        } catch {
+        }
+      }
+      /** Stop the internal timer and release resources. Idempotent. */
+      stop() {
+        try {
+          if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+          }
+        } catch {
+        }
+      }
+      /** Full reset (sessions + timer). Handy for tests. */
+      reset() {
+        try {
+          this.stop();
+          this.sessions.clear();
+        } catch {
+        }
+      }
+    };
+    hlsHealthWatchdog = new HlsHealthWatchdog({
+      onStalled: (report) => {
+        logger.warn(
+          {
+            url: report.url,
+            stalledMs: report.stalledMs,
+            failureCount: report.failureCount
+          },
+          "hls_stream_stalled"
+        );
+      }
+    });
+  }
+});
+
 // server/services/streamStabilityTracker.ts
 function normalizeSessionKey(rawKey) {
   return String(rawKey || "").trim().slice(0, 220);
@@ -27417,7 +27864,7 @@ function reportStreamInterruption(rawSessionKey, input) {
   recentInterruptionAlertMap.set(throttleKey, now);
   const urlDiag = input.url ? sanitizeUrlForDiagnosticLog(input.url) : void 0;
   const host = urlDiag?.host || prev?.host;
-  const path50 = urlDiag?.path || prev?.path;
+  const path49 = urlDiag?.path || prev?.path;
   const component = input.component || prev?.component || "stream";
   const defaultMsg = wasHealthy ? "stream_sudden_stop_after_healthy" : "stream_playback_interrupted";
   if (ENV.nodeEnv !== "test" || Boolean(process.env.VITEST)) {
@@ -27441,7 +27888,7 @@ function reportStreamInterruption(rawSessionKey, input) {
         ...input.channelId || prev?.channelId ? { channelId: input.channelId || prev?.channelId } : {},
         ...input.channelName || prev?.channelName ? { channelName: input.channelName || prev?.channelName } : {},
         ...host ? { host } : {},
-        ...path50 ? { path: path50 } : {},
+        ...path49 ? { path: path49 } : {},
         ...input.extraContext || {}
       }
     });
@@ -27689,6 +28136,7 @@ function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
 async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", referer = "", attempt = 0, maxStartupMs) {
   ensureDvbLiveRootReady();
   startDvbSessionReaper();
+  hlsHealthWatchdog.start();
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
   const prevMeta = dvbSessionUpstreamMeta.get(sessionKey);
@@ -28113,6 +28561,7 @@ var init_dvbTranscoder = __esm({
     init_dvbUpstreamHelpers();
     init_dvbLiveHandler();
     init_videoTranscodeGuard();
+    init_hlsHealthWatchdog();
     init_hostTrafficController();
     init_streamStabilityTracker();
     init_dvbLiveSessionStore();
@@ -28737,6 +29186,202 @@ var init_belixProxyHelpers = __esm({
   }
 });
 
+// server/services/providerCircuitBreaker.ts
+function getOrCreateBucket(bucketName) {
+  const norm2 = String(bucketName || "default").trim().toLowerCase();
+  let b = circuitStore.get(norm2);
+  if (!b) {
+    b = {
+      bucket: norm2,
+      state: "closed",
+      consecutiveFailures: 0,
+      tripCount: 0,
+      successCount: 0,
+      failureCount: 0,
+      ewmaLatencyMs: 120,
+      lastOutcomeAt: Date.now(),
+      openUntil: 0,
+      halfOpenProbing: false
+    };
+    circuitStore.set(norm2, b);
+  }
+  return b;
+}
+function recordProviderOutcome(bucketName, success, latencyMs = 150, errorReason, now = Date.now()) {
+  const b = getOrCreateBucket(bucketName);
+  const previousState = b.state;
+  b.lastOutcomeAt = now;
+  if (success) {
+    b.successCount += 1;
+    b.consecutiveFailures = 0;
+    b.tripCount = 0;
+    b.state = "closed";
+    b.openUntil = 0;
+    b.halfOpenProbing = false;
+    b.halfOpenStartedAt = void 0;
+    b.lastError = void 0;
+    if (latencyMs > 0) {
+      b.ewmaLatencyMs = Math.round(b.ewmaLatencyMs * (1 - EWMA_ALPHA) + latencyMs * EWMA_ALPHA);
+    }
+    if (previousState === "open" || previousState === "half_open") {
+      emitStructuredLog({
+        level: "info",
+        component: "stream",
+        durationMs: latencyMs,
+        message: "provider_circuit_released",
+        context: {
+          bucket: b.bucket,
+          previousState,
+          ewmaLatencyMs: b.ewmaLatencyMs
+        }
+      });
+    }
+  } else {
+    b.failureCount += 1;
+    b.consecutiveFailures += 1;
+    b.lastError = errorReason;
+    if (b.state === "half_open" || b.consecutiveFailures >= FAILURE_THRESHOLD2) {
+      const nextTrips = (b.tripCount || 0) + 1;
+      const isLiveBucket = b.bucket.endsWith(":live");
+      const baseCooldownMs = isLiveBucket ? LIVE_OPEN_COOLDOWN_MS : DEFAULT_OPEN_COOLDOWN_MS;
+      const maxCooldownMs = isLiveBucket ? LIVE_MAX_OPEN_COOLDOWN_MS : MAX_OPEN_COOLDOWN_MS;
+      const backoffMs = Math.min(
+        maxCooldownMs,
+        baseCooldownMs * Math.pow(2, Math.max(0, nextTrips - 1))
+      );
+      b.tripCount = nextTrips;
+      b.state = "open";
+      b.openUntil = now + backoffMs;
+      b.halfOpenProbing = false;
+      b.halfOpenStartedAt = void 0;
+      if (previousState !== "open") {
+        emitStructuredLog({
+          level: "warn",
+          component: "stream",
+          durationMs: latencyMs,
+          message: "provider_circuit_quarantined",
+          context: {
+            bucket: b.bucket,
+            previousState,
+            consecutiveFailures: b.consecutiveFailures,
+            tripCount: nextTrips,
+            backoffMs,
+            openUntil: b.openUntil,
+            reason: errorReason || "consecutive_failures"
+          }
+        });
+      }
+    }
+  }
+  return { ...b };
+}
+function tryAcquireHalfOpenProbe(b, now) {
+  if (b.state === "open") {
+    if (now < b.openUntil) return false;
+    b.state = "half_open";
+    b.halfOpenProbing = true;
+    b.halfOpenStartedAt = now;
+    emitStructuredLog({
+      level: "info",
+      component: "stream",
+      message: "provider_circuit_half_open_probe",
+      context: { bucket: b.bucket, lastError: b.lastError }
+    });
+    return true;
+  }
+  if (b.state === "half_open") {
+    const leaseExpired = b.halfOpenProbing && typeof b.halfOpenStartedAt === "number" && now - b.halfOpenStartedAt >= HALF_OPEN_LEASE_MS;
+    if (!b.halfOpenProbing || leaseExpired) {
+      b.halfOpenProbing = true;
+      b.halfOpenStartedAt = now;
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+function isProviderCircuitOpen(bucketName, now = Date.now()) {
+  const norm2 = String(bucketName || "default").trim().toLowerCase();
+  const b = circuitStore.get(norm2);
+  if (!b || b.state === "closed") return false;
+  return !tryAcquireHalfOpenProbe(b, now);
+}
+function canAttemptProvider(bucketName, now = Date.now()) {
+  const norm2 = String(bucketName || "default").trim().toLowerCase();
+  const b = circuitStore.get(norm2);
+  if (!b || b.state === "closed") return true;
+  return tryAcquireHalfOpenProbe(b, now);
+}
+function getThreeHourSlot(now = Date.now()) {
+  return Math.floor(new Date(now).getUTCHours() / 3);
+}
+function recordProviderModeOutcome(providerId, mode, success, latencyMs = 150, now = Date.now(), options) {
+  const normId = String(providerId || "default").trim().toLowerCase();
+  const hourSlot = getThreeHourSlot(now);
+  const key = `${normId}:${mode}:h${hourSlot}`;
+  let entry = historicalModeScores.get(key);
+  if (!entry) {
+    entry = {
+      providerId: normId,
+      mode,
+      hourSlot,
+      successCount: 0,
+      failureCount: 0,
+      ewmaLatencyMs: 180,
+      updatedAt: now
+    };
+    historicalModeScores.set(key, entry);
+  }
+  entry.updatedAt = now;
+  if (success) {
+    entry.successCount += 1;
+    if (latencyMs > 0) {
+      entry.ewmaLatencyMs = Math.round(entry.ewmaLatencyMs * 0.75 + latencyMs * 0.25);
+    }
+  } else {
+    entry.failureCount += 1;
+  }
+  if (!options?.skipCircuitUpdate) {
+    recordProviderOutcome(`${normId}:${mode}`, success, latencyMs, void 0, now);
+  }
+  return { ...entry };
+}
+function getProviderHistoricalScore(providerId, mode, now = Date.now()) {
+  const normId = String(providerId || "default").trim().toLowerCase();
+  if (isProviderCircuitOpen(`${normId}:${mode}`, now) || isProviderCircuitOpen(normId, now)) {
+    return 0;
+  }
+  const hourSlot = getThreeHourSlot(now);
+  const entry = historicalModeScores.get(`${normId}:${mode}:h${hourSlot}`);
+  if (!entry) return 75;
+  const total = entry.successCount + entry.failureCount;
+  if (total === 0) return 75;
+  const successRate = (entry.successCount + 1) / (total + 2);
+  const latencyPenalty = Math.min(35, Math.max(0, (entry.ewmaLatencyMs - 250) / 80));
+  return Math.max(5, Math.min(100, Math.round(successRate * 100 - latencyPenalty)));
+}
+function listProviderHistoricalScores(now = Date.now()) {
+  return Array.from(historicalModeScores.values()).map((entry) => ({
+    ...entry,
+    score: getProviderHistoricalScore(entry.providerId, entry.mode, now)
+  }));
+}
+var DEFAULT_OPEN_COOLDOWN_MS, MAX_OPEN_COOLDOWN_MS, LIVE_OPEN_COOLDOWN_MS, LIVE_MAX_OPEN_COOLDOWN_MS, HALF_OPEN_LEASE_MS, FAILURE_THRESHOLD2, EWMA_ALPHA, circuitStore, historicalModeScores;
+var init_providerCircuitBreaker = __esm({
+  "server/services/providerCircuitBreaker.ts"() {
+    init_logger();
+    DEFAULT_OPEN_COOLDOWN_MS = 5 * 60 * 1e3;
+    MAX_OPEN_COOLDOWN_MS = 15 * 60 * 1e3;
+    LIVE_OPEN_COOLDOWN_MS = 60 * 1e3;
+    LIVE_MAX_OPEN_COOLDOWN_MS = 3 * 60 * 1e3;
+    HALF_OPEN_LEASE_MS = 15e3;
+    FAILURE_THRESHOLD2 = 3;
+    EWMA_ALPHA = 0.25;
+    circuitStore = /* @__PURE__ */ new Map();
+    historicalModeScores = /* @__PURE__ */ new Map();
+  }
+});
+
 // shared/liveManifestTiming.ts
 function remainingManifestBudgetMs(deadlineMs, now = Date.now(), minUsableMs = 1e3, capMs) {
   const remaining = deadlineMs - now;
@@ -28746,7 +29391,7 @@ function remainingManifestBudgetMs(deadlineMs, now = Date.now(), minUsableMs = 1
 var liveBudgetsMs, liveServerHardDeadlineGraceMs;
 var init_liveManifestTiming = __esm({
   "shared/liveManifestTiming.ts"() {
-    liveBudgetsMs = { probe: 3800, automatic: 6500, manual: 7500 };
+    liveBudgetsMs = { probe: 4500, automatic: 10500, manual: 11500 };
     liveServerHardDeadlineGraceMs = 450;
   }
 });
@@ -28837,12 +29482,25 @@ function normalizeServerInput(rawServer) {
   if (!trimmed) return "";
   return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
 }
+function providerHostKey(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ""));
+    return u.host.toLowerCase();
+  } catch {
+    return String(rawUrl || "").slice(0, 120).toLowerCase();
+  }
+}
 async function fetchXtreamJsonWithFallback(url, timeoutMs) {
+  if (isProviderCircuitOpen(url)) {
+    return { ok: false, status: 503, data: null };
+  }
   const headerVariants = [
     { "User-Agent": CHROME_UA, Accept: "application/json, text/plain, */*" },
     { "User-Agent": "IPTVSmartersPlayer", Accept: "application/json, */*" }
   ];
   let lastStatus = 0;
+  let sawServerErrorOrNetwork = false;
+  const t0 = Date.now();
   for (const headers of headerVariants) {
     try {
       const res = await streamingFetch(url, {
@@ -28854,13 +29512,18 @@ async function fetchXtreamJsonWithFallback(url, timeoutMs) {
       if (res.ok) {
         const text3 = await res.text();
         try {
-          return { ok: true, status: res.status, data: JSON.parse(text3) };
+          const data = JSON.parse(text3);
+          recordProviderOutcome(`belix:${providerHostKey(url)}`, true, Date.now() - t0);
+          return { ok: true, status: res.status, data };
         } catch {
         }
       }
       if (res.status === 401 || res.status === 404) {
+        return { ok: false, status: res.status, data: null };
       }
+      if (res.status >= 500) sawServerErrorOrNetwork = true;
     } catch {
+      sawServerErrorOrNetwork = true;
     }
   }
   try {
@@ -28873,11 +29536,16 @@ async function fetchXtreamJsonWithFallback(url, timeoutMs) {
     );
     if (fb.text) {
       try {
-        return { ok: true, status: 200, data: JSON.parse(fb.text) };
+        const data = JSON.parse(fb.text);
+        recordProviderOutcome(`belix:${providerHostKey(url)}`, true, Date.now() - t0);
+        return { ok: true, status: 200, data };
       } catch {
       }
     }
   } catch {
+  }
+  if (sawServerErrorOrNetwork) {
+    recordProviderOutcome(`belix:${providerHostKey(url)}`, false, Date.now() - t0, "xtream_json_failed");
   }
   return { ok: false, status: lastStatus || 502, data: null };
 }
@@ -29870,6 +30538,7 @@ var init_belixXtreamClient = __esm({
     init_dvbLiveSessionStore();
     init_belixProxyHelpers();
     init_hostTrafficController();
+    init_providerCircuitBreaker();
     init_liveManifestTiming();
     DEFAULT_BELIX_SESSION_KEY = "default";
     MAX_BELIX_SESSIONS = 32;
@@ -29911,202 +30580,6 @@ var init_belixXtreamClient = __esm({
     inflightBelixManifestResolves = /* @__PURE__ */ new Map();
     belixResolvedAliasCache = new LruTtlCache(200, 2e4);
     belixLiveLookupCooldown = new LruTtlCache(64, 15e3);
-  }
-});
-
-// server/services/providerCircuitBreaker.ts
-function getOrCreateBucket(bucketName) {
-  const norm2 = String(bucketName || "default").trim().toLowerCase();
-  let b = circuitStore.get(norm2);
-  if (!b) {
-    b = {
-      bucket: norm2,
-      state: "closed",
-      consecutiveFailures: 0,
-      tripCount: 0,
-      successCount: 0,
-      failureCount: 0,
-      ewmaLatencyMs: 120,
-      lastOutcomeAt: Date.now(),
-      openUntil: 0,
-      halfOpenProbing: false
-    };
-    circuitStore.set(norm2, b);
-  }
-  return b;
-}
-function recordProviderOutcome(bucketName, success, latencyMs = 150, errorReason, now = Date.now()) {
-  const b = getOrCreateBucket(bucketName);
-  const previousState = b.state;
-  b.lastOutcomeAt = now;
-  if (success) {
-    b.successCount += 1;
-    b.consecutiveFailures = 0;
-    b.tripCount = 0;
-    b.state = "closed";
-    b.openUntil = 0;
-    b.halfOpenProbing = false;
-    b.halfOpenStartedAt = void 0;
-    b.lastError = void 0;
-    if (latencyMs > 0) {
-      b.ewmaLatencyMs = Math.round(b.ewmaLatencyMs * (1 - EWMA_ALPHA) + latencyMs * EWMA_ALPHA);
-    }
-    if (previousState === "open" || previousState === "half_open") {
-      emitStructuredLog({
-        level: "info",
-        component: "stream",
-        durationMs: latencyMs,
-        message: "provider_circuit_released",
-        context: {
-          bucket: b.bucket,
-          previousState,
-          ewmaLatencyMs: b.ewmaLatencyMs
-        }
-      });
-    }
-  } else {
-    b.failureCount += 1;
-    b.consecutiveFailures += 1;
-    b.lastError = errorReason;
-    if (b.state === "half_open" || b.consecutiveFailures >= FAILURE_THRESHOLD2) {
-      const nextTrips = (b.tripCount || 0) + 1;
-      const isLiveBucket = b.bucket.endsWith(":live");
-      const baseCooldownMs = isLiveBucket ? LIVE_OPEN_COOLDOWN_MS : DEFAULT_OPEN_COOLDOWN_MS;
-      const maxCooldownMs = isLiveBucket ? LIVE_MAX_OPEN_COOLDOWN_MS : MAX_OPEN_COOLDOWN_MS;
-      const backoffMs = Math.min(
-        maxCooldownMs,
-        baseCooldownMs * Math.pow(2, Math.max(0, nextTrips - 1))
-      );
-      b.tripCount = nextTrips;
-      b.state = "open";
-      b.openUntil = now + backoffMs;
-      b.halfOpenProbing = false;
-      b.halfOpenStartedAt = void 0;
-      if (previousState !== "open") {
-        emitStructuredLog({
-          level: "warn",
-          component: "stream",
-          durationMs: latencyMs,
-          message: "provider_circuit_quarantined",
-          context: {
-            bucket: b.bucket,
-            previousState,
-            consecutiveFailures: b.consecutiveFailures,
-            tripCount: nextTrips,
-            backoffMs,
-            openUntil: b.openUntil,
-            reason: errorReason || "consecutive_failures"
-          }
-        });
-      }
-    }
-  }
-  return { ...b };
-}
-function tryAcquireHalfOpenProbe(b, now) {
-  if (b.state === "open") {
-    if (now < b.openUntil) return false;
-    b.state = "half_open";
-    b.halfOpenProbing = true;
-    b.halfOpenStartedAt = now;
-    emitStructuredLog({
-      level: "info",
-      component: "stream",
-      message: "provider_circuit_half_open_probe",
-      context: { bucket: b.bucket, lastError: b.lastError }
-    });
-    return true;
-  }
-  if (b.state === "half_open") {
-    const leaseExpired = b.halfOpenProbing && typeof b.halfOpenStartedAt === "number" && now - b.halfOpenStartedAt >= HALF_OPEN_LEASE_MS;
-    if (!b.halfOpenProbing || leaseExpired) {
-      b.halfOpenProbing = true;
-      b.halfOpenStartedAt = now;
-      return true;
-    }
-    return false;
-  }
-  return true;
-}
-function isProviderCircuitOpen(bucketName, now = Date.now()) {
-  const norm2 = String(bucketName || "default").trim().toLowerCase();
-  const b = circuitStore.get(norm2);
-  if (!b || b.state === "closed") return false;
-  return !tryAcquireHalfOpenProbe(b, now);
-}
-function canAttemptProvider(bucketName, now = Date.now()) {
-  const norm2 = String(bucketName || "default").trim().toLowerCase();
-  const b = circuitStore.get(norm2);
-  if (!b || b.state === "closed") return true;
-  return tryAcquireHalfOpenProbe(b, now);
-}
-function getThreeHourSlot(now = Date.now()) {
-  return Math.floor(new Date(now).getUTCHours() / 3);
-}
-function recordProviderModeOutcome(providerId, mode, success, latencyMs = 150, now = Date.now(), options) {
-  const normId = String(providerId || "default").trim().toLowerCase();
-  const hourSlot = getThreeHourSlot(now);
-  const key = `${normId}:${mode}:h${hourSlot}`;
-  let entry = historicalModeScores.get(key);
-  if (!entry) {
-    entry = {
-      providerId: normId,
-      mode,
-      hourSlot,
-      successCount: 0,
-      failureCount: 0,
-      ewmaLatencyMs: 180,
-      updatedAt: now
-    };
-    historicalModeScores.set(key, entry);
-  }
-  entry.updatedAt = now;
-  if (success) {
-    entry.successCount += 1;
-    if (latencyMs > 0) {
-      entry.ewmaLatencyMs = Math.round(entry.ewmaLatencyMs * 0.75 + latencyMs * 0.25);
-    }
-  } else {
-    entry.failureCount += 1;
-  }
-  if (!options?.skipCircuitUpdate) {
-    recordProviderOutcome(`${normId}:${mode}`, success, latencyMs, void 0, now);
-  }
-  return { ...entry };
-}
-function getProviderHistoricalScore(providerId, mode, now = Date.now()) {
-  const normId = String(providerId || "default").trim().toLowerCase();
-  if (isProviderCircuitOpen(`${normId}:${mode}`, now) || isProviderCircuitOpen(normId, now)) {
-    return 0;
-  }
-  const hourSlot = getThreeHourSlot(now);
-  const entry = historicalModeScores.get(`${normId}:${mode}:h${hourSlot}`);
-  if (!entry) return 75;
-  const total = entry.successCount + entry.failureCount;
-  if (total === 0) return 75;
-  const successRate = (entry.successCount + 1) / (total + 2);
-  const latencyPenalty = Math.min(35, Math.max(0, (entry.ewmaLatencyMs - 250) / 80));
-  return Math.max(5, Math.min(100, Math.round(successRate * 100 - latencyPenalty)));
-}
-function listProviderHistoricalScores(now = Date.now()) {
-  return Array.from(historicalModeScores.values()).map((entry) => ({
-    ...entry,
-    score: getProviderHistoricalScore(entry.providerId, entry.mode, now)
-  }));
-}
-var DEFAULT_OPEN_COOLDOWN_MS, MAX_OPEN_COOLDOWN_MS, LIVE_OPEN_COOLDOWN_MS, LIVE_MAX_OPEN_COOLDOWN_MS, HALF_OPEN_LEASE_MS, FAILURE_THRESHOLD2, EWMA_ALPHA, circuitStore, historicalModeScores;
-var init_providerCircuitBreaker = __esm({
-  "server/services/providerCircuitBreaker.ts"() {
-    init_logger();
-    DEFAULT_OPEN_COOLDOWN_MS = 5 * 60 * 1e3;
-    MAX_OPEN_COOLDOWN_MS = 15 * 60 * 1e3;
-    LIVE_OPEN_COOLDOWN_MS = 60 * 1e3;
-    LIVE_MAX_OPEN_COOLDOWN_MS = 3 * 60 * 1e3;
-    HALF_OPEN_LEASE_MS = 15e3;
-    FAILURE_THRESHOLD2 = 3;
-    EWMA_ALPHA = 0.25;
-    circuitStore = /* @__PURE__ */ new Map();
-    historicalModeScores = /* @__PURE__ */ new Map();
   }
 });
 
@@ -30437,9 +30910,9 @@ function buildSignalRecord(params) {
     priorityScore
   };
 }
-async function fetchStrmApiJson(path50, timeoutMs = 4500) {
-  const sep = path50.includes("?") ? "&" : "?";
-  const url = `${STRM_API_BASE}/${path50}${sep}t=${buildCacheBusterTs()}`;
+async function fetchStrmApiJson(path49, timeoutMs = 4500) {
+  const sep = path49.includes("?") ? "&" : "?";
+  const url = `${STRM_API_BASE}/${path49}${sep}t=${buildCacheBusterTs()}`;
   const reqHeaders = {
     "User-Agent": CHROME_UA2,
     Origin: "https://futbolvivo.tv",
@@ -30458,7 +30931,7 @@ async function fetchStrmApiJson(path50, timeoutMs = 4500) {
       raw = await res.text();
     }
   } catch (err) {
-    logger.debug({ path: path50, err: err?.message }, "futbolvivo_api_native_fetch_error");
+    logger.debug({ path: path49, err: err?.message }, "futbolvivo_api_native_fetch_error");
   }
   if (!raw) {
     try {
@@ -30466,20 +30939,20 @@ async function fetchStrmApiJson(path50, timeoutMs = 4500) {
       raw = curlRes.text;
     } catch (curlErr) {
       logger.warn(
-        { path: path50, httpStatus: lastStatus, err: curlErr?.message },
+        { path: path49, httpStatus: lastStatus, err: curlErr?.message },
         "futbolvivo_api_fetch_failed"
       );
       return null;
     }
   }
   if (!raw || !raw.trim()) {
-    logger.warn({ path: path50, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
+    logger.warn({ path: path49, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
     return null;
   }
   const parsed = decryptFutbolVivoPayload(raw.trim());
   if (!parsed) {
     logger.warn(
-      { path: path50, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
+      { path: path49, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
       "futbolvivo_api_decrypt_failed"
     );
   }
@@ -35592,6 +36065,8 @@ function clearProviderRuntimeStateForTest() {
   providerCooldownMap.clear();
   serverCatalogCache.clear();
   inFlightSyncMap.clear();
+  inFlightLiveSyncMap.clear();
+  warmLiveSportsIndexCache = null;
   seriesInfoCache.clear();
   vodCodecProbeCache.clear();
   opaqueSubPlaylistCache2.clear();
@@ -38633,6 +39108,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       cachedCodecProbe ? isCodecProbeMseIncompatible(cachedCodecProbe) : cachedHealthProbe?.mseIncompatible
     );
     const recordSuccess = (manifest, resolvedProviderId) => {
+      staleLiveManifestCache.set(cacheKey, manifest);
       brokenLiveStreamCache.delete(streamKey);
       probeSkippedActiveViewerSet.delete(streamKey);
       if (liveHealthProbeCache.get(streamKey)?.ok === false) liveHealthProbeCache.delete(streamKey);
@@ -38799,7 +39275,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       const hedgeReserveMs = reserveForCrossProviderFallback && totalBudgetSpanMs >= 1e4 ? 4500 : reserveForCrossProviderFallback && totalBudgetSpanMs >= 5e3 ? Math.min(2300, Math.floor(totalBudgetSpanMs * 0.35)) : 250;
       const hedgeDeadline = resolveDeadline - hedgeReserveMs;
       const hedgeTotalTimeoutMs = remainingManifestBudgetMs(hedgeDeadline, Date.now(), 900);
-      const perAttemptCapMs = Math.min(3900, hedgeTotalTimeoutMs);
+      const perAttemptCapMs = Math.min(6500, hedgeTotalTimeoutMs);
       const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
       const raceResult = hedgeTotalTimeoutMs > 0 ? await raceHedgedCandidates(
         distinctHedgeCandidates.length,
@@ -39304,6 +39780,16 @@ ${loaded.text}`)) {
       }
     }
     const isTransientTimeoutOnly = !sawConfirmedOfflineStatus && !sawGlobalProvider512 && lastHttpStatus === 0 && (lastFailureReason === "timeout" || lastFailureReason === "budget_timeout");
+    if (!isTestEnv2 && allowDvbTranscode && !isBackgroundProbe && !manualSelection && !sawConfirmedOfflineStatus && !sawGlobalProvider512 && isTransientTimeoutOnly) {
+      const staleManifest = staleLiveManifestCache.get(cacheKey);
+      if (staleManifest) {
+        logger.warn(
+          { providerId: provider.id, streamId: cleanId, reason: lastFailureReason, elapsedMs: Math.max(1, Date.now() - startedAt) },
+          "provider_live_serving_stale_manifest"
+        );
+        return staleManifest;
+      }
+    }
     const shouldQuarantineBrokenStream = (() => {
       if (sawConfirmedOfflineStatus || sawGlobalProvider512) return true;
       if (lastHttpStatus >= 400) return true;
@@ -39556,7 +40042,7 @@ async function serveProviderSegment(req, res, tokenWithExt, reqId, options) {
         const oldTail = entry.rawUrl.split("/").pop() || "";
         await resolveProviderLiveManifest(entry.providerId, entry.streamId, "", {
           allowDvbTranscode: true,
-          maxBudgetMs: 3800
+          maxBudgetMs: 6500
         }).catch(() => null);
         const refreshedSegs = latestProviderStreamSegmentsMap.get(`${entry.providerId}:${entry.streamId}`) || [];
         const matchedFresh = oldTail && refreshedSegs.find((s) => s.rawUrl.endsWith(`/${oldTail}`)) || refreshedSegs[refreshedSegs.length - 1];
@@ -40874,7 +41360,7 @@ async function probeProviderLiveHealthOnce(providerId, streamId, foreground = fa
     };
   }
 }
-var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, providerAccountInfo, providerHealthFlights, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, transientLiveTimeoutCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, warmCatalogTitleIndexMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, subPlaylistWindow, segmentWindow, activeVodFfmpegKills;
+var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, providerAccountInfo, providerHealthFlights, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, transientLiveTimeoutCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, staleLiveManifestCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, warmCatalogTitleIndexMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, subPlaylistWindow, segmentWindow, activeVodFfmpegKills;
 var init_xtreamMultiProviderService = __esm({
   "server/services/providers/xtreamMultiProviderService.ts"() {
     init_providerSessionMemo();
@@ -41047,6 +41533,7 @@ var init_xtreamMultiProviderService = __esm({
     opaqueSubPlaylistCache2 = new LruTtlCache(1200, 10 * 60 * 1e3);
     opaqueSegmentCache2 = new LruTtlCache(3500, 5 * 60 * 1e3);
     liveManifestResponseCache = new LruTtlCache(400, 5500);
+    staleLiveManifestCache = new LruTtlCache(400, 35e3);
     inFlightLiveManifestMap = /* @__PURE__ */ new Map();
     providerLiveProtoPreference = /* @__PURE__ */ new Map();
     prefetchedProviderSegmentCache = new LruTtlCache(
@@ -41739,14 +42226,14 @@ function parseTurboRoutes(raw) {
       if (!["http:", "https:"].includes(source.protocol) || source.username || source.password || source.hash) {
         continue;
       }
-      const path50 = safeTurboPath(gatewayPath);
-      if (!path50 || path50.startsWith("/hls/") || path50.startsWith("/cvs/")) continue;
+      const path49 = safeTurboPath(gatewayPath);
+      if (!path49 || path49.startsWith("/hls/") || path49.startsWith("/cvs/")) continue;
       const typedKind = kind;
-      const id = createHash2("sha256").update(sourceUrl + "\0" + path50 + "\0" + typedKind).digest("hex").slice(0, 32);
+      const id = createHash2("sha256").update(sourceUrl + "\0" + path49 + "\0" + typedKind).digest("hex").slice(0, 32);
       result.set(sourceUrl, {
         id,
         sourceUrl,
-        gatewayPath: path50,
+        gatewayPath: path49,
         kind: typedKind,
         audience: "public-authorized",
         ...rec.preferDirect === true ? { preferDirect: true } : {}
@@ -41760,8 +42247,8 @@ function parseTurboRoutes(raw) {
 function isTurboHls(route) {
   return route.kind === "live-hls" || route.kind === "vod-hls";
 }
-function sealTurboTicket(key, route, path50, now = Date.now(), initial = false) {
-  const safe = safeTurboPath(path50);
+function sealTurboTicket(key, route, path49, now = Date.now(), initial = false) {
+  const safe = safeTurboPath(path49);
   if (!safe || key.length !== 32) throw new Error("Invalid gateway ticket");
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -41788,11 +42275,11 @@ function openTurboTicket(key, raw, now = Date.now()) {
     return null;
   }
 }
-function rewriteTurboManifest(text3, path50, makeUrl) {
-  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path50)) {
+function rewriteTurboManifest(text3, path49, makeUrl) {
+  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path49)) {
     throw new Error("Invalid HLS");
   }
-  const base2 = GATEWAY + path50;
+  const base2 = GATEWAY + path49;
   const rewrite = (value) => {
     if (value.includes("{$")) throw new Error("Unsupported HLS variable");
     if (isTuliproxCustomVideoPath(value, base2)) throw new Error("Custom error video");
@@ -41825,12 +42312,12 @@ function parseAttr(line, name) {
   const bare = new RegExp(`(?:^|[:,])${name}=([^,\\s]+)`, "i").exec(line);
   return bare ? bare[1] : null;
 }
-function parseTurboMasterPlaylist(text3, path50) {
+function parseTurboMasterPlaylist(text3, path49) {
   const lines = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines[0] !== "#EXTM3U") {
     return { isMaster: false, variants: [], renditions: [], unsupportedReason: "Invalid HLS" };
   }
-  const base2 = GATEWAY + path50;
+  const base2 = GATEWAY + path49;
   const variants = [];
   const renditions = [];
   let pendingStreamInf = null;
@@ -41850,7 +42337,7 @@ function parseTurboMasterPlaylist(text3, path50) {
       let safeRenditionPath = null;
       if (uriRaw) {
         safeRenditionPath = safeTurboPath(uriRaw, base2);
-        if (!safeRenditionPath || safeRenditionPath === path50) {
+        if (!safeRenditionPath || safeRenditionPath === path49) {
           return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
         }
       }
@@ -41888,7 +42375,7 @@ function parseTurboMasterPlaylist(text3, path50) {
         continue;
       }
       const target = safeTurboPath(line, base2);
-      if (!target || target === path50) {
+      if (!target || target === path49) {
         return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
       }
       const bw = Number(parseAttr(pendingStreamInf, "BANDWIDTH") || 0);
@@ -41914,7 +42401,7 @@ function parseTurboMasterPlaylist(text3, path50) {
   }
   return { isMaster: true, variants, renditions };
 }
-function inspectTurboMediaPlaylist(text3, path50) {
+function inspectTurboMediaPlaylist(text3, path49) {
   const lines = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invalid = {
     valid: false,
@@ -41928,7 +42415,7 @@ function inspectTurboMediaPlaylist(text3, path50) {
     targetDurationSec: null
   };
   if (lines[0] !== "#EXTM3U") return invalid;
-  const base2 = path50 ? GATEWAY + path50 : null;
+  const base2 = path49 ? GATEWAY + path49 : null;
   let pending = false;
   let segments = 0;
   let isVod = false;
@@ -43995,8 +44482,8 @@ function recordFailure(error) {
     if (process.env.NODE_ENV !== "production") console.warn("[TurboStream]", reason, "count", count);
   }
 }
-async function fetchGateway(path50, options) {
-  const url = TURBO_GATEWAY_ORIGIN + path50;
+async function fetchGateway(path49, options) {
+  const url = TURBO_GATEWAY_ORIGIN + path49;
   const headers = {
     "Accept-Encoding": "identity",
     ...options.range ? { Range: options.range } : {}
@@ -44077,17 +44564,17 @@ function sendHlsManifestResponse(req, res, payload) {
   }
   res.status(200).send(payload.body);
 }
-function masterCacheScopeKey(route, path50) {
-  return `master:${route.id}:${publicPrefix()}:${path50}`;
+function masterCacheScopeKey(route, path49) {
+  return `master:${route.id}:${publicPrefix()}:${path49}`;
 }
-function manifestCacheScopeKey(route, path50) {
-  return `m:${route.id}:${publicPrefix()}:${path50}`;
+function manifestCacheScopeKey(route, path49) {
+  return `m:${route.id}:${publicPrefix()}:${path49}`;
 }
-function initSegmentCacheScopeKey(route, path50) {
-  return `init:${route.id}:${path50}`;
+function initSegmentCacheScopeKey(route, path49) {
+  return `init:${route.id}:${path49}`;
 }
-function probeDedupeKey(route, path50) {
-  return `probe:${route.id}:${path50}`;
+function probeDedupeKey(route, path49) {
+  return `probe:${route.id}:${path49}`;
 }
 async function readBoundedBytes(response, limit, oversizeError) {
   const declaredLen = parseStrictContentLength(response.headers.get("content-length"));
@@ -44280,7 +44767,7 @@ async function loadValidatedMediaPlaylist(key, route, childPath, signal, timeout
     firstSegmentPath: entry.meta?.firstSegmentPath ?? null
   };
 }
-async function loadQualifiedInitialHls(key, route, path50, signal, allowCache) {
+async function loadQualifiedInitialHls(key, route, path49, signal, allowCache) {
   const fetchAndQualify = async (leaderSignal) => {
     const entryCtrl = new AbortController();
     const onLeaderAbort = () => entryCtrl.abort();
@@ -44294,17 +44781,17 @@ async function loadQualifiedInitialHls(key, route, path50, signal, allowCache) {
     entryTimer.unref?.();
     let upstream;
     try {
-      upstream = await fetchGateway(path50, { method: "GET", signal: entryCtrl.signal });
+      upstream = await fetchGateway(path49, { method: "GET", signal: entryCtrl.signal });
       if (!upstream.ok) throw new Error("Gateway HTTP " + upstream.status);
       const body = await readManifest(upstream);
       const now = Date.now();
       const ticketExpiresAt = now + TICKET_LIFETIME_MS;
       const rewrittenText = rewriteTurboManifest(
         body,
-        path50,
+        path49,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child, now)
       );
-      const master = parseTurboMasterPlaylist(body, path50);
+      const master = parseTurboMasterPlaylist(body, path49);
       if (master.unsupportedReason) {
         throw new Error(master.unsupportedReason);
       }
@@ -44333,7 +44820,7 @@ async function loadQualifiedInitialHls(key, route, path50, signal, allowCache) {
           ttlMs: ttlMs2
         };
       }
-      const timeline = inspectTurboMediaPlaylist(body, path50);
+      const timeline = inspectTurboMediaPlaylist(body, path49);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       if (timeline.initMapPath) {
         await probeInitialMediaSegment(route, timeline.initMapPath, true, leaderSignal);
@@ -44368,7 +44855,7 @@ async function loadQualifiedInitialHls(key, route, path50, signal, allowCache) {
     const direct = await fetchAndQualify(signal);
     return { rewritten: direct.body, cacheState: "miss" };
   }
-  const cacheKey = masterCacheScopeKey(route, path50);
+  const cacheKey = masterCacheScopeKey(route, path49);
   const { entry, cacheState } = await turboCache.getOrLoad(cacheKey, fetchAndQualify, { signal });
   return { rewritten: entry.body, cacheState };
 }
@@ -44453,9 +44940,9 @@ function createPrefixedReadable(firstChunk, reader, doneAfterProbe) {
     }
   });
 }
-async function deliver(req, res, route, path50, initial) {
+async function deliver(req, res, route, path49, initial) {
   const key = KEY;
-  if (!key || safeTurboPath(path50) !== path50) throw new Error("Gateway unavailable");
+  if (!key || safeTurboPath(path49) !== path49) throw new Error("Gateway unavailable");
   if (active2 >= MAX_IN_FLIGHT) throw new Error("Gateway capacity");
   const rangeRaw = typeof req.headers.range === "string" ? req.headers.range.trim() : "";
   let parsedRange = null;
@@ -44464,7 +44951,7 @@ async function deliver(req, res, route, path50, initial) {
     if (!parsedRange.valid) throw new Error("Unsupported range");
   }
   const startedAt = performance.now();
-  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path50);
+  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path49);
   const isInitialHls = initial && isTurboHls(route);
   const isManifestRequest = isInitialHls || isManifestPath;
   const allowCache = isCacheablePublicRequest(req, route, isManifestRequest);
@@ -44484,7 +44971,7 @@ async function deliver(req, res, route, path50, initial) {
       const { rewritten, cacheState } = await loadQualifiedInitialHls(
         key,
         route,
-        path50,
+        path49,
         ctrl2.signal,
         allowCache
       );
@@ -44517,7 +45004,7 @@ async function deliver(req, res, route, path50, initial) {
       const { rewritten, cacheState } = await loadValidatedMediaPlaylist(
         key,
         route,
-        path50,
+        path49,
         ctrl2.signal,
         CHILD_MANIFEST_TIMEOUT_MS,
         allowCache
@@ -44538,7 +45025,7 @@ async function deliver(req, res, route, path50, initial) {
     }
   }
   if (!initial && !isManifestPath && allowCache) {
-    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path50));
+    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path49));
     if (cachedInit) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
@@ -44574,7 +45061,7 @@ async function deliver(req, res, route, path50, initial) {
   };
   active2++;
   try {
-    upstream = await fetchGateway(path50, {
+    upstream = await fetchGateway(path49, {
       method: req.method === "HEAD" ? "HEAD" : "GET",
       signal: ctrl.signal,
       range: rangeRaw || void 0
@@ -44607,11 +45094,11 @@ async function deliver(req, res, route, path50, initial) {
         throw new Error("Unsupported manifest request");
       }
       const body = await readManifest(upstream);
-      const timeline = inspectTurboMediaPlaylist(body, path50);
+      const timeline = inspectTurboMediaPlaylist(body, path49);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       const rewritten = rewriteTurboManifest(
         body,
-        path50,
+        path49,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child)
       );
       if (ctrl.signal.aborted || res.destroyed) throw new Error("Closed");
@@ -45876,6 +46363,62 @@ var init_vodManifestManager = __esm({
   }
 });
 
+// server/routes/proxies/embedRangeSupport.ts
+function parseRangeHeader(rangeHeader) {
+  if (rangeHeader === void 0 || rangeHeader === null) return null;
+  const raw = String(rangeHeader).trim();
+  if (!raw) return null;
+  const m = /^bytes=([^,]+)$/i.exec(raw);
+  if (!m) return { kind: "invalid" };
+  const spec = m[1].trim();
+  const closed = /^(\d*)-(\d*)$/.exec(spec);
+  if (!closed) return { kind: "invalid" };
+  const [, startStr, endStr] = closed;
+  if (!startStr && !endStr) return { kind: "invalid" };
+  if (!startStr) {
+    const suffixLength = Number(endStr);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return { kind: "invalid" };
+    return { kind: "suffix", suffixLength };
+  }
+  const start = Number(startStr);
+  if (!Number.isSafeInteger(start) || start < 0) return { kind: "invalid" };
+  if (!endStr) {
+    return { kind: "open", start };
+  }
+  const end = Number(endStr);
+  if (!Number.isSafeInteger(end) || end < start) return { kind: "invalid" };
+  return { kind: "closed", start, end };
+}
+function resolveEmbedRangeInterval(parsed, totalSize) {
+  if (parsed.kind === "open") {
+    if (totalSize !== null && parsed.start >= totalSize) return null;
+    if (totalSize === null) return { start: parsed.start, end: parsed.start };
+    return { start: parsed.start, end: totalSize - 1 };
+  }
+  if (parsed.kind === "closed") {
+    if (totalSize !== null && parsed.start >= totalSize) return null;
+    const end = totalSize === null ? parsed.end : Math.min(parsed.end, totalSize - 1);
+    if (end < parsed.start) return null;
+    return { start: parsed.start, end };
+  }
+  if (parsed.kind === "suffix") {
+    if (totalSize === null || totalSize === 0) return null;
+    const start = Math.max(0, totalSize - parsed.suffixLength);
+    return { start, end: totalSize - 1 };
+  }
+  return null;
+}
+function buildContentRangeHeader(start, end, total) {
+  return `bytes ${start}-${end}/${total === null ? "*" : total}`;
+}
+function buildUnsatisfiableContentRangeHeader(total) {
+  return `bytes */${total === null ? "*" : total}`;
+}
+var init_embedRangeSupport = __esm({
+  "server/routes/proxies/embedRangeSupport.ts"() {
+  }
+});
+
 // server/routes/proxies/embedProxyRoutes.ts
 import express from "express";
 import { Readable as Readable3 } from "stream";
@@ -46131,6 +46674,13 @@ function registerEmbedProxyRoutes(app2) {
         return res.status(403).send("Forbidden target host");
       }
       runtimeMetrics.recordMediaRequest("embed");
+      const clientRangeParsed = parseRangeHeader(req.headers.range);
+      if (clientRangeParsed?.kind === "invalid") {
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader("Content-Range", buildUnsatisfiableContentRangeHeader(null));
+        res.setHeader("Accept-Ranges", "bytes");
+        return res.status(416).end();
+      }
       try {
         const parsedTarget = new URL(targetUrl);
         const refererHeader = explicitReferer || (/(\.|^)videm\.buzz$/i.test(parsedTarget.hostname) ? "https://vidsrc.buzz/" : parsedTarget.origin + "/");
@@ -46194,6 +46744,51 @@ function registerEmbedProxyRoutes(app2) {
           Accept: "*/*",
           Referer: refererHeader
         };
+        const wantsMediaRange = Boolean(
+          clientRangeParsed && clientRangeParsed.kind !== "absent" && req.method === "GET"
+        ) && /\.(mp4|m4v|m4s|mkv|webm|mov|ts)(\?|$)/i.test(targetUrl);
+        if (wantsMediaRange) {
+          const rangeHeaderRaw = String(req.headers.range || "").trim();
+          const mediaHeaders = { ...getHeaders, Range: rangeHeaderRaw };
+          const abortCtrl2 = new AbortController();
+          const onClientClose2 = () => {
+            if (!res.writableEnded) abortCtrl2.abort();
+          };
+          req.once("close", onClientClose2);
+          res.once("finish", () => req.off("close", onClientClose2));
+          try {
+            const mediaUp = await streamingFetch(targetUrl, {
+              method: "GET",
+              headers: mediaHeaders,
+              timeoutMs: 15e3,
+              signal: abortCtrl2.signal
+            });
+            if ((mediaUp.status === 206 || mediaUp.status === 200) && mediaUp.body) {
+              applyProxyCorsHeaders(res, reqId);
+              res.status(mediaUp.status);
+              const upCt = mediaUp.headers.get("content-type");
+              if (upCt) res.setHeader("Content-Type", upCt);
+              const upCl = mediaUp.headers.get("content-length");
+              if (upCl) res.setHeader("Content-Length", upCl);
+              const upCr = mediaUp.headers.get("content-range");
+              if (upCr) res.setHeader("Content-Range", upCr);
+              res.setHeader(
+                "Accept-Ranges",
+                mediaUp.headers.get("accept-ranges") || "bytes"
+              );
+              res.setHeader("Cache-Control", "no-store");
+              const mediaStream = Readable3.fromWeb(mediaUp.body);
+              mediaStream.on("error", () => {
+                if (!res.writableEnded) res.end();
+              });
+              mediaStream.pipe(res);
+              return;
+            }
+            void mediaUp.body?.cancel?.().catch(() => {
+            });
+          } catch {
+          }
+        }
         let bodyBuf = Buffer.alloc(0);
         let upstreamStatus = 0;
         let effectiveUrl = targetUrl;
@@ -46219,10 +46814,33 @@ function registerEmbedProxyRoutes(app2) {
         if (req.method === "HEAD" && upstreamStatus >= 200 && upstreamStatus < 400) {
           applyProxyCorsHeaders(res, reqId);
           if (upstreamCt) res.setHeader("Content-Type", upstreamCt);
+          if (req.headers.range) {
+            const parsedRange = parseRangeHeader(req.headers.range);
+            const total = bodyBuf.length;
+            const interval = parsedRange && parsedRange.kind !== "invalid" && parsedRange.kind !== "absent" ? resolveEmbedRangeInterval(parsedRange, total) : null;
+            if (interval) {
+              const slice = bodyBuf.subarray(interval.start, interval.end + 1);
+              applyProxyCorsHeaders(res, reqId);
+              res.status(206);
+              res.setHeader("Content-Range", buildContentRangeHeader(interval.start, interval.end, total));
+              res.setHeader("Content-Length", String(slice.length));
+              res.setHeader("Accept-Ranges", "bytes");
+              return res.end(slice);
+            }
+            if (parsedRange && parsedRange.kind !== "absent") {
+              res.setHeader("Content-Range", buildUnsatisfiableContentRangeHeader(total));
+              res.setHeader("Accept-Ranges", "bytes");
+              return res.status(416).end();
+            }
+          }
           return res.status(upstreamStatus).end();
         }
+        const fallbackHeaders = { ...getHeaders };
+        if (clientRangeParsed && clientRangeParsed.kind !== "absent") {
+          delete fallbackHeaders["Range"];
+        }
         if (!bodyBuf.length && req.method !== "HEAD") {
-          const fb = await curlGetBufferWithStatus(targetUrl, getHeaders, 7).catch(() => ({
+          const fb = await curlGetBufferWithStatus(targetUrl, fallbackHeaders, 7).catch(() => ({
             buf: Buffer.alloc(0),
             status: 502
           }));
@@ -46230,7 +46848,7 @@ function registerEmbedProxyRoutes(app2) {
             bodyBuf = fb.buf;
             upstreamStatus = fb.status;
           } else {
-            const txtFb = await curlGetText(targetUrl, getHeaders, 7, true).catch(() => ({
+            const txtFb = await curlGetText(targetUrl, fallbackHeaders, 7, true).catch(() => ({
               text: "",
               effectiveUrl: targetUrl
             }));
@@ -46244,6 +46862,24 @@ function registerEmbedProxyRoutes(app2) {
         if (!bodyBuf.length) {
           applyProxyCorsHeaders(res, reqId);
           return res.status(upstreamStatus >= 400 ? upstreamStatus : 502).send("Upstream error");
+        }
+        if (req.method === "GET" && clientRangeParsed && clientRangeParsed.kind !== "absent") {
+          const total = bodyBuf.length;
+          const interval = resolveEmbedRangeInterval(clientRangeParsed, total);
+          if (interval) {
+            const slice = bodyBuf.subarray(interval.start, interval.end + 1);
+            applyProxyCorsHeaders(res, reqId);
+            res.status(206);
+            res.setHeader("Content-Range", buildContentRangeHeader(interval.start, interval.end, total));
+            res.setHeader("Content-Length", String(slice.length));
+            res.setHeader("Accept-Ranges", "bytes");
+            res.setHeader("Cache-Control", "no-store");
+            return res.end(slice);
+          }
+          applyProxyCorsHeaders(res, reqId);
+          res.setHeader("Content-Range", buildUnsatisfiableContentRangeHeader(total));
+          res.setHeader("Accept-Ranges", "bytes");
+          return res.status(416).end();
         }
         const headSnippet = bodyBuf.subarray(0, 512).toString("utf8");
         if (headSnippet.includes("#EXTM3U")) {
@@ -46278,6 +46914,7 @@ var init_embedProxyRoutes = __esm({
     init_httpHelpers();
     init_proxyUtils();
     init_runtimeMetricsCollector();
+    init_embedRangeSupport();
     SAFE_IMAGE_CONTENT_TYPES = /* @__PURE__ */ new Set([
       "image/jpeg",
       "image/jpg",
@@ -47815,24 +48452,7 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
           const reader = res.body.getReader();
           const chunks = [];
           let totalBytes = 0;
-          const chunkIdleLimitMs = Math.min(1e4, segTimeoutMs);
-          let chunkStallTimer = null;
-          const clearChunkStallTimer = () => {
-            if (chunkStallTimer) {
-              clearTimeout(chunkStallTimer);
-              chunkStallTimer = null;
-            }
-          };
-          const armChunkStallTimer = () => {
-            clearChunkStallTimer();
-            chunkStallTimer = setTimeout(() => {
-              chunkStallTimer = null;
-              prefetchCtrl.abort();
-            }, chunkIdleLimitMs);
-            chunkStallTimer.unref?.();
-          };
           try {
-            armChunkStallTimer();
             while (true) {
               if (options?.signal?.aborted || prefetchCtrl.signal.aborted) {
                 await reader.cancel().catch(() => {
@@ -47841,7 +48461,6 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
               }
               const { done, value } = await reader.read();
               if (done) break;
-              armChunkStallTimer();
               if (!value || value.byteLength === 0) continue;
               totalBytes += value.byteLength;
               if (totalBytes > MAX_PREFETCH_SEGMENT_BYTES) {
@@ -47857,8 +48476,6 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
             });
             chunks.length = 0;
             totalBytes = 0;
-          } finally {
-            clearChunkStallTimer();
           }
           if (!options?.signal?.aborted && !prefetchCtrl.signal.aborted && totalBytes > 0 && totalBytes <= MAX_PREFETCH_SEGMENT_BYTES && (cl === 0 || cl === totalBytes)) {
             recordVodHostThroughput(targetUrl, totalBytes, Math.max(1, Date.now() - dlStartedAt));
@@ -48516,6 +49133,10 @@ function createHlsProxyHandler(getPublicOrigin2) {
       return;
     }
     const reqTraceId = typeof req.headers["x-riffan-trace-id"] === "string" ? req.headers["x-riffan-trace-id"] : void 0;
+    hlsHealthWatchdog.track(targetUrl);
+    res.once("finish", () => {
+      hlsHealthWatchdog.touch(targetUrl);
+    });
     res.once("finish", () => {
       const totalMs = Math.max(0, Date.now() - reqStartedMs);
       const routeMode = String(res.getHeader("X-Riffan-Media-Route") || "legacy").toLowerCase();
@@ -48953,6 +49574,7 @@ var init_hlsProxyHandler = __esm({
     init_domainHeaderProfiles();
     init_hostTrafficController();
     init_lruCache2();
+    init_hlsHealthWatchdog();
     init_spainVpnGatewayService();
     init_livePlaylistSequence();
     PROMO_TRAP_MANIFEST_RE2 = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
@@ -49623,9 +50245,9 @@ async function handleTsProxy(req, res) {
   const isLiveSportsStreamHost = /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
     targetUrl
   );
-  const allowSegmentStealth = !isInitialByteZeroRangeProbe;
+  const allowSegmentStealth = !isUrlMp4 && !isInitialByteZeroRangeProbe;
   const segHdrTimeoutMs = !replayChannelId && !isLiveSportsStreamHost ? 14e3 : 1e4;
-  const segAbortBudgetMs = segHdrTimeoutMs;
+  const segAbortBudgetMs = allowSegmentStealth && !replayChannelId && !isLiveSportsStreamHost ? 28e3 : segHdrTimeoutMs;
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
   const hdrTimer = setTimeout(() => hdrCtrl.abort(), segAbortBudgetMs);
@@ -49973,7 +50595,6 @@ async function handleTsProxy(req, res) {
         streamIdleTimer = null;
       }
     };
-    const idleReadLimitMs = isUrlMp4 ? 3e4 : 15e3;
     const armIdleTimer = () => {
       if (isPausedForBackpressure) return;
       clearIdleTimer();
@@ -49992,7 +50613,7 @@ async function handleTsProxy(req, res) {
           recordVodHostOutcome(targetUrl, false, Math.max(1, Date.now() - reqStartedMs));
         }
         nodeStream.destroy();
-      }, idleReadLimitMs);
+      }, 3e4);
       streamIdleTimer.unref?.();
     };
     armIdleTimer();
@@ -55025,7 +55646,17 @@ function buildWebViewMainActivityDex(launchUrl) {
   const BUILD_VER_CLS = "Landroid/os/Build$VERSION;";
   const STR_ARR_CLS = "[Ljava/lang/String;";
   const BACK_JS_URL = "javascript:window.__riffanAndroidBackPress&&window.__riffanAndroidBackPress()";
+  const mobile = launchUrl.includes("platform=android&");
+  const packageManager = "Landroid/content/pm/PackageManager;";
+  const pipFeature = "android.software.picture_in_picture";
+  const marker = " NaimCineMobile RiffanAutoPip/1";
+  const armCommand = "__riffan_auto_pip__";
   const methodSpecs = [
+    { cls: SUPER_CLS, name: "onUserLeaveHint", ret: "V", params: [] },
+    { cls: MAIN_CLS, name: "onUserLeaveHint", ret: "V", params: [] },
+    { cls: SUPER_CLS, name: "getPackageManager", ret: packageManager, params: [] },
+    { cls: packageManager, name: "hasSystemFeature", ret: "Z", params: ["Ljava/lang/String;"] },
+    { cls: "Ljava/lang/String;", name: "concat", ret: "Ljava/lang/String;", params: ["Ljava/lang/String;"] },
     { cls: SUPER_CLS, name: "<init>", ret: "V", params: [] },
     { cls: SUPER_CLS, name: "onCreate", ret: "V", params: ["Landroid/os/Bundle;"] },
     { cls: SUPER_CLS, name: "getWindow", ret: "Landroid/view/Window;", params: [] },
@@ -55110,6 +55741,7 @@ function buildWebViewMainActivityDex(launchUrl) {
     { cls: MAIN_CLS, name: "onCreate", ret: "V", params: ["Landroid/os/Bundle;"] }
   ];
   const rawFieldSpecs = [
+    { cls: MAIN_CLS, type: "Z", name: "autoPip" },
     { cls: MAIN_CLS, type: WEBVIEW_CLS, name: "webView" },
     { cls: CHROME_CLS, type: MAIN_CLS, name: "activity" },
     { cls: CHROME_CLS, type: DIALOG_CLS, name: "popupDialog" },
@@ -55135,6 +55767,10 @@ function buildWebViewMainActivityDex(launchUrl) {
   ]);
   const stringSet = /* @__PURE__ */ new Set([
     launchUrl,
+    pipFeature,
+    armCommand,
+    marker,
+    "1",
     BACK_JS_URL,
     "__riffan_pip__",
     "__riffan_exit__",
@@ -55237,6 +55873,7 @@ function buildWebViewMainActivityDex(launchUrl) {
     const r3 = regs[3] ?? 0;
     emitU16(arr, r0 | r1 << 4 | r2 << 8 | r3 << 12);
   };
+  const autoPipField = fId(MAIN_CLS, "autoPip");
   const mainWebViewFieldIdx = fId(MAIN_CLS, "webView");
   const chromeActivityFieldIdx = fId(CHROME_CLS, "activity");
   const chromePopupDialogFieldIdx = fId(CHROME_CLS, "popupDialog");
@@ -55282,6 +55919,11 @@ function buildWebViewMainActivityDex(launchUrl) {
     [1, 2, 3]
   );
   emitU16(configInsns, 268);
+  if (mobile) {
+    configInsns.push(538, strIdx.get(marker));
+    invoke35c(configInsns, 110, mId("Ljava/lang/String;", "concat", "Ljava/lang/String;", ["Ljava/lang/String;"]), [1, 2]);
+    configInsns.push(268);
+  }
   invoke35c(configInsns, 110, mId(WEBSETTINGS_CLS, "setUserAgentString", "V", ["Ljava/lang/String;"]), [0, 1]);
   const skipUaTargetIdx = configInsns.length;
   configInsns[ifNullUaIdx + 1] = skipUaTargetIdx - ifNullUaIdx & 65535;
@@ -55351,6 +55993,27 @@ function buildWebViewMainActivityDex(launchUrl) {
   const grantedTargetIdx = onCreateInsns.length;
   onCreateInsns[ifGrantedIdx + 1] = grantedTargetIdx - ifGrantedIdx & 65535;
   emitU16(onCreateInsns, 14);
+  const leave = [];
+  invoke35c(leave, 111, mId(SUPER_CLS, "onUserLeaveHint", "V"), [2]);
+  if (mobile) {
+    let skipIf = function(op) {
+      exits.push(leave.length);
+      leave.push(op, 0);
+    };
+    const exits = [];
+    leave.push(8277, autoPipField);
+    skipIf(56);
+    leave.push(96, sdkIntFieldIdx, 275, 26);
+    skipIf(4148);
+    invoke35c(leave, 110, mId(SUPER_CLS, "getPackageManager", packageManager), [2]);
+    leave.push(12, 282, strIdx.get(pipFeature));
+    invoke35c(leave, 110, mId(packageManager, "hasSystemFeature", "Z", ["Ljava/lang/String;"]), [0, 1]);
+    leave.push(10);
+    skipIf(56);
+    invoke35c(leave, 110, mId(SUPER_CLS, "enterPictureInPictureMode", "V"), [2]);
+    for (const pos of exits) leave[pos + 1] = leave.length - pos;
+  }
+  leave.push(14);
   const onBackPressedInsns = [];
   emitU16(onBackPressedInsns, 8276);
   emitU16(onBackPressedInsns, mainWebViewFieldIdx);
@@ -55462,6 +56125,25 @@ function buildWebViewMainActivityDex(launchUrl) {
   const ifNullMsgIdx = chromePromptInsns.length;
   emitU16(chromePromptInsns, 1336);
   emitU16(chromePromptInsns, 0);
+  if (mobile) {
+    const code = chromePromptInsns;
+    const equals = mId("Ljava/lang/String;", "equals", "Z", ["Ljava/lang/Object;"]);
+    code.push(26, strIdx.get(armCommand));
+    invoke35c(code, 110, equals, [0, 5]);
+    code.push(10);
+    const notArm = code.length;
+    code.push(56, 0, 8276, chromeActivityFieldIdx);
+    const noActivity = code.length;
+    code.push(56, 0, 340, mainWebViewFieldIdx);
+    const otherWindow = code.length;
+    code.push(12595, 0, 282, strIdx.get("1"));
+    invoke35c(code, 110, equals, [1, 6]);
+    code.push(266, 348, autoPipField);
+    code.push(26, strIdx.get("ok"));
+    invoke35c(code, 110, mId(PROMPT_RES_CLS, "confirm", "V", ["Ljava/lang/String;"]), [7, 0]);
+    code.push(4114, 15);
+    for (const pos of [notArm, noActivity, otherWindow]) code[pos + 1] = code.length - pos;
+  }
   emitU16(chromePromptInsns, 26);
   emitU16(chromePromptInsns, strIdx.get("__riffan_pip__"));
   invoke35c(chromePromptInsns, 110, mId("Ljava/lang/String;", "equals", "Z", ["Ljava/lang/Object;"]), [0, 5]);
@@ -55528,6 +56210,7 @@ function buildWebViewMainActivityDex(launchUrl) {
     insns.forEach((u, i) => b.writeUInt16LE(u, 16 + i * 2));
     return pad4(b);
   };
+  const leaveCodeItem = makeCodeItem(3, 1, 2, leave);
   const initCodeItem = makeCodeItem(1, 1, 1, initInsns);
   const configCodeItem = makeCodeItem(7, 3, 3, configInsns);
   const onCreateCodeItem = makeCodeItem(6, 2, 3, onCreateInsns);
@@ -55581,6 +56264,7 @@ function buildWebViewMainActivityDex(launchUrl) {
     configCodeItem,
     onCreateCodeItem,
     onBackPressedCodeItem,
+    leaveCodeItem,
     chromeInitCodeItem,
     chromeCreateWinCodeItem,
     chromeCloseWinCodeItem,
@@ -55591,6 +56275,7 @@ function buildWebViewMainActivityDex(launchUrl) {
   const configCodeOff = pushDataAligned4(configCodeItem);
   const onCreateCodeOff = pushDataAligned4(onCreateCodeItem);
   const onBackPressedCodeOff = pushDataAligned4(onBackPressedCodeItem);
+  const leaveOff = pushDataAligned4(leaveCodeItem);
   const chromeInitCodeOff = pushDataAligned4(chromeInitCodeItem);
   const chromeCreateWinCodeOff = pushDataAligned4(chromeCreateWinCodeItem);
   const chromeCloseWinCodeOff = pushDataAligned4(chromeCloseWinCodeItem);
@@ -55637,12 +56322,13 @@ function buildWebViewMainActivityDex(launchUrl) {
     }
     return bufs;
   };
-  const mainInstanceFields = [{ idx: mainWebViewFieldIdx, flags: 2 }];
+  const mainInstanceFields = [{ idx: mainWebViewFieldIdx, flags: 0 }, { idx: autoPipField, flags: 0 }];
   const mainDirectMethods = [
     { idx: mInitIdx, flags: 65537, off: initCodeOff },
     { idx: mConfigWvIdx, flags: 9, off: configCodeOff }
   ];
   const mainVirtualMethods = [
+    { idx: mId(MAIN_CLS, "onUserLeaveHint", "V"), flags: 4, off: leaveOff },
     { idx: mOnCreateIdx, flags: 4, off: onCreateCodeOff },
     { idx: mOnBackPressedIdx, flags: 1, off: onBackPressedCodeOff }
   ];
@@ -55795,8 +56481,8 @@ import path15 from "path";
 import zlib6 from "zlib";
 function ensureSigningCert() {
   if (cachedCertMaterial) return cachedCertMaterial;
-  const certDir = "/tmp/naimcine-apk-signing";
-  fs17.mkdirSync(certDir, { recursive: true });
+  const certDir = process.env.APK_SIGNING_DIR || "/tmp/naimcine-apk-signing";
+  fs17.mkdirSync(certDir, { recursive: true, mode: 448 });
   const keyPemPath = path15.join(certDir, "naimcine-release.key.pem");
   const certPemPath = path15.join(certDir, "naimcine-release.cert.pem");
   const certDerPath = path15.join(certDir, "naimcine-release.cert.der");
@@ -56253,7 +56939,7 @@ function buildSignedApkBuffer(flavor, origin) {
   const iconPng = loadAppIconPng(flavor);
   const baseFiles = [
     { name: "AndroidManifest.xml", data: manifestBin },
-    { name: "classes.dex", data: dexBin },
+    { name: "classes.dex", data: dexBin, store: true, align4: true },
     { name: "res/mipmap-xxxhdpi-v4/ic_launcher.png", data: iconPng, store: true, align4: true },
     ...flavor === "tv" ? [{ name: "res/drawable-xhdpi-v4/tv_banner.png", data: buildTvBannerPng(), store: true, align4: true }] : [],
     { name: "resources.arsc", data: arscBin, store: true, align4: true }
@@ -56960,8 +57646,8 @@ function text2(value, max) {
 }
 function artwork(value) {
   if (typeof value !== "string") return "";
-  const path50 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
-  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path50) ? "https://image.tmdb.org/t/p/w500" + path50 : "";
+  const path49 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
+  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path49) ? "https://image.tmdb.org/t/p/w500" + path49 : "";
 }
 function parseAuthorizedVodCatalog(payload, request2) {
   if (!payload || typeof payload !== "object") return empty2();
@@ -57081,6 +57767,36 @@ var init_authorizedVodCatalog = __esm({
     TTL = 180;
     cache = new LruTtlCache(200, TTL * 1e3);
     inFlight = /* @__PURE__ */ new Map();
+  }
+});
+
+// server/routes/catalogCacheHeaders.ts
+import { createHash as createHash6 } from "node:crypto";
+function buildCatalogEtag(payload) {
+  const hash = createHash6("sha1").update(JSON.stringify(payload)).digest("base64url");
+  return `W/"${hash}"`;
+}
+function normalizeIfNoneMatch(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.split(",").map((token2) => token2.trim()).filter(Boolean)[0] || "";
+}
+function sendCatalogJson(req, res, payload, options) {
+  const maxAgeSec = options?.maxAgeSec ?? CATALOG_JSON_CACHE_MAX_AGE_SEC;
+  const etag = buildCatalogEtag(payload);
+  res.setHeader("ETag", etag);
+  res.setHeader("Cache-Control", `public, max-age=${maxAgeSec}, stale-while-revalidate=180`);
+  const clientEtag = normalizeIfNoneMatch(req.headers["if-none-match"]);
+  if (clientEtag && (clientEtag === etag || clientEtag === "W/*" || clientEtag === "*")) {
+    res.status(304);
+    res.end();
+    return;
+  }
+  res.json(payload);
+}
+var CATALOG_JSON_CACHE_MAX_AGE_SEC;
+var init_catalogCacheHeaders = __esm({
+  "server/routes/catalogCacheHeaders.ts"() {
+    CATALOG_JSON_CACHE_MAX_AGE_SEC = 60;
   }
 });
 
@@ -59605,10 +60321,10 @@ async function handleSeriesCatalogRequest(req, res, deps2) {
     if (staleHit && staleHit.series.length > 0 && Date.now() - staleHit.ts < SERIES_STALE_SERVE_MS) {
       void runFreshSeriesBuild().catch(() => void 0);
       res.setHeader("Cache-Control", "public, max-age=60");
-      return res.json({ success: true, series: staleHit.series, hasMore: staleHit.hasMore, page });
+      return sendCatalogJson(req, res, { success: true, series: staleHit.series, hasMore: staleHit.hasMore, page });
     }
     const built = await runFreshSeriesBuild();
-    res.json({ success: true, series: built.series, hasMore: built.hasMore, page });
+    sendCatalogJson(req, res, { success: true, series: built.series, hasMore: built.hasMore, page });
   } catch (err) {
     logger.warn({ err }, "series_catalog_error_degraded");
     const rawQuery = String(req.query.query || "").trim();
@@ -59623,6 +60339,7 @@ var init_seriesCatalogHandler = __esm({
     init_env();
     init_logger();
     init_lruCache2();
+    init_catalogCacheHeaders();
     init_vodConstants();
     init_httpHelpers();
     init_bingetrixMovidy();
@@ -60843,7 +61560,7 @@ async function handleMoviesCatalogRequest(req, res) {
     const existingColdBuild = inFlightMovieBuilds.get(mergedCacheKey);
     if (existingColdBuild) {
       const coalesced = await existingColdBuild;
-      return res.json({ success: true, movies: coalesced.movies, hasMore: coalesced.hasMore, page });
+      return sendCatalogJson(req, res, { success: true, movies: coalesced.movies, hasMore: coalesced.hasMore, page });
     }
     const coldBuildTask = (async () => {
       const isSpecialMovieBrowse = category === "4k" || sort === "4k" || category === "kids" || category === "anime";
@@ -61337,7 +62054,7 @@ async function handleMoviesCatalogRequest(req, res) {
     });
     inFlightMovieBuilds.set(mergedCacheKey, coldBuildTask);
     const built = await coldBuildTask;
-    res.json({ success: true, movies: built.movies, hasMore: built.hasMore, page });
+    sendCatalogJson(req, res, { success: true, movies: built.movies, hasMore: built.hasMore, page });
   } catch (err) {
     logger.error({ err }, "Spanish movies catalog error");
     res.status(500).json({ success: false, movies: [], hasMore: false });
@@ -61491,7 +62208,7 @@ async function handleBingetrixCatalogRequest(req, res) {
         return diff;
       });
     }
-    res.json({ success: true, movies, hasMore, page });
+    sendCatalogJson(req, res, { success: true, movies, hasMore, page });
   } catch (err) {
     logger.error({ err }, "Bingetrix catalog error");
     res.status(500).json({ success: false, movies: [], hasMore: false });
@@ -61587,6 +62304,7 @@ var init_moviesAndBingetrixHandler = __esm({
     init_vodConstants();
     init_httpHelpers();
     init_bingetrixMovidy();
+    init_catalogCacheHeaders();
     init_gnulaHdExtractor();
     init_movidyCatalogService();
     init_vestMirrorService();
@@ -61691,6 +62409,90 @@ var init_playbackRequestTiming = __esm({
   }
 });
 
+// server/services/youtubeInnertube.ts
+function joinRuns(runs) {
+  return Array.isArray(runs) ? runs.map((r) => r?.text || "").join("").trim() : "";
+}
+function collectVideoRenderers(node, acc, depth = 0) {
+  if (depth > 12 || acc.length >= 60) return;
+  if (Array.isArray(node)) {
+    for (const el of node) collectVideoRenderers(el, acc, depth + 1);
+    return;
+  }
+  if (node && typeof node === "object") {
+    const obj2 = node;
+    const vr = obj2.videoRenderer;
+    if (vr && typeof vr === "object" && vr.videoId) acc.push(vr);
+    for (const value of Object.values(obj2)) collectVideoRenderers(value, acc, depth + 1);
+  }
+}
+function toCatalogResult(vr) {
+  return {
+    videoId: String(vr.videoId),
+    title: joinRuns(vr.title?.runs) || "YouTube Video",
+    channel: joinRuns(vr.ownerText?.runs) || joinRuns(vr.longBylineText?.runs).split(" ")[0] || "YouTube",
+    durationText: vr.lengthText?.simpleText || "",
+    viewsText: vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || ""
+  };
+}
+async function innertubeSearchVideos(opts) {
+  const { query } = opts;
+  if (!query.trim()) return [];
+  const doFetch = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 6e3;
+  const body = JSON.stringify({
+    context: {
+      client: {
+        ...INNER_TUBE_CLIENT,
+        hl: opts.hl || INNER_TUBE_CLIENT.hl,
+        gl: opts.gl || INNER_TUBE_CLIENT.gl
+      }
+    },
+    query
+  });
+  const res = await doFetch(INNER_TUBE_SEARCH_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Origin: "https://www.youtube.com",
+      "User-Agent": opts.userAgent || DEFAULT_UA,
+      "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"
+    },
+    body,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!res.ok) {
+    throw new Error(`innertube_search_http_${res.status}`);
+  }
+  const data = await res.json();
+  const renderers = [];
+  collectVideoRenderers(data.contents, renderers);
+  const seen = /* @__PURE__ */ new Set();
+  const results = [];
+  for (const vr of renderers) {
+    const id = String(vr.videoId);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    results.push(toCatalogResult(vr));
+    if (results.length >= 24) break;
+  }
+  return results;
+}
+var INNER_TUBE_CLIENT, INNER_TUBE_SEARCH_URL, DEFAULT_UA;
+var init_youtubeInnertube = __esm({
+  "server/services/youtubeInnertube.ts"() {
+    INNER_TUBE_CLIENT = {
+      clientName: "WEB",
+      clientVersion: "2.20261201.01.00",
+      hl: "es",
+      gl: "ES"
+    };
+    INNER_TUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
+    DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  }
+});
+
 // server/routes/youtubeCatalog.ts
 function parseYouTubeVideoId(url) {
   const m = url.match(
@@ -61701,7 +62503,9 @@ function parseYouTubeVideoId(url) {
 function registerYouTubeCatalogRoutes(app2) {
   app2.get("/api/catalog/youtube", async (req, res) => {
     const q = String(req.query.q || "").trim() || "trailers peliculas 2025 hd";
-    const cached = ytSearchCache.get(q.toLowerCase());
+    const shorts = req.query.shorts === "1";
+    const cacheKey = JSON.stringify([shorts, q.toLowerCase()]);
+    const cached = ytSearchCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 5 * 60 * 1e3) {
       return res.json({ success: true, videos: cached.videos });
     }
@@ -61726,6 +62530,32 @@ function registerYouTubeCatalogRoutes(app2) {
       }
       if (!isFeatureFlagEnabledSync("youtube_catalog_enabled")) {
         return res.json({ success: true, disabled: true, videos: [] });
+      }
+      try {
+        const innertube = await innertubeSearchVideos({ query: q, timeoutMs: 5500 });
+        if (innertube.length > 0) {
+          const videos2 = innertube.filter((r) => {
+            if (!shorts) return true;
+            const dur = r.durationText || "";
+            if (dur === "" || dur === "LIVE") return false;
+            return dur.split(":").reduce((n, t) => n * 60 + Number(t), 0) <= 180;
+          }).slice(0, 18).map((r) => ({
+            id: `yt-${r.videoId}`,
+            videoId: r.videoId,
+            title: r.title,
+            channel: r.channel,
+            duration: r.durationText || "LIVE",
+            views: r.viewsText,
+            thumbnail: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`,
+            url: `https://www.youtube.com/watch?v=${r.videoId}`
+          }));
+          if (videos2.length) {
+            ytSearchCache.set(cacheKey, { videos: videos2, ts: Date.now() });
+            return res.json({ success: true, videos: videos2, source: "innertube" });
+          }
+        }
+      } catch (err) {
+        logger.warn({ err, q }, "youtube_catalog_innertube_failed_falling_back");
       }
       const ytRes = await fetch(
         `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=es`,
@@ -61753,7 +62583,12 @@ function registerYouTubeCatalogRoutes(app2) {
           const channel = vr.ownerText?.runs?.[0]?.text || vr.longBylineText?.runs?.[0]?.text || "YouTube";
           const duration = vr.lengthText?.simpleText || "LIVE";
           const views = vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || "";
+          if (shorts && (duration === "LIVE" || duration.split(":").reduce((n, t) => n * 60 + Number(t), 0) > 180)) continue;
+          if (videos.some((v) => v.videoId === vr.videoId)) continue;
+          const avatar = vr.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails?.[0]?.url;
           videos.push({
+            published: vr.publishedTimeText?.simpleText,
+            avatar: avatar?.startsWith("https://yt3.") ? avatar : void 0,
             id: `yt-${vr.videoId}`,
             videoId: vr.videoId,
             title,
@@ -61767,8 +62602,8 @@ function registerYouTubeCatalogRoutes(app2) {
         }
         if (videos.length >= 18) break;
       }
-      ytSearchCache.set(q.toLowerCase(), { videos, ts: Date.now() });
-      res.json({ success: true, videos });
+      if (videos.length) ytSearchCache.set(cacheKey, { videos, ts: Date.now() });
+      res.json({ success: true, videos, source: "html" });
     } catch (err) {
       logger.warn({ err, q }, "youtube_catalog_search_error");
       res.json({ success: true, videos: [] });
@@ -61779,6 +62614,7 @@ var CHROME_UA3, ytSearchCache;
 var init_youtubeCatalog = __esm({
   "server/routes/youtubeCatalog.ts"() {
     init_featureFlags();
+    init_youtubeInnertube();
     init_lruCache2();
     init_logger();
     CHROME_UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
@@ -87189,7 +88025,10 @@ var init_tizenWgtBuilder = __esm({
 
 // server/ws/wsSchemas.ts
 import { z as z2 } from "zod";
-var safeIdSchema, roomIdSchema, wsParticipantSchema, wsJoinRoomSchema, wsRegisterPresenceSchema, wsSendChatSchema, wsPinChatSchema, wsPollStartSchema, wsGameMoveSchema, wsPartyGameStartSchema, wsPartyGameActionSchema, wsTypingStateSchema, wsQueueReorderSchema, wsVoiceRoomSchema, wsVoiceStateSchema, wsVoiceSignalSchema, wsPinturilloRoomSchema, wsPinturilloPickWordSchema, wsPinturilloStrokeSchema, wsPinturilloGuessSchema, wsPoolRoomSchema, wsPoolStartSchema, wsPoolJoinSeatSchema, wsPoolCallPocketSchema, wsPoolPlaceCueSchema, wsPoolTakeShotSchema, wsPoolSyncChecksumSchema, wsGameInviteRespondSchema, wsGameSwitchSchema, wsChapasRoomSchema, wsChapasJoinSeatSchema, wsChapasUpdateTeamSchema, wsChapasToggleBotsSchema, chapasShotDetailsSchema, wsChapasShootSchema, wsHeadSoccerRoomSchema, wsHeadSoccerJoinSeatSchema, wsHeadSoccerSelectSkinSchema, wsHeadSoccerInputSchema, wsHeadSoccerSyncStateSchema, wsPokerStartSchema, wsPokerJoinSeatSchema, wsPokerToggleBotsSchema, wsPokerActionSchema, wsBlackjackJoinSeatSchema, wsBlackjackBetSchema, wsBlackjackActionSchema, wsCinema3dEnterMoveSchema, wsCinema3dActionSchema, wsCinema3dInteractSchema, wsStadiumToggleSchema, wsStadiumLightingSchema, wsStadiumPickSeatSchema, wsStadiumReactionSchema, wsStadiumLookSchema, wsGyroJoinSchema, wsGyroInputSchema, wsRacingTelemetrySchema, wsCastCodeSchema, wsCastRegisterSchema, wsCastToggleSchema, wsCastSenderJoinSchema, wsCastSenderLeaveSchema, wsCastSignalSchema, wsCastMediaEventSchema, wsSecondScreenCommandSchema, wsCastFrameChunkSchema, wsCastPlaybackStatusSchema, wsMotionCodeSchema, wsMotionTvRegisterSchema, wsMotionCamJoinSchema, wsMotionCamLeaveSchema, wsMotionSignalSchema, wsMotionVideoFrameSchema, wsMotionTrackFrameSchema, wsMotionTvCommandSchema, wsEnvelopeSchema, WS_EVENT_LIMITS, WsRateLimiter;
+function looksLikeServerRoomCode(roomId) {
+  return SERVER_CODE_LIKE_RE.test(roomId);
+}
+var safeIdSchema, roomIdSchema, wsParticipantSchema, SERVER_CODE_LIKE_RE, wsJoinRoomSchema, wsRegisterPresenceSchema, wsSendChatSchema, wsPinChatSchema, wsPollStartSchema, wsGameMoveSchema, wsPartyGameStartSchema, wsPartyGameActionSchema, wsTypingStateSchema, wsQueueReorderSchema, wsVoiceRoomSchema, wsVoiceStateSchema, wsVoiceSignalSchema, wsPinturilloRoomSchema, wsPinturilloPickWordSchema, wsPinturilloStrokeSchema, wsPinturilloGuessSchema, wsPoolRoomSchema, wsPoolStartSchema, wsPoolJoinSeatSchema, wsPoolCallPocketSchema, wsPoolPlaceCueSchema, wsPoolTakeShotSchema, wsPoolSyncChecksumSchema, wsGameInviteRespondSchema, wsGameSwitchSchema, wsChapasRoomSchema, wsChapasJoinSeatSchema, wsChapasUpdateTeamSchema, wsChapasToggleBotsSchema, chapasShotDetailsSchema, wsChapasShootSchema, wsHeadSoccerRoomSchema, wsHeadSoccerJoinSeatSchema, wsHeadSoccerSelectSkinSchema, wsHeadSoccerInputSchema, wsHeadSoccerSyncStateSchema, wsPokerStartSchema, wsPokerJoinSeatSchema, wsPokerToggleBotsSchema, wsPokerActionSchema, wsBlackjackJoinSeatSchema, wsBlackjackBetSchema, wsBlackjackActionSchema, wsCinema3dEnterMoveSchema, wsCinema3dActionSchema, wsCinema3dInteractSchema, wsStadiumToggleSchema, wsStadiumLightingSchema, wsStadiumPickSeatSchema, wsStadiumReactionSchema, wsStadiumLookSchema, wsGyroJoinSchema, wsGyroInputSchema, wsRacingTelemetrySchema, wsCastCodeSchema, wsCastRegisterSchema, wsCastToggleSchema, wsCastSenderJoinSchema, wsCastSenderLeaveSchema, wsCastSignalSchema, wsCastMediaEventSchema, wsSecondScreenCommandSchema, wsCastFrameChunkSchema, wsCastPlaybackStatusSchema, wsMotionCodeSchema, wsMotionTvRegisterSchema, wsMotionCamJoinSchema, wsMotionCamLeaveSchema, wsMotionSignalSchema, wsMotionVideoFrameSchema, wsMotionTrackFrameSchema, wsMotionTvCommandSchema, wsEnvelopeSchema, WS_EVENT_LIMITS, WsRateLimiter;
 var init_wsSchemas = __esm({
   "server/ws/wsSchemas.ts"() {
     safeIdSchema = z2.string().trim().min(1).max(128);
@@ -87203,11 +88042,15 @@ var init_wsSchemas = __esm({
       role: z2.enum(["host", "mod", "viewer"]).optional(),
       joinedAt: z2.number().optional()
     });
+    SERVER_CODE_LIKE_RE = /^[a-zA-Z0-9_-]{1,8}$/;
     wsJoinRoomSchema = z2.object({
-      roomId: roomIdSchema,
+      roomId: roomIdSchema.refine(
+        (id) => !looksLikeServerRoomCode(id),
+        "roomId reservado"
+      ),
       roomName: z2.string().trim().max(64).optional(),
       user: wsParticipantSchema,
-      pin: z2.string().max(12).optional(),
+      pin: z2.string().trim().max(12).regex(/^\d*$/, "pin no num\xE9rico").optional(),
       tvAuthToken: z2.string().max(256).optional(),
       firebaseIdToken: z2.string().max(4096).optional(),
       restoredBlueprint: z2.object({
@@ -89058,6 +89901,60 @@ var init_channelPriorityStore = __esm({
     PRIORITY_PG_KV_KEY = "channel_track_priorities_v1";
     priorityMap = loadInitialPrioritiesFromDisk();
     listeners = /* @__PURE__ */ new Set();
+  }
+});
+
+// server/services/channelBenchmarkHttp.ts
+function withConcurrencyLimit(task) {
+  return benchmarkConcurrencyLimiter.run(task);
+}
+var DEFAULT_BENCHMARK_CONCURRENCY, ConcurrencyLimiter, benchmarkConcurrencyLimiter;
+var init_channelBenchmarkHttp = __esm({
+  "server/services/channelBenchmarkHttp.ts"() {
+    DEFAULT_BENCHMARK_CONCURRENCY = 4;
+    ConcurrencyLimiter = class {
+      active = 0;
+      limit;
+      waiters = [];
+      constructor(limit = DEFAULT_BENCHMARK_CONCURRENCY) {
+        const n = Number(limit);
+        this.limit = Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_BENCHMARK_CONCURRENCY;
+      }
+      get pending() {
+        return this.waiters.length;
+      }
+      get running() {
+        return this.active;
+      }
+      async run(task) {
+        await this.acquire();
+        try {
+          return await task();
+        } finally {
+          this.release();
+        }
+      }
+      acquire() {
+        if (this.active < this.limit) {
+          this.active += 1;
+          return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+          this.waiters.push(() => {
+            this.active += 1;
+            resolve();
+          });
+        });
+      }
+      release() {
+        this.active -= 1;
+        const next = this.waiters.shift();
+        if (next) next();
+      }
+    };
+    benchmarkConcurrencyLimiter = new ConcurrencyLimiter(
+      DEFAULT_BENCHMARK_CONCURRENCY
+    );
   }
 });
 
@@ -91388,6 +92285,14 @@ function registerIptvAndTdtRoutes(app2, deps2) {
       res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("Content-Type", "application/xml; charset=utf-8");
       res.setHeader("Cache-Control", "public, max-age=300");
+      const epgEtag = buildCatalogEtag(xmlPayload);
+      res.setHeader("ETag", epgEtag);
+      const ifNoneMatch = String(req.headers["if-none-match"] || "").trim();
+      if (ifNoneMatch && ifNoneMatch.split(",").some((t) => t.trim() === epgEtag || t.trim() === "*")) {
+        res.status(304);
+        res.end();
+        return;
+      }
       if (forceDownload) {
         res.setHeader("Content-Disposition", 'attachment; filename="RIFFANTV-EPG.xml"');
       }
@@ -91423,6 +92328,7 @@ var init_iptv = __esm({
     init_streamStabilityTracker();
     init_livePushHub();
     init_epgService();
+    init_catalogCacheHeaders();
     init_iptvChannelRegistry();
     init_famelackIptvService();
     init_belixXtreamClient();
@@ -92496,7 +93402,7 @@ async function runConcurrentTrackPass(queue, onTrackDone) {
       }
       inFlightByProvider.set(pickedProvider, (inFlightByProvider.get(pickedProvider) || 0) + 1);
       try {
-        const result = await probeSingleTrackForBenchmark(track);
+        const result = await withConcurrencyLimit(() => probeSingleTrackForBenchmark(track));
         results.set(cleanUrl, result);
         if (!isDirectProvider(pickedProvider) && result.failureReason !== "viewer_active_protected") {
           const st = providerStats.get(pickedProvider) || { ok: 0, fail: 0 };
@@ -92695,6 +93601,7 @@ var init_channelBenchmarkService = __esm({
     init_proxyUtils();
     init_xtreamMultiProviderService();
     init_streamStabilityTracker();
+    init_channelBenchmarkHttp();
     init_providerCircuitBreaker();
     init_iptv();
     init_signalLearningEngine();
@@ -102953,6 +103860,17 @@ function installServerProcessLifecycle(params) {
       async () => {
         const { closeTelemetryStore: closeTelemetryStore2 } = await Promise.resolve().then(() => (init_telemetryStore(), telemetryStore_exports));
         await closeTelemetryStore2();
+      },
+      // Improvement #28: after the telemetry queue is flushed, close the
+      // underlying PG pool and Redis client so no socket is left dangling
+      // when the process exits (each close is individually bounded above).
+      async () => {
+        const { closePostgres: closePostgres2 } = await Promise.resolve().then(() => (init_postgresClient(), postgresClient_exports));
+        await closePostgres2();
+      },
+      async () => {
+        const { closeRedis: closeRedis2 } = await Promise.resolve().then(() => (init_redisClient(), redisClient_exports));
+        await closeRedis2();
       }
     ]
   });
@@ -103603,18 +104521,6 @@ function registerSystemMiscRoutes(app2, deps2) {
       getPublicOrigin: getPublicOrigin2
     })
   );
-  app2.get(
-    ["/RIFFAN-MUSIC.apk", "/riffan-music.apk", "/riffanmusic.apk", "/music.apk", "/api/download/apk-music"],
-    (req, res) => sendApkPackageResponse(req, res, {
-      rootDir,
-      variant: "music",
-      filename: "RIFFAN-MUSIC.apk",
-      candidateFilenames: ["RIFFAN-MUSIC.apk"],
-      errorMessage: "Unable to build Riffan Music APK package",
-      logKey: "music_apk_build_failed",
-      getPublicOrigin: getPublicOrigin2
-    })
-  );
   app2.get("/manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
@@ -103665,6 +104571,44 @@ function registerSystemMiscRoutes(app2, deps2) {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     return res.json({ ok: true, active: getLatestActiveGyroRoom() });
   });
+  const SEO_SITEMAP_URLS = [
+    "/",
+    "/cine",
+    "/series",
+    "/directo",
+    "/deportes",
+    "/juegos",
+    "/musica",
+    "/youtube",
+    "/trailers"
+  ];
+  app2.get("/robots.txt", (_req, res) => {
+    const origin = getPublicOrigin2(_req) || "https://riffantv.duckdns.org";
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.type("text/plain").send(
+      `User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /ws
+
+Sitemap: ${origin}/sitemap.xml
+`
+    );
+  });
+  app2.get("/sitemap.xml", (_req, res) => {
+    const origin = getPublicOrigin2(_req) || "https://riffantv.duckdns.org";
+    const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const urls = SEO_SITEMAP_URLS.map(
+      (p) => `  <url><loc>${origin}${p}</loc><lastmod>${today}</lastmod><changefreq>${p === "/" ? "hourly" : "daily"}</changefreq><priority>${p === "/" ? "1.0" : "0.8"}</priority></url>`
+    ).join("\n");
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.type("application/xml").send(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "\n</urlset>\n"
+    );
+  });
   app2.get("/sw-push.js", (_req, res) => {
     const publicPushSw = path31.resolve(rootDir, "public", "sw-push.js");
     const distPushSw = path31.resolve(rootDir, "dist", "sw-push.js");
@@ -103692,16 +104636,65 @@ function registerSystemMiscRoutes(app2, deps2) {
         `/* Riffan TV Service Worker v${swVersion} (${buildSig}) */`,
         `const SW_APP_VERSION = '${swVersion}';`,
         `const SW_BUILD_SIG = '${buildSig}';`,
+        // Mejoras 83/90 (oleada 9): caché de app-shell + offline fallback.
+        // El push vive en /sw-push.js (importScripts); aquí solo navegación/estáticos.
         "importScripts('/sw-push.js');",
-        "self.addEventListener('install', () => { self.skipWaiting(); });",
+        "const SW_SHELL_CACHE = 'rtv-shell-v' + SW_APP_VERSION;",
+        "const SW_SHELL_URLS = ['/', '/offline.html', '/manifest.webmanifest', '/icon.svg'];",
+        "self.addEventListener('install', () => {",
+        "  self.skipWaiting();",
+        "});",
         "self.addEventListener('activate', (e) => {",
         "  e.waitUntil((async () => {",
         "    if (typeof caches !== 'undefined') {",
         "      const keys = await caches.keys();",
-        "      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));",
+        "      await Promise.all(",
+        "        keys",
+        "          .filter((k) => k !== SW_SHELL_CACHE && !k.startsWith('rtv-shell-'))",
+        "          .map((k) => caches.delete(k).catch(() => false))",
+        "      );",
+        "      try {",
+        "        const cache = await caches.open(SW_SHELL_CACHE);",
+        "        await cache.addAll(SW_SHELL_URLS);",
+        "      } catch (err) { /* app-shell opcional */ }",
         "    }",
         "    await self.clients.claim();",
         "  })());",
+        "});",
+        "self.addEventListener('fetch', (event) => {",
+        "  const req = event.request;",
+        "  if (req.method !== 'GET') return;",
+        "  const url = new URL(req.url);",
+        "  if (url.origin !== self.location.origin) return;",
+        // Navegaciones: red primero, fallback cache de shell, y si no, /offline.html.
+        "  if (req.mode === 'navigate') {",
+        "    event.respondWith((async () => {",
+        "      try {",
+        "        const fresh = await fetch(req);",
+        "        const cache = await caches.open(SW_SHELL_CACHE);",
+        '        cache.put("/", fresh.clone()).catch(() => {});',
+        "        return fresh;",
+        "      } catch (err) {",
+        "        const cache = await caches.open(SW_SHELL_CACHE);",
+        '        const cached = (await cache.match("/")) || (await cache.match("/offline.html"));',
+        "        if (cached) return cached;",
+        '        return new Response("Sin conexi\xF3n", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });',
+        "      }",
+        "    })());",
+        "    return;",
+        "  }",
+        // Estáticos hasheados: cache-first (el hash cambia con cada deploy).
+        "  if (url.pathname.startsWith('/assets/')) {",
+        "    event.respondWith((async () => {",
+        "      const cache = await caches.open(SW_SHELL_CACHE);",
+        "      const cached = await cache.match(req);",
+        "      if (cached) return cached;",
+        "      const fresh = await fetch(req);",
+        "      if (fresh && fresh.ok) cache.put(req, fresh.clone()).catch(() => {});",
+        "      return fresh;",
+        "    })());",
+        "    return;",
+        "  }",
         "});",
         "self.addEventListener('message', (e) => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });"
       ].join("\n")
@@ -113699,7 +114692,8 @@ var init_roomHub = __esm({
 
 // server/routes/health.ts
 import fs34 from "fs";
-import { createHash as createHash6 } from "node:crypto";
+import os12 from "node:os";
+import { createHash as createHash7 } from "node:crypto";
 import path32 from "path";
 import { z as z3 } from "zod";
 function getRumSummary() {
@@ -113720,6 +114714,61 @@ function hasValidInternalMetricsToken(req) {
   ).trim();
   return provided === expected;
 }
+function readDiskUsageSnapshot() {
+  const now = Date.now();
+  if (diskSnapshotCache && now - diskSnapshotCache.at < DISK_SNAPSHOT_TTL_MS) {
+    return diskSnapshotCache.value;
+  }
+  let value;
+  try {
+    const s = fs34.statfsSync(HEALTH_DISK_PATH);
+    const totalBytes = s.blocks * s.bsize;
+    const freeBytes = s.bavail * s.bsize;
+    const usedPct = totalBytes > 0 ? Math.round((1 - s.bavail / s.blocks) * 1e3) / 10 : 0;
+    value = { available: true, totalBytes, freeBytes, usedPct };
+  } catch {
+    value = { available: false, totalBytes: 0, freeBytes: 0, usedPct: 0 };
+  }
+  diskSnapshotCache = { at: now, value };
+  return value;
+}
+function buildResourceHealthReport(deps2) {
+  const reasons = [];
+  const mem = process.memoryUsage();
+  const heapTotal = Math.max(1, mem.heapTotal);
+  const heapUsedPct = Math.round(mem.heapUsed / heapTotal * 1e3) / 10;
+  const totalMemBytes = os12.totalmem() || heapTotal;
+  const rssPct = Math.round(mem.rss / totalMemBytes * 1e3) / 10;
+  const disk = readDiskUsageSnapshot();
+  if (heapUsedPct >= MEM_HEAP_USED_WARN_PCT) reasons.push("heap_used_high");
+  if (rssPct >= MEM_RSS_WARN_PCT) reasons.push("rss_high");
+  if (disk.available) {
+    if (disk.usedPct >= DISK_USED_CRIT_PCT) reasons.push("disk_critical");
+    else if (disk.usedPct >= DISK_USED_WARN_PCT) reasons.push("disk_used_high");
+  }
+  let status = "ok";
+  if (reasons.length > 0) status = "degraded";
+  const storage = getTelemetryStorageStatus();
+  const postgresDown = storage.postgresConfigured && !storage.postgresReady;
+  if (postgresDown) reasons.push("postgres_not_ready");
+  return {
+    status,
+    reasons,
+    memory: {
+      heapUsedMb: Math.round(mem.heapUsed / 1048576),
+      heapTotalMb: Math.round(mem.heapTotal / 1048576),
+      rssMb: Math.round(mem.rss / 1048576),
+      heapUsedPct,
+      rssPct
+    },
+    disk: {
+      available: disk.available,
+      totalGb: Math.round(disk.totalBytes / 1073741824 * 10) / 10,
+      freeGb: Math.round(disk.freeBytes / 1073741824 * 10) / 10,
+      usedPct: disk.usedPct
+    }
+  };
+}
 function getQoeRingBufferSnapshot() {
   return [...qoeRingBuffer];
 }
@@ -113729,8 +114778,13 @@ function registerOperationalRoutes(app2, deps2) {
     const snap = runtimeMetrics.getSnapshot();
     const storage = getTelemetryStorageStatus();
     const mediaPlane = getMediaPlaneSnapshot();
+    const resources = buildResourceHealthReport(deps2);
     res.json({
       ok: true,
+      status: resources.status,
+      statusReasons: resources.reasons,
+      memory: resources.memory,
+      disk: resources.disk,
       appName: "Riffan TV",
       service: "riffantv-engine",
       version: ENV.appVersionName,
@@ -114223,7 +115277,7 @@ function registerOperationalRoutes(app2, deps2) {
       }
     }
     if (sample.sourceUrl) {
-      sample.sourceUrl = "source:" + createHash6("sha256").update(sample.sourceUrl.split(/[?#]/, 1)[0]).digest("hex").slice(0, 32);
+      sample.sourceUrl = "source:" + createHash7("sha256").update(sample.sourceUrl.split(/[?#]/, 1)[0]).digest("hex").slice(0, 32);
     }
     qoeRingBuffer.push(sample);
     if (qoeRingBuffer.length > MAX_QOE_SAMPLES) {
@@ -114569,7 +115623,7 @@ function registerOperationalRoutes(app2, deps2) {
     return res.json({ ok: true, report, snapshot: snapshot2, ts: Date.now() });
   });
 }
-var clientErrorReportSchema, qoeBodySchema, rumBodySchema, rumRingBuffer, MAX_RUM_SAMPLES, clientVitalsBodySchema, qoeRingBuffer, MAX_QOE_SAMPLES, appReleaseCache, refreshCooldownByIp, qoeRateByIp, VALID_CLIENT_PLATFORMS, VALID_CLIENT_VERTICALS;
+var clientErrorReportSchema, qoeBodySchema, rumBodySchema, rumRingBuffer, MAX_RUM_SAMPLES, clientVitalsBodySchema, qoeRingBuffer, MAX_QOE_SAMPLES, appReleaseCache, refreshCooldownByIp, qoeRateByIp, VALID_CLIENT_PLATFORMS, VALID_CLIENT_VERTICALS, MEM_HEAP_USED_WARN_PCT, MEM_RSS_WARN_PCT, DISK_USED_WARN_PCT, DISK_USED_CRIT_PCT, HEALTH_DISK_PATH, diskSnapshotCache, DISK_SNAPSHOT_TTL_MS;
 var init_health = __esm({
   "server/routes/health.ts"() {
     init_env();
@@ -114662,6 +115716,13 @@ var init_health = __esm({
       "juegos",
       "admin"
     ]);
+    MEM_HEAP_USED_WARN_PCT = Number(process.env.HEALTH_MEM_HEAP_USED_WARN_PCT || 85);
+    MEM_RSS_WARN_PCT = Number(process.env.HEALTH_MEM_RSS_WARN_PCT || 90);
+    DISK_USED_WARN_PCT = Number(process.env.HEALTH_DISK_USED_WARN_PCT || 85);
+    DISK_USED_CRIT_PCT = Number(process.env.HEALTH_DISK_USED_CRIT_PCT || 95);
+    HEALTH_DISK_PATH = process.env.HEALTH_DISK_PATH || ROOT_DIR;
+    diskSnapshotCache = null;
+    DISK_SNAPSHOT_TTL_MS = 5e3;
   }
 });
 
@@ -115473,7 +116534,7 @@ var init_authRoutes = __esm({
 });
 
 // server/services/amdAdminInsights.ts
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 async function summarizeAmdSourceFailures() {
   const events = (await Promise.all(["stream", "hls-proxy", "ffmpeg"].map(
     (component) => observability.queryLogs({ component, level: "error", limit: 50 })
@@ -115488,7 +116549,7 @@ async function summarizeAmdSourceFailures() {
   }
   const metrics = Object.entries(counts).sort(([a], [b]) => a.localeCompare(b));
   if (!metrics.length) return { text: "No hay errores de streaming registrados en la \xFAltima hora.", sampleSize: 0 };
-  const fingerprint = createHash7("sha256").update(JSON.stringify(metrics)).digest("hex");
+  const fingerprint = createHash8("sha256").update(JSON.stringify(metrics)).digest("hex");
   const key = "amd:source-summary:v1:" + fingerprint;
   const cached = await loadDistributedKey(key);
   if (cached) return cached;
@@ -115523,7 +116584,7 @@ async function reviewAmdCatalogGroup(entityType, groupKey) {
   if (!group || group.items.length < 2) return null;
   const items = group.items.slice(0, 8).map(({ id, title, year, tmdbId }) => ({ id, title, year, tmdbId }));
   const state2 = { entityType, reason: group.reason, items };
-  const key = "amd:catalog-review:v1:" + createHash7("sha256").update(JSON.stringify(state2)).digest("hex");
+  const key = "amd:catalog-review:v1:" + createHash8("sha256").update(JSON.stringify(state2)).digest("hex");
   const cached = await loadDistributedKey(key);
   if (cached) return cached;
   const criteria = ["Distintas obras", "Revisi\xF3n humana necesaria", "Misma obra"];
@@ -116219,6 +117280,27 @@ function verifyAdminSessionToken(token2) {
   }
 }
 async function requireAdminRequest(req, res, next) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    const customHeader = String(req.headers["x-admin-request"] || "").trim();
+    const originHeader = String(req.headers.origin || "").trim();
+    let originTrusted = false;
+    if (originHeader) {
+      try {
+        const originHost = new URL(originHeader).host.toLowerCase();
+        const reqHost = String(req.get("host") || "").toLowerCase();
+        originTrusted = originHost === reqHost || originHost.startsWith("localhost:") || originHost === "localhost" || originHost.startsWith("127.0.0.1:");
+      } catch {
+        originTrusted = false;
+      }
+    }
+    if (customHeader !== "1" && !originTrusted) {
+      res.status(403).json({
+        ok: false,
+        error: "Petici\xF3n admin no autorizada: cabecera x-admin-request requerida para mutaciones."
+      });
+      return;
+    }
+  }
   const authHeader = String(req.headers.authorization || "").trim();
   const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
   if (!bearer) {
@@ -118279,7 +119361,11 @@ async function buildAdminOverviewSnapshot(deps2) {
     featureFlags: featureFlags2,
     usersSummary,
     streamStageTelemetry: getStreamStageTelemetrySnapshot(),
-    egressProxy: getEgressProxySummary()
+    egressProxy: getEgressProxySummary(),
+    // Mejora 100 (oleada 10): gaps del panel admin — synthetic health y
+    // self-healing ya expuestos en /api/health; ahora también en el overview.
+    synthetic: getSyntheticHealthSnapshot(),
+    selfHealing: getSelfHealingSnapshot()
   };
 }
 function registerAdminRoutes(app2, deps2) {
@@ -118987,12 +120073,61 @@ var init_adminRoutes = __esm({
     init_dokployLogsService();
     init_hostTrafficController();
     init_spainVpnGatewayService();
+    init_syntheticHealthMonitor();
+    init_selfHealingSupervisor();
     init_xtreamProvidersRepository();
     init_xtreamMultiProviderService();
     init_ssrfGuard();
     init_adminChannelBenchmarkRoutes();
     init_movistarM3uBridgeRoutes();
     init_adminMasterCatalogRoutes();
+  }
+});
+
+// server/routes/catalogCursor.ts
+function decodeCursor(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const decoded = Buffer.from(trimmed, "base64url").toString("utf8");
+    const offset = Number.parseInt(decoded, 10);
+    if (!Number.isFinite(offset) || offset < 0) return null;
+    return offset;
+  } catch {
+    return null;
+  }
+}
+function encodeCursor(offset) {
+  return Buffer.from(String(Math.max(0, Math.trunc(offset))), "utf8").toString("base64url");
+}
+function resolveCursorPage(input, opts) {
+  const rawLimit = input.limit === void 0 || input.limit === null || input.limit === "" ? opts.defaultLimit : Number.parseInt(String(input.limit), 10);
+  const limit = Number.isFinite(rawLimit) ? Math.max(opts.minLimit, Math.min(opts.maxLimit, rawLimit)) : opts.defaultLimit;
+  const fromCursor = input.cursor === void 0 ? null : decodeCursor(input.cursor);
+  const offset = fromCursor ?? Math.max(0, Number.parseInt(String(input.offset ?? "0"), 10) || 0);
+  return { offset, limit, ...fromCursor !== null ? { cursor: String(input.cursor) } : {} };
+}
+function buildCursorPage(items, limit, nextOffset) {
+  const hasMore = items.length >= limit;
+  return {
+    items,
+    nextCursor: hasMore ? encodeCursor(nextOffset) : null
+  };
+}
+function buildLinkNextHeader(path49, params) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === void 0 || value === null || value === "") continue;
+    search.set(key, String(value));
+  }
+  const qs = search.toString();
+  if (!qs) return null;
+  const href = `${path49}${path49.includes("?") ? "&" : "?"}${qs}`;
+  return `<${href}>; rel="next"`;
+}
+var init_catalogCursor = __esm({
+  "server/routes/catalogCursor.ts"() {
   }
 });
 
@@ -119040,8 +120175,13 @@ function registerMasterCatalogPublicRoutes(app2) {
   app2.get(
     "/api/v1/catalog/movies",
     asyncHandler(async (req, res) => {
-      const limit = Math.max(5, Math.min(100, Number(req.query.limit) || 40));
-      const offset = Math.max(0, Number(req.query.offset) || 0);
+      const page = resolveCursorPage(req.query, {
+        defaultLimit: 40,
+        minLimit: 5,
+        maxLimit: 100
+      });
+      const limit = page.limit;
+      const offset = page.offset;
       const scope = `p${offset}_l${limit}`;
       const result = await getOrRevalidateV1({
         key: REDIS_V1_KEYS.moviesCatalog(scope),
@@ -119049,14 +120189,29 @@ function registerMasterCatalogPublicRoutes(app2) {
         fetcher: () => listMasterMovies({ limit, offset })
       });
       res.setHeader("X-Cache-Status", result.cacheStatus);
-      res.json({ ok: true, cacheStatus: result.cacheStatus, latencyMs: result.latencyMs, ...result.data });
+      const cursorPage = buildCursorPage(result.data.items, limit, offset + limit);
+      const nextLink = cursorPage.nextCursor ? buildLinkNextHeader("/api/v1/catalog/movies", { cursor: cursorPage.nextCursor, limit }) : null;
+      if (nextLink) res.setHeader("Link", nextLink);
+      const payload = {
+        ok: true,
+        cacheStatus: result.cacheStatus,
+        latencyMs: result.latencyMs,
+        ...result.data,
+        ...cursorPage.nextCursor ? { nextCursor: cursorPage.nextCursor, hasMore: true } : { hasMore: false }
+      };
+      sendCatalogJson(req, res, payload);
     })
   );
   app2.get(
     "/api/v1/catalog/series",
     asyncHandler(async (req, res) => {
-      const limit = Math.max(5, Math.min(100, Number(req.query.limit) || 40));
-      const offset = Math.max(0, Number(req.query.offset) || 0);
+      const page = resolveCursorPage(req.query, {
+        defaultLimit: 40,
+        minLimit: 5,
+        maxLimit: 100
+      });
+      const limit = page.limit;
+      const offset = page.offset;
       const scope = `p${offset}_l${limit}`;
       const result = await getOrRevalidateV1({
         key: REDIS_V1_KEYS.seriesCatalog(scope),
@@ -119064,7 +120219,17 @@ function registerMasterCatalogPublicRoutes(app2) {
         fetcher: () => listMasterSeries({ limit, offset })
       });
       res.setHeader("X-Cache-Status", result.cacheStatus);
-      res.json({ ok: true, cacheStatus: result.cacheStatus, latencyMs: result.latencyMs, ...result.data });
+      const cursorPage = buildCursorPage(result.data.items, limit, offset + limit);
+      const nextLink = cursorPage.nextCursor ? buildLinkNextHeader("/api/v1/catalog/series", { cursor: cursorPage.nextCursor, limit }) : null;
+      if (nextLink) res.setHeader("Link", nextLink);
+      const payload = {
+        ok: true,
+        cacheStatus: result.cacheStatus,
+        latencyMs: result.latencyMs,
+        ...result.data,
+        ...cursorPage.nextCursor ? { nextCursor: cursorPage.nextCursor, hasMore: true } : { hasMore: false }
+      };
+      sendCatalogJson(req, res, payload);
     })
   );
   app2.get(
@@ -119288,19 +120453,49 @@ function registerMasterCatalogPublicRoutes(app2) {
     "/api/v1/epg/active",
     asyncHandler(async (req, res) => {
       const channelId = req.query.channelId ? String(req.query.channelId).trim() : void 0;
+      const page = resolveCursorPage(req.query, {
+        defaultLimit: 160,
+        minLimit: 10,
+        maxLimit: 400
+      });
+      const limit = page.limit;
+      const offset = page.offset;
       const result = await getOrRevalidateV1({
-        key: REDIS_V1_KEYS.epgActive(channelId || "all"),
+        // Sin cursor: clave histórica 'all'/'<channelId>' (caché compartida intacta).
+        key: REDIS_V1_KEYS.epgActive(
+          page.cursor === void 0 ? channelId || "all" : `${channelId || "all"}|o${offset}_l${limit}`
+        ),
         ttlSeconds: REDIS_V1_TTL_SECONDS.epgActive,
-        fetcher: () => listActiveEpgPrograms({ channelId, windowHours: 12, limit: 160 })
+        fetcher: () => listActiveEpgPrograms({ channelId, windowHours: 12, limit: Math.min(400, offset + limit) })
       });
       res.setHeader("X-Cache-Status", result.cacheStatus);
-      res.json({
+      const items = page.cursor === void 0 ? result.data : result.data.slice(offset, offset + limit);
+      const cursorPage = buildCursorPage(items, limit, offset + limit);
+      const nextLink = cursorPage.nextCursor ? buildLinkNextHeader("/api/v1/epg/active", {
+        ...channelId ? { channelId } : {},
+        cursor: cursorPage.nextCursor,
+        limit
+      }) : null;
+      if (nextLink) res.setHeader("Link", nextLink);
+      const payload = {
         ok: true,
         cacheStatus: result.cacheStatus,
         latencyMs: result.latencyMs,
-        count: result.data.length,
-        programs: result.data
-      });
+        count: items.length,
+        programs: items,
+        ...cursorPage.nextCursor ? { nextCursor: cursorPage.nextCursor, hasMore: true } : { hasMore: false }
+      };
+      if (page.cursor === void 0) {
+        res.json({
+          ok: true,
+          cacheStatus: result.cacheStatus,
+          latencyMs: result.latencyMs,
+          count: result.data.length,
+          programs: result.data
+        });
+        return;
+      }
+      sendCatalogJson(req, res, payload);
     })
   );
   app2.get(
@@ -119349,6 +120544,8 @@ var playbackTelemetrySchema;
 var init_masterCatalogPublicRoutes = __esm({
   "server/routes/masterCatalogPublicRoutes.ts"() {
     init_errorHandler();
+    init_catalogCacheHeaders();
+    init_catalogCursor();
     init_masterCatalogRepository();
     init_redisCatalogCache();
     init_signalScoringEngine();
@@ -119782,6 +120979,7 @@ var init_externalCatalogExportRoutes = __esm({
 });
 
 // server/routes/universalSearchRoutes.ts
+import { z as z11 } from "zod";
 function parseMediaScope(raw) {
   const v = String(raw || "all").toLowerCase().trim();
   if (v === "movie" || v === "movies") return "movie";
@@ -119794,23 +120992,114 @@ function parsePhase(raw) {
   return v === "fast" ? "fast" : "full";
 }
 function registerUniversalSearchRoutes(app2) {
-  app2.get("/api/v1/search/universal", async (req, res) => {
-    try {
+  app2.get(
+    "/api/v1/search/universal",
+    validateQueryReadOnly(universalSearchQuerySchema),
+    async (req, res) => {
+      try {
+        const q = String(req.query.q || req.query.query || "").trim();
+        const type = parseMediaScope(req.query.type);
+        const lang = String(req.query.lang || "es").toLowerCase() === "en" ? "en" : "es";
+        const phase = parsePhase(req.query.phase);
+        const limit = Math.max(4, Math.min(60, Number.parseInt(String(req.query.limit || "24"), 10) || 24));
+        const prefer4k = String(req.query.sort || "").toLowerCase() === "4k";
+        const bypassCache = req.query.fresh === "1" || req.query.bypassCache === "1";
+        if (q.length < 2) {
+          res.setHeader("Cache-Control", "no-store");
+          return res.json({
+            success: true,
+            query: q,
+            phase,
+            complete: true,
+            cacheable: false,
+            degradedSources: [],
+            pendingSources: [],
+            movies: [],
+            series: [],
+            live: [],
+            total: 0
+          });
+        }
+        const result = await executeUniversalSearch({
+          query: q,
+          type,
+          lang,
+          phase,
+          limit,
+          prefer4k,
+          bypassCache
+        });
+        res.setHeader("X-Search-Complete", result.complete ? "complete" : "partial");
+        res.setHeader("X-Search-Phase", result.phase);
+        res.setHeader(
+          "Cache-Control",
+          result.cacheable ? "public, max-age=60, stale-while-revalidate=120" : "no-store"
+        );
+        const payload = {
+          success: true,
+          query: result.query,
+          phase: result.phase,
+          complete: result.complete,
+          cacheable: result.cacheable,
+          degradedSources: result.degradedSources,
+          pendingSources: result.pendingSources,
+          sourceStatus: result.sourceStatus,
+          movies: result.movies,
+          series: result.series,
+          live: result.live,
+          total: result.total,
+          elapsedMs: result.elapsedMs,
+          cached: Boolean(result.cached)
+        };
+        if (result.cacheable) {
+          return sendCatalogJson(req, res, payload, { maxAgeSec: 60 });
+        }
+        return res.json(payload);
+      } catch {
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(500).json({
+          success: false,
+          error: "universal_search_failed",
+          movies: [],
+          series: [],
+          live: [],
+          total: 0
+        });
+      }
+    }
+  );
+  app2.get(
+    "/api/v1/search/universal/stream",
+    validateQueryReadOnly(universalSearchQuerySchema),
+    async (req, res) => {
       const q = String(req.query.q || req.query.query || "").trim();
       const type = parseMediaScope(req.query.type);
       const lang = String(req.query.lang || "es").toLowerCase() === "en" ? "en" : "es";
-      const phase = parsePhase(req.query.phase);
       const limit = Math.max(4, Math.min(60, Number.parseInt(String(req.query.limit || "24"), 10) || 24));
       const prefer4k = String(req.query.sort || "").toLowerCase() === "4k";
-      const bypassCache = req.query.fresh === "1" || req.query.bypassCache === "1";
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders?.();
+      if (!res.writableEnded) {
+        res.write(": stream-open\n\n");
+      }
+      let closed = false;
+      req.on("close", () => {
+        closed = true;
+      });
+      const writeEvent = (eventName, payload) => {
+        if (closed || res.writableEnded) return;
+        res.write(`event: ${eventName}
+data: ${JSON.stringify(payload)}
+
+`);
+      };
       if (q.length < 2) {
-        res.setHeader("Cache-Control", "no-store");
-        return res.json({
-          success: true,
+        writeEvent("done", {
           query: q,
-          phase,
           complete: true,
-          cacheable: false,
           degradedSources: [],
           pendingSources: [],
           movies: [],
@@ -119818,126 +121107,61 @@ function registerUniversalSearchRoutes(app2) {
           live: [],
           total: 0
         });
-      }
-      const result = await executeUniversalSearch({
-        query: q,
-        type,
-        lang,
-        phase,
-        limit,
-        prefer4k,
-        bypassCache
-      });
-      res.setHeader("X-Search-Complete", result.complete ? "complete" : "partial");
-      res.setHeader("X-Search-Phase", result.phase);
-      res.setHeader(
-        "Cache-Control",
-        result.cacheable ? "public, max-age=60, stale-while-revalidate=120" : "no-store"
-      );
-      return res.json({
-        success: true,
-        query: result.query,
-        phase: result.phase,
-        complete: result.complete,
-        cacheable: result.cacheable,
-        degradedSources: result.degradedSources,
-        pendingSources: result.pendingSources,
-        sourceStatus: result.sourceStatus,
-        movies: result.movies,
-        series: result.series,
-        live: result.live,
-        total: result.total,
-        elapsedMs: result.elapsedMs,
-        cached: Boolean(result.cached)
-      });
-    } catch {
-      res.setHeader("Cache-Control", "no-store");
-      return res.status(500).json({
-        success: false,
-        error: "universal_search_failed",
-        movies: [],
-        series: [],
-        live: [],
-        total: 0
-      });
-    }
-  });
-  app2.get("/api/v1/search/universal/stream", async (req, res) => {
-    const q = String(req.query.q || req.query.query || "").trim();
-    const type = parseMediaScope(req.query.type);
-    const lang = String(req.query.lang || "es").toLowerCase() === "en" ? "en" : "es";
-    const limit = Math.max(4, Math.min(60, Number.parseInt(String(req.query.limit || "24"), 10) || 24));
-    const prefer4k = String(req.query.sort || "").toLowerCase() === "4k";
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-    if (!res.writableEnded) {
-      res.write(": stream-open\n\n");
-    }
-    let closed = false;
-    req.on("close", () => {
-      closed = true;
-    });
-    const writeEvent = (eventName, payload) => {
-      if (closed || res.writableEnded) return;
-      res.write(`event: ${eventName}
-data: ${JSON.stringify(payload)}
-
-`);
-    };
-    if (q.length < 2) {
-      writeEvent("done", {
-        query: q,
-        complete: true,
-        degradedSources: [],
-        pendingSources: [],
-        movies: [],
-        series: [],
-        live: [],
-        total: 0
-      });
-      res.end();
-      return;
-    }
-    try {
-      const finalResult = await executeUniversalSearch({
-        query: q,
-        type,
-        lang,
-        phase: "full",
-        limit,
-        prefer4k,
-        onBatch: (batch) => {
-          writeEvent("batch", batch);
-        }
-      });
-      writeEvent("done", {
-        query: finalResult.query,
-        complete: finalResult.complete,
-        cacheable: finalResult.cacheable,
-        degradedSources: finalResult.degradedSources,
-        pendingSources: [],
-        sourceStatus: finalResult.sourceStatus,
-        movies: finalResult.movies,
-        series: finalResult.series,
-        live: finalResult.live,
-        total: finalResult.total,
-        elapsedMs: finalResult.elapsedMs
-      });
-    } catch {
-      writeEvent("error", { error: "universal_search_stream_failed" });
-    } finally {
-      if (!res.writableEnded) {
         res.end();
+        return;
+      }
+      try {
+        const finalResult = await executeUniversalSearch({
+          query: q,
+          type,
+          lang,
+          phase: "full",
+          limit,
+          prefer4k,
+          onBatch: (batch) => {
+            writeEvent("batch", batch);
+          }
+        });
+        writeEvent("done", {
+          query: finalResult.query,
+          complete: finalResult.complete,
+          cacheable: finalResult.cacheable,
+          degradedSources: finalResult.degradedSources,
+          pendingSources: [],
+          sourceStatus: finalResult.sourceStatus,
+          movies: finalResult.movies,
+          series: finalResult.series,
+          live: finalResult.live,
+          total: finalResult.total,
+          elapsedMs: finalResult.elapsedMs
+        });
+      } catch {
+        writeEvent("error", { error: "universal_search_stream_failed" });
+      } finally {
+        if (!res.writableEnded) {
+          res.end();
+        }
       }
     }
-  });
+  );
 }
+var universalSearchQuerySchema;
 var init_universalSearchRoutes = __esm({
   "server/routes/universalSearchRoutes.ts"() {
+    init_errorHandler();
+    init_catalogCacheHeaders();
     init_universalSearchService();
+    universalSearchQuerySchema = z11.object({
+      q: z11.unknown().optional(),
+      query: z11.unknown().optional(),
+      type: z11.unknown().optional(),
+      lang: z11.unknown().optional(),
+      phase: z11.unknown().optional(),
+      limit: z11.unknown().optional(),
+      sort: z11.unknown().optional(),
+      fresh: z11.unknown().optional(),
+      bypassCache: z11.unknown().optional()
+    }).passthrough();
   }
 });
 
@@ -120678,6 +121902,17 @@ function scoreDiscoveryItem(item, intent, preferredGenres) {
 }
 async function searchDiscoveryCatalog(intent, limit = 48) {
   if (!isPostgresReady()) return [];
+  const items = await searchDiscoveryCatalogStrict(intent, limit);
+  if (!items.length && intent.genres.length) {
+    const relaxed = await searchDiscoveryCatalogStrict(
+      { ...intent, genres: [] },
+      limit
+    );
+    if (relaxed.length) return relaxed;
+  }
+  return items;
+}
+async function searchDiscoveryCatalogStrict(intent, limit = 48) {
   const movieWanted = intent.mediaType !== "tv";
   const seriesWanted = intent.mediaType !== "movie";
   const items = [];
@@ -120876,14 +122111,14 @@ async function executeDiscoverySearch(options) {
     if (!staleAiMiss) return { ...cached, cache: "hit" };
   }
   let aiProvider = null;
-  let path50 = "postgres";
+  let path49 = "postgres";
   let aiAttempted = false;
   if (isDiscoveryAiEnabled() && (intent.structured || intent.keywords.length >= 3)) {
     aiAttempted = true;
     const enriched = await enrichDiscoveryIntentWithAi(query, intent);
     intent = enriched.intent;
     aiProvider = enriched.provider;
-    if (enriched.provider) path50 = "postgres+ai";
+    if (enriched.provider) path49 = "postgres+ai";
   }
   const history2 = options.history ?? (options.uid ? await deps.loadHistory(options.uid) : []);
   const catalog = await resolveCatalog(intent, limit * 2);
@@ -120903,7 +122138,7 @@ async function executeDiscoverySearch(options) {
   const result = {
     query,
     intent,
-    path: path50,
+    path: path49,
     aiEnabled: isDiscoveryAiEnabled(),
     aiProvider,
     excludeWatched,
@@ -121499,20 +122734,20 @@ function isManifestUrl(rawUrl) {
 }
 function inferMediaContentType(rawUrl, upstreamType) {
   const cleanUpstream = String(upstreamType || "").split(";")[0].trim().toLowerCase();
-  let path50 = rawUrl;
+  let path49 = rawUrl;
   try {
-    path50 = new URL(rawUrl).pathname.toLowerCase();
+    path49 = new URL(rawUrl).pathname.toLowerCase();
   } catch {
-    path50 = rawUrl.toLowerCase();
+    path49 = rawUrl.toLowerCase();
   }
-  if (path50.endsWith(".m3u8")) return "application/vnd.apple.mpegurl; charset=utf-8";
-  if (path50.endsWith(".ts") || path50.endsWith(".mts")) return "video/mp2t";
-  if (path50.endsWith(".m4s")) return "video/iso.segment";
-  if (path50.endsWith(".mp4") || path50.endsWith(".m4v")) return "video/mp4";
-  if (path50.endsWith(".aac")) return "audio/aac";
-  if (path50.endsWith(".mp3")) return "audio/mpeg";
-  if (path50.endsWith(".vtt")) return "text/vtt; charset=utf-8";
-  if (path50.endsWith(".key")) return "application/octet-stream";
+  if (path49.endsWith(".m3u8")) return "application/vnd.apple.mpegurl; charset=utf-8";
+  if (path49.endsWith(".ts") || path49.endsWith(".mts")) return "video/mp2t";
+  if (path49.endsWith(".m4s")) return "video/iso.segment";
+  if (path49.endsWith(".mp4") || path49.endsWith(".m4v")) return "video/mp4";
+  if (path49.endsWith(".aac")) return "audio/aac";
+  if (path49.endsWith(".mp3")) return "audio/mpeg";
+  if (path49.endsWith(".vtt")) return "text/vtt; charset=utf-8";
+  if (path49.endsWith(".key")) return "application/octet-stream";
   if (!cleanUpstream || cleanUpstream.startsWith("text/html") || cleanUpstream.startsWith("image/") || cleanUpstream === "text/plain" || cleanUpstream === "application/octet-stream") {
     return "application/octet-stream";
   }
@@ -122004,10 +123239,9 @@ function wrapBufferAsResponse(status, buf, targetUrl, contentType = "application
   return res;
 }
 async function fetchCleanUpstream(opts) {
-  const timeoutMs = opts.timeoutMs ?? (opts.isManifest ? 12e3 : 16e3);
-  const allowStealth = opts.allowStealth ?? true;
+  const timeoutMs = opts.timeoutMs ?? (opts.isManifest ? 12e3 : 28e3);
+  const allowStealth = opts.allowStealth ?? !opts.rangeHeader;
   const stageHint = opts.isManifest ? "manifest_http" : "segment_http";
-  const bodyIdleTimeoutMs = opts.isManifest ? 8e3 : 9500;
   const startedAt = Date.now();
   const safeInitial = await assertSafeCleanVodUrl(opts.url);
   const targetUrl = safeInitial.toString();
@@ -122033,7 +123267,6 @@ async function fetchCleanUpstream(opts) {
         timeoutMs: remainingMs,
         connectTimeoutMs: Math.min(8e3, remainingMs),
         readTimeoutMs: remainingMs,
-        bodyIdleTimeoutMs,
         signal: callerSignal,
         rejectUnauthorized: !shouldRelaxStreamingTls(new URL(urlStr).hostname),
         stageHint
@@ -122224,7 +123457,7 @@ var init_upstreamFetch = __esm({
 
 // server/cleanVod/routes.ts
 import { Readable as Readable5 } from "node:stream";
-import { z as z11 } from "zod";
+import { z as z12 } from "zod";
 function getNormalizedHost(rawUrl) {
   try {
     return new URL(rawUrl).hostname.toLowerCase();
@@ -122518,8 +123751,8 @@ function registerCleanVodRoutes(app2) {
       const norm2 = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
       const needle = norm2(q);
       const [moviesRes, seriesRes] = await Promise.all([
-        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/movies`).then((r) => r.json()).catch(() => ({})),
-        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/series`).then((r) => r.json()).catch(() => ({}))
+        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/movies`, { signal: AbortSignal.timeout(15e3) }).then((r) => r.json()).catch(() => ({})),
+        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/series`, { signal: AbortSignal.timeout(15e3) }).then((r) => r.json()).catch(() => ({}))
       ]);
       const combined = [
         ...(moviesRes.movies || []).map((m) => ({
@@ -123259,24 +124492,24 @@ var init_routes = __esm({
     init_hostTrafficController();
     init_rangeAcceleratedFetch();
     init_domainHeaderProfiles();
-    sessionRequestSchema = z11.object({
-      directUrl: z11.string().trim().max(4096).optional(),
-      referer: z11.string().trim().max(1024).optional(),
-      origin: z11.string().trim().max(1024).optional(),
-      userAgent: z11.string().trim().max(512).optional(),
-      cookie: z11.string().trim().max(2048).optional(),
-      mediaType: z11.enum(["movie", "tv"]).optional(),
-      tmdbId: z11.string().trim().regex(/^\d{1,12}$/).optional(),
-      title: z11.string().trim().max(300).optional(),
-      origTitle: z11.string().trim().max(300).optional(),
-      year: z11.string().trim().regex(/^(?:19|20)\d{2}$/).optional(),
-      season: z11.number().int().min(1).max(100).optional(),
-      episode: z11.number().int().min(1).max(2e3).optional(),
-      preferLang: z11.enum(["ES", "LAT", "VOSE", "EN"]).optional(),
-      excludeUrls: z11.array(z11.string().trim().max(4096)).max(12).optional(),
-      excludeHosts: z11.array(z11.string().trim().max(255)).max(12).optional(),
-      excludeSessionId: z11.string().trim().max(64).optional(),
-      force: z11.boolean().optional()
+    sessionRequestSchema = z12.object({
+      directUrl: z12.string().trim().max(4096).optional(),
+      referer: z12.string().trim().max(1024).optional(),
+      origin: z12.string().trim().max(1024).optional(),
+      userAgent: z12.string().trim().max(512).optional(),
+      cookie: z12.string().trim().max(2048).optional(),
+      mediaType: z12.enum(["movie", "tv"]).optional(),
+      tmdbId: z12.string().trim().regex(/^\d{1,12}$/).optional(),
+      title: z12.string().trim().max(300).optional(),
+      origTitle: z12.string().trim().max(300).optional(),
+      year: z12.string().trim().regex(/^(?:19|20)\d{2}$/).optional(),
+      season: z12.number().int().min(1).max(100).optional(),
+      episode: z12.number().int().min(1).max(2e3).optional(),
+      preferLang: z12.enum(["ES", "LAT", "VOSE", "EN"]).optional(),
+      excludeUrls: z12.array(z12.string().trim().max(4096)).max(12).optional(),
+      excludeHosts: z12.array(z12.string().trim().max(255)).max(12).optional(),
+      excludeSessionId: z12.string().trim().max(64).optional(),
+      force: z12.boolean().optional()
     });
     inFlightSegments = /* @__PURE__ */ new Map();
     HOST_LOOKAHEAD_PAUSE_MS = 5 * 60 * 1e3;
@@ -123289,13 +124522,13 @@ var init_routes = __esm({
 });
 
 // src/shared/initialPlayback.ts
-function encodeInitialPlayback(path50, result) {
+function encodeInitialPlayback(path49, result) {
   const { kind, found, requestedSeason, requestedEpisode } = result;
   if (!found || kind !== "movie" && kind !== "series" && kind !== "channel" && kind !== "match") return;
   if (!result[kind]) return;
   if (kind === "match" && (!result.match.isLive || !result.match.channels?.length)) return;
   const json = JSON.stringify({
-    path: path50.split("?")[0],
+    path: path49.split("?")[0],
     kind,
     found,
     [kind]: result[kind],
@@ -123494,8 +124727,8 @@ function extractUrlLocalePrefix(pathname) {
   }
   return { locale: null, strippedPathname: pathname || "/" };
 }
-function withUrlLocalePrefix(path50, locale) {
-  const clean = path50.startsWith("/") ? path50 : `/${path50}`;
+function withUrlLocalePrefix(path49, locale) {
+  const clean = path49.startsWith("/") ? path49 : `/${path49}`;
   const qIdx = clean.indexOf("?");
   const pathnamePart = qIdx >= 0 ? clean.slice(0, qIdx) : clean;
   const queryPart = qIdx >= 0 ? clean.slice(qIdx + 1) : "";
@@ -125892,7 +127125,7 @@ var init_deepLinkResolver = __esm({
 });
 
 // server/routes/ottPlaybackRoutes.ts
-import { z as z12 } from "zod";
+import { z as z13 } from "zod";
 function registerOttPlaybackRoutes(app2, deps2) {
   const warmupRateLimit = createSlidingWindowRateLimiter({
     maxRequests: 45,
@@ -126040,19 +127273,19 @@ var init_ottPlaybackRoutes = __esm({
     init_signalScoringEngine();
     init_liveReplayRingBuffer();
     init_errorHandler();
-    WarmupBodySchema = z12.object({
-      reason: z12.string().trim().max(48).optional(),
-      currentChannelId: z12.string().trim().max(80).optional(),
-      channelIds: z12.array(z12.string().trim().min(1).max(80)).max(12).optional(),
-      recentChannelIds: z12.array(z12.string().trim().min(1).max(80)).max(12).optional(),
-      neighborChannelIds: z12.array(z12.string().trim().min(1).max(80)).max(4).optional(),
-      maxTargets: z12.number().int().min(1).max(12).optional(),
-      prioritizeFocused: z12.boolean().optional(),
-      awaitNetwork: z12.boolean().optional()
+    WarmupBodySchema = z13.object({
+      reason: z13.string().trim().max(48).optional(),
+      currentChannelId: z13.string().trim().max(80).optional(),
+      channelIds: z13.array(z13.string().trim().min(1).max(80)).max(12).optional(),
+      recentChannelIds: z13.array(z13.string().trim().min(1).max(80)).max(12).optional(),
+      neighborChannelIds: z13.array(z13.string().trim().min(1).max(80)).max(4).optional(),
+      maxTargets: z13.number().int().min(1).max(12).optional(),
+      prioritizeFocused: z13.boolean().optional(),
+      awaitNetwork: z13.boolean().optional()
     });
-    FailoverBodySchema = z12.object({
-      channelId: z12.string().trim().min(1).max(80),
-      failedUrl: z12.string().trim().max(1024).optional()
+    FailoverBodySchema = z13.object({
+      channelId: z13.string().trim().min(1).max(80),
+      failedUrl: z13.string().trim().max(1024).optional()
     });
   }
 });
@@ -127050,7 +128283,7 @@ var init_clipboxRawData = __esm({
 // server/services/clipbox/clipboxParser.ts
 import fs39 from "fs";
 import path35 from "path";
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 function resolveClipboxTextFile() {
   const configured = process.env.CLIPBOX_INVENTORY_FILE?.trim();
   if (configured) return path35.resolve(configured);
@@ -127307,7 +128540,7 @@ function parseClipboxInventory(forceReload = false) {
       const candidate = bytes.toString("utf8");
       if (!candidate.includes("1) URLS LITERALES") || !candidate.includes("2) RUTAS Y ENDPOINTS")) throw new Error("Invalid inventory format");
       raw = candidate;
-      sourceSha256 = createHash8("sha256").update(bytes).digest("hex");
+      sourceSha256 = createHash9("sha256").update(bytes).digest("hex");
       sourceStatus = "mounted";
     }
   } catch {
@@ -132223,7 +133456,7 @@ var init_futbolVivoRoutes = __esm({
 });
 
 // server/routes/providersRoutes.ts
-import { z as z13 } from "zod";
+import { z as z14 } from "zod";
 function registerProvidersRoutes(app2, opts) {
   const { getPublicOrigin: getPublicOrigin2 } = opts;
   app2.post("/api/providers/xtream/sync", validateBody(providerSyncSchema), async (req, res) => {
@@ -132752,25 +133985,25 @@ var init_providersRoutes = __esm({
       "get_series",
       "get_series_info"
     ]);
-    providerSyncSchema = z13.object({
-      providerId: z13.string().trim().min(1).max(64),
-      forceRefresh: z13.boolean().optional(),
-      lite: z13.boolean().optional()
+    providerSyncSchema = z14.object({
+      providerId: z14.string().trim().min(1).max(64),
+      forceRefresh: z14.boolean().optional(),
+      lite: z14.boolean().optional()
     });
-    providerBrowseQuerySchema = z13.object({
-      scope: z13.string().max(64).optional(),
-      tab: z13.string().max(24).optional(),
-      q: z13.string().max(120).optional(),
-      category: z13.string().max(120).optional(),
-      lang: z13.string().max(16).optional(),
-      sort: z13.string().max(24).optional(),
-      offset: z13.string().max(12).optional(),
-      limit: z13.string().max(12).optional(),
-      grouped: z13.string().max(8).optional()
+    providerBrowseQuerySchema = z14.object({
+      scope: z14.string().max(64).optional(),
+      tab: z14.string().max(24).optional(),
+      q: z14.string().max(120).optional(),
+      category: z14.string().max(120).optional(),
+      lang: z14.string().max(16).optional(),
+      sort: z14.string().max(24).optional(),
+      offset: z14.string().max(12).optional(),
+      limit: z14.string().max(12).optional(),
+      grouped: z14.string().max(8).optional()
     });
-    providerProxyBodySchema = z13.object({
-      providerId: z13.string().trim().min(1).max(64),
-      action: z13.enum([
+    providerProxyBodySchema = z14.object({
+      providerId: z14.string().trim().min(1).max(64),
+      action: z14.enum([
         "get_live_categories",
         "get_live_streams",
         "get_vod_categories",
@@ -132779,10 +134012,10 @@ var init_providersRoutes = __esm({
         "get_series",
         "get_series_info"
       ]),
-      seriesId: z13.union([z13.string().max(64), z13.number()]).optional()
+      seriesId: z14.union([z14.string().max(64), z14.number()]).optional()
     });
-    artworkQuerySchema = z13.object({
-      k: z13.string().trim().min(1).max(4096)
+    artworkQuerySchema = z14.object({
+      k: z14.string().trim().min(1).max(4096)
     });
   }
 });
@@ -135151,5493 +136384,6 @@ var init_movistarDaznRoutes = __esm({
   }
 });
 
-// server/utils/desEcb.ts
-function bytesToBits(bytes) {
-  const bits = new Array(bytes.length * 8);
-  for (let i = 0; i < bytes.length; i++) {
-    for (let b = 0; b < 8; b++) {
-      bits[i * 8 + b] = bytes[i] >> 7 - b & 1;
-    }
-  }
-  return bits;
-}
-function bitsToBytes(bits) {
-  const out = new Uint8Array(Math.floor(bits.length / 8));
-  for (let i = 0; i < out.length; i++) {
-    let v = 0;
-    for (let b = 0; b < 8; b++) {
-      v = v << 1 | bits[i * 8 + b] & 1;
-    }
-    out[i] = v;
-  }
-  return out;
-}
-function permute(bits, table) {
-  return table.map((pos) => bits[pos - 1]);
-}
-function generateSubkeys(keyBytes) {
-  const keyBits = bytesToBits(keyBytes);
-  const permuted = permute(keyBits, PC1);
-  let c = permuted.slice(0, 28);
-  let d = permuted.slice(28, 56);
-  const subkeys = [];
-  for (let r = 0; r < 16; r++) {
-    const s = SHIFTS[r];
-    c = c.slice(s).concat(c.slice(0, s));
-    d = d.slice(s).concat(d.slice(0, s));
-    subkeys.push(permute(c.concat(d), PC2));
-  }
-  return subkeys;
-}
-function feistel(right, subkey) {
-  const expanded = permute(right, E_TABLE);
-  const xored = expanded.map((b, i) => b ^ subkey[i]);
-  const sOut = [];
-  for (let i = 0; i < 8; i++) {
-    const chunk = xored.slice(i * 6, i * 6 + 6);
-    const row = chunk[0] << 1 | chunk[5];
-    const col = chunk[1] << 3 | chunk[2] << 2 | chunk[3] << 1 | chunk[4];
-    const val = S_BOXES[i][row][col];
-    sOut.push(val >> 3 & 1, val >> 2 & 1, val >> 1 & 1, val & 1);
-  }
-  return permute(sOut, P_TABLE);
-}
-function decryptDesEcbBase64(base64Cipher, keyAscii = "38346591") {
-  const cipher = Buffer.from(base64Cipher.trim(), "base64");
-  if (cipher.length === 0 || cipher.length % 8 !== 0) return "";
-  const keyBytes = new TextEncoder().encode(keyAscii.slice(0, 8).padEnd(8, "\0"));
-  const subkeys = generateSubkeys(keyBytes);
-  const decBytes = new Uint8Array(cipher.length);
-  for (let off = 0; off < cipher.length; off += 8) {
-    const blockBits = bytesToBits(cipher.subarray(off, off + 8));
-    const ipBits = permute(blockBits, IP);
-    let left = ipBits.slice(0, 32);
-    let right = ipBits.slice(32, 64);
-    for (let r = 15; r >= 0; r--) {
-      const f = feistel(right, subkeys[r]);
-      const nextRight = left.map((b, i) => b ^ f[i]);
-      left = right;
-      right = nextRight;
-    }
-    const finalBits = permute(right.concat(left), FP);
-    decBytes.set(bitsToBytes(finalBits), off);
-  }
-  const pad = decBytes[decBytes.length - 1];
-  const validLen = pad >= 1 && pad <= 8 ? decBytes.length - pad : decBytes.length;
-  return new TextDecoder().decode(decBytes.subarray(0, validLen));
-}
-var IP, FP, PC1, PC2, SHIFTS, E_TABLE, P_TABLE, S_BOXES;
-var init_desEcb = __esm({
-  "server/utils/desEcb.ts"() {
-    IP = [
-      58,
-      50,
-      42,
-      34,
-      26,
-      18,
-      10,
-      2,
-      60,
-      52,
-      44,
-      36,
-      28,
-      20,
-      12,
-      4,
-      62,
-      54,
-      46,
-      38,
-      30,
-      22,
-      14,
-      6,
-      64,
-      56,
-      48,
-      40,
-      32,
-      24,
-      16,
-      8,
-      57,
-      49,
-      41,
-      33,
-      25,
-      17,
-      9,
-      1,
-      59,
-      51,
-      43,
-      35,
-      27,
-      19,
-      11,
-      3,
-      61,
-      53,
-      45,
-      37,
-      29,
-      21,
-      13,
-      5,
-      63,
-      55,
-      47,
-      39,
-      31,
-      23,
-      15,
-      7
-    ];
-    FP = [
-      40,
-      8,
-      48,
-      16,
-      56,
-      24,
-      64,
-      32,
-      39,
-      7,
-      47,
-      15,
-      55,
-      23,
-      63,
-      31,
-      38,
-      6,
-      46,
-      14,
-      54,
-      22,
-      62,
-      30,
-      37,
-      5,
-      45,
-      13,
-      53,
-      21,
-      61,
-      29,
-      36,
-      4,
-      44,
-      12,
-      52,
-      20,
-      60,
-      28,
-      35,
-      3,
-      43,
-      11,
-      51,
-      19,
-      59,
-      27,
-      34,
-      2,
-      42,
-      10,
-      50,
-      18,
-      58,
-      26,
-      33,
-      1,
-      41,
-      9,
-      49,
-      17,
-      57,
-      25
-    ];
-    PC1 = [
-      57,
-      49,
-      41,
-      33,
-      25,
-      17,
-      9,
-      1,
-      58,
-      50,
-      42,
-      34,
-      26,
-      18,
-      10,
-      2,
-      59,
-      51,
-      43,
-      35,
-      27,
-      19,
-      11,
-      3,
-      60,
-      52,
-      44,
-      36,
-      63,
-      55,
-      47,
-      39,
-      31,
-      23,
-      15,
-      7,
-      62,
-      54,
-      46,
-      38,
-      30,
-      22,
-      14,
-      6,
-      61,
-      53,
-      45,
-      37,
-      29,
-      21,
-      13,
-      5,
-      28,
-      20,
-      12,
-      4
-    ];
-    PC2 = [
-      14,
-      17,
-      11,
-      24,
-      1,
-      5,
-      3,
-      28,
-      15,
-      6,
-      21,
-      10,
-      23,
-      19,
-      12,
-      4,
-      26,
-      8,
-      16,
-      7,
-      27,
-      20,
-      13,
-      2,
-      41,
-      52,
-      31,
-      37,
-      47,
-      55,
-      30,
-      40,
-      51,
-      45,
-      33,
-      48,
-      44,
-      49,
-      39,
-      56,
-      34,
-      53,
-      46,
-      42,
-      50,
-      36,
-      29,
-      32
-    ];
-    SHIFTS = [1, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1];
-    E_TABLE = [
-      32,
-      1,
-      2,
-      3,
-      4,
-      5,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      8,
-      9,
-      10,
-      11,
-      12,
-      13,
-      12,
-      13,
-      14,
-      15,
-      16,
-      17,
-      16,
-      17,
-      18,
-      19,
-      20,
-      21,
-      20,
-      21,
-      22,
-      23,
-      24,
-      25,
-      24,
-      25,
-      26,
-      27,
-      28,
-      29,
-      28,
-      29,
-      30,
-      31,
-      32,
-      1
-    ];
-    P_TABLE = [
-      16,
-      7,
-      20,
-      21,
-      29,
-      12,
-      28,
-      17,
-      1,
-      15,
-      23,
-      26,
-      5,
-      18,
-      31,
-      10,
-      2,
-      8,
-      24,
-      14,
-      32,
-      27,
-      3,
-      9,
-      19,
-      13,
-      30,
-      6,
-      22,
-      11,
-      4,
-      25
-    ];
-    S_BOXES = [
-      [
-        [14, 4, 13, 1, 2, 15, 11, 8, 3, 10, 6, 12, 5, 9, 0, 7],
-        [0, 15, 7, 4, 14, 2, 13, 1, 10, 6, 12, 11, 9, 5, 3, 8],
-        [4, 1, 14, 8, 13, 6, 2, 11, 15, 12, 9, 7, 3, 10, 5, 0],
-        [15, 12, 8, 2, 4, 9, 1, 7, 5, 11, 3, 14, 10, 0, 6, 13]
-      ],
-      [
-        [15, 1, 8, 14, 6, 11, 3, 4, 9, 7, 2, 13, 12, 0, 5, 10],
-        [3, 13, 4, 7, 15, 2, 8, 14, 12, 0, 1, 10, 6, 9, 11, 5],
-        [0, 14, 7, 11, 10, 4, 13, 1, 5, 8, 12, 6, 9, 3, 2, 15],
-        [13, 8, 10, 1, 3, 15, 4, 2, 11, 6, 7, 12, 0, 5, 14, 9]
-      ],
-      [
-        [10, 0, 9, 14, 6, 3, 15, 5, 1, 13, 12, 7, 11, 4, 2, 8],
-        [13, 7, 0, 9, 3, 4, 6, 10, 2, 8, 5, 14, 12, 11, 15, 1],
-        [13, 6, 4, 9, 8, 15, 3, 0, 11, 1, 2, 12, 5, 10, 14, 7],
-        [1, 10, 13, 0, 6, 9, 8, 7, 4, 15, 14, 3, 11, 5, 2, 12]
-      ],
-      [
-        [7, 13, 14, 3, 0, 6, 9, 10, 1, 2, 8, 5, 11, 12, 4, 15],
-        [13, 8, 11, 5, 6, 15, 0, 3, 4, 7, 2, 12, 1, 10, 14, 9],
-        [10, 6, 9, 0, 12, 11, 7, 13, 15, 1, 3, 14, 5, 2, 8, 4],
-        [3, 15, 0, 6, 10, 1, 13, 8, 9, 4, 5, 11, 12, 7, 2, 14]
-      ],
-      [
-        [2, 12, 4, 1, 7, 10, 11, 6, 8, 5, 3, 15, 13, 0, 14, 9],
-        [14, 11, 2, 12, 4, 7, 13, 1, 5, 0, 15, 10, 3, 9, 8, 6],
-        [4, 2, 1, 11, 10, 13, 7, 8, 15, 9, 12, 5, 6, 3, 0, 14],
-        [11, 8, 12, 7, 1, 14, 2, 13, 6, 15, 0, 9, 10, 4, 5, 3]
-      ],
-      [
-        [12, 1, 10, 15, 9, 2, 6, 8, 0, 13, 3, 4, 14, 7, 5, 11],
-        [10, 15, 4, 2, 7, 12, 9, 5, 6, 1, 13, 14, 0, 11, 3, 8],
-        [9, 14, 15, 5, 2, 8, 12, 3, 7, 0, 4, 10, 1, 13, 11, 6],
-        [4, 3, 2, 12, 9, 5, 15, 10, 11, 14, 1, 7, 6, 0, 8, 13]
-      ],
-      [
-        [4, 11, 2, 14, 15, 0, 8, 13, 3, 12, 9, 7, 5, 10, 6, 1],
-        [13, 0, 11, 7, 4, 9, 1, 10, 14, 3, 5, 12, 2, 15, 8, 6],
-        [1, 4, 11, 13, 12, 3, 7, 14, 10, 15, 6, 8, 0, 5, 9, 2],
-        [6, 11, 13, 8, 1, 4, 10, 7, 9, 5, 0, 15, 14, 2, 3, 12]
-      ],
-      [
-        [13, 2, 8, 4, 6, 15, 11, 1, 10, 9, 3, 14, 5, 0, 12, 7],
-        [1, 15, 13, 8, 10, 3, 7, 4, 12, 5, 6, 11, 0, 14, 9, 2],
-        [7, 11, 4, 1, 9, 12, 14, 2, 0, 6, 10, 13, 15, 3, 5, 8],
-        [2, 1, 14, 7, 4, 10, 8, 13, 15, 12, 9, 0, 3, 5, 6, 11]
-      ]
-    ];
-  }
-});
-
-// server/services/musicPlatformSync.ts
-function collectRenderers(root, key, out = [], depth = 0) {
-  if (!root || typeof root !== "object" || depth > 24) return out;
-  const obj2 = root;
-  if (obj2[key] && typeof obj2[key] === "object") {
-    out.push(obj2[key]);
-  }
-  if (Array.isArray(root)) {
-    for (const item of root) collectRenderers(item, key, out, depth + 1);
-  } else {
-    for (const val of Object.values(obj2)) {
-      if (val && typeof val === "object") collectRenderers(val, key, out, depth + 1);
-    }
-  }
-  return out;
-}
-function parseRunsText(node) {
-  if (!node) return "";
-  if (typeof node.simpleText === "string") return node.simpleText;
-  if (Array.isArray(node.runs)) {
-    return node.runs.map((r) => String(r?.text || "")).join("");
-  }
-  return "";
-}
-function pickBestThumb(thumbs) {
-  if (!Array.isArray(thumbs) || thumbs.length === 0) return "";
-  const sorted = [...thumbs].sort((a, b) => Number(b?.width || 0) - Number(a?.width || 0));
-  return String(sorted[0]?.url || thumbs[thumbs.length - 1]?.url || "");
-}
-function parseDurationLabel(label) {
-  const m = String(label || "").match(/(\d+):(\d{2})(?::(\d{2}))?/);
-  if (!m) return 0;
-  if (m[3]) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
-  return Number(m[1]) * 60 + Number(m[2]);
-}
-function splitCombinedArtistTitle(rawTitle, rawArtist) {
-  const t = String(rawTitle || "").trim();
-  const a = String(rawArtist || "").trim();
-  if (a && a !== "YouTube Music" && a !== "Artista" && a.toLowerCase() !== t.toLowerCase()) {
-    return { title: t, artist: a };
-  }
-  const sep = t.match(/^(.{2,48}?)\s+[-–—]\s+(.{2,})$/);
-  if (sep && !/^(official|video|audio|lyric|live|remix)\b/i.test(sep[1])) {
-    return { artist: sep[1].trim(), title: sep[2].trim() };
-  }
-  return { title: t, artist: a || "YouTube Music" };
-}
-function getYtmContextForQuery(query) {
-  if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(query)) {
-    return {
-      client: {
-        ...YTM_CONTEXT.client,
-        hl: "zh-CN",
-        gl: "TW"
-      }
-    };
-  }
-  if (/[\u0600-\u06ff]/.test(query)) {
-    return {
-      client: {
-        ...YTM_CONTEXT.client,
-        hl: "ar",
-        gl: "EG"
-      }
-    };
-  }
-  if (/[\u0400-\u04ff]/.test(query)) {
-    return {
-      client: {
-        ...YTM_CONTEXT.client,
-        hl: "ru",
-        gl: "RU"
-      }
-    };
-  }
-  return YTM_CONTEXT;
-}
-function parseYtmTrackFromResponsive(item) {
-  const flexCols = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
-  const titleRun = flexCols[0]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const subRun = flexCols[1]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const thirdRun = flexCols[2]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const title = parseRunsText(titleRun).trim();
-  const videoId = item?.playlistItemData?.videoId || item?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId || titleRun?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId || "";
-  if (!title || !videoId || typeof videoId !== "string" || videoId.length !== 11) return null;
-  const rawParts = [parseRunsText(subRun), parseRunsText(thirdRun)].filter(Boolean).join("\u2022").split("\u2022").map((s) => s.trim()).filter(Boolean);
-  const durPart = rawParts.find((p) => YTM_DURATION_RE.test(p)) || "";
-  const subParts = rawParts.filter(
-    (s) => !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s) && !YTM_VIEWS_RE.test(s)
-  );
-  const resolved = splitCombinedArtistTitle(title, subParts[0] || "YouTube Music");
-  const artistName = resolved.artist;
-  const cleanTitle = resolved.title;
-  const albumTitle = subParts[1] || "YouTube Music";
-  const thumbs = item?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-  const cover = pickBestThumb(thumbs) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-  return {
-    id: `ytm-${videoId}`,
-    title: cleanTitle,
-    artist: {
-      id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-      name: artistName,
-      picture: cover
-    },
-    album: {
-      id: `ytm-alb-trk-${videoId}`,
-      title: albumTitle,
-      cover,
-      coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-    },
-    durationSec: parseDurationLabel(durPart),
-    source: "youtube_music",
-    youtubeVideoId: videoId
-  };
-}
-function parseYtmItemFromTwoRow(item) {
-  const title = parseRunsText(item?.title).trim();
-  const subtitle = parseRunsText(item?.subtitle).trim();
-  const thumbs = item?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-  const cover = pickBestThumb(thumbs);
-  if (!title || !cover) return {};
-  const browseId = item?.navigationEndpoint?.browseEndpoint?.browseId;
-  const videoId = item?.navigationEndpoint?.watchEndpoint?.videoId || item?.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId;
-  const parts = subtitle.split("\u2022").map((s) => s.trim()).filter(Boolean);
-  const cleanedParts = parts.filter(
-    (p) => !YTM_TYPE_OR_NOISE_RE.test(p) && !YTM_DURATION_RE.test(p) && !YTM_VIEWS_RE.test(p)
-  );
-  const artistName = cleanedParts[0] || "YouTube Music";
-  if (typeof browseId === "string" && browseId.startsWith("MPREb_")) {
-    return {
-      album: {
-        id: `ytm-${browseId}`,
-        title,
-        cover,
-        coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : cover,
-        artist: {
-          id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-          name: artistName
-        },
-        genres: parts[0] && /^(album|álbum|single|ep|专辑|單曲)$/i.test(parts[0]) ? [parts[0]] : ["\xC1lbum"]
-      }
-    };
-  }
-  if (typeof videoId === "string" && videoId.length === 11) {
-    const resolved = splitCombinedArtistTitle(title, artistName);
-    return {
-      track: {
-        id: `ytm-${videoId}`,
-        title: resolved.title,
-        artist: {
-          id: `ytm-art-${encodeURIComponent(resolved.artist.toLowerCase())}`,
-          name: resolved.artist,
-          picture: cover
-        },
-        album: {
-          id: `ytm-alb-trk-${videoId}`,
-          title: "YouTube Music",
-          cover,
-          coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-        },
-        durationSec: 0,
-        source: "youtube_music",
-        youtubeVideoId: videoId
-      }
-    };
-  }
-  return {};
-}
-async function ytmBrowse(browseId) {
-  try {
-    const res = await fetch("https://music.youtube.com/youtubei/v1/browse?alt=json", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": CHROME_UA7,
-        Origin: "https://music.youtube.com"
-      },
-      body: JSON.stringify({ context: YTM_CONTEXT, browseId }),
-      signal: AbortSignal.timeout(7e3)
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-async function fetchYouTubeMusicExploreAndCharts() {
-  const [explore, charts] = await Promise.all([
-    ytmBrowse("FEmusic_explore"),
-    ytmBrowse("FEmusic_charts")
-  ]);
-  const tracks = [];
-  const albums = [];
-  const seenTrack = /* @__PURE__ */ new Set();
-  const seenAlbum = /* @__PURE__ */ new Set();
-  for (const doc of [charts, explore]) {
-    if (!doc) continue;
-    const respItems = collectRenderers(doc, "musicResponsiveListItemRenderer");
-    for (const item of respItems) {
-      const t = parseYtmTrackFromResponsive(item);
-      if (t && !seenTrack.has(t.id)) {
-        seenTrack.add(t.id);
-        tracks.push(t);
-      }
-    }
-    const twoRows = collectRenderers(doc, "musicTwoRowItemRenderer");
-    for (const item of twoRows) {
-      const parsed = parseYtmItemFromTwoRow(item);
-      if (parsed.album && !seenAlbum.has(parsed.album.id)) {
-        seenAlbum.add(parsed.album.id);
-        albums.push(parsed.album);
-      }
-      if (parsed.track && !seenTrack.has(parsed.track.id)) {
-        seenTrack.add(parsed.track.id);
-        tracks.push(parsed.track);
-      }
-    }
-  }
-  return {
-    tracks: tracks.slice(0, 32),
-    albums: albums.slice(0, 24)
-  };
-}
-async function searchYouTubeMusic(query) {
-  try {
-    const res = await fetch("https://music.youtube.com/youtubei/v1/search?alt=json", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": CHROME_UA7,
-        Origin: "https://music.youtube.com"
-      },
-      body: JSON.stringify({ context: getYtmContextForQuery(query), query }),
-      signal: AbortSignal.timeout(8500)
-    });
-    if (!res.ok) return { tracks: [], albums: [] };
-    const doc = await res.json();
-    const tracks = [];
-    const albums = [];
-    const seenT = /* @__PURE__ */ new Set();
-    const seenA = /* @__PURE__ */ new Set();
-    for (const card of collectRenderers(doc, "musicCardShelfRenderer")) {
-      const title = parseRunsText(card?.title).trim();
-      const videoId = card?.title?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId || card?.onTap?.watchEndpoint?.videoId || "";
-      const cover = pickBestThumb(card?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
-      if (title && typeof videoId === "string" && videoId.length === 11 && !seenT.has(`ytm-${videoId}`)) {
-        const rawSubParts = parseRunsText(card?.subtitle).split("\u2022").map((s) => s.trim()).filter(Boolean);
-        const durPart = rawSubParts.find((p) => YTM_DURATION_RE.test(p)) || "";
-        const subParts = rawSubParts.filter(
-          (s) => !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s) && !YTM_VIEWS_RE.test(s)
-        );
-        const resolved = splitCombinedArtistTitle(title, subParts[0] || "YouTube Music");
-        seenT.add(`ytm-${videoId}`);
-        tracks.push({
-          id: `ytm-${videoId}`,
-          title: resolved.title,
-          artist: {
-            id: `ytm-art-${encodeURIComponent(resolved.artist.toLowerCase())}`,
-            name: resolved.artist,
-            picture: cover
-          },
-          album: {
-            id: `ytm-alb-trk-${videoId}`,
-            title: subParts[1] || "YouTube Music",
-            cover: cover || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-            coverXl: cover ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-          },
-          durationSec: parseDurationLabel(durPart),
-          source: "youtube_music",
-          youtubeVideoId: videoId
-        });
-      }
-    }
-    for (const item of collectRenderers(doc, "musicResponsiveListItemRenderer")) {
-      const t = parseYtmTrackFromResponsive(item);
-      if (t && !seenT.has(t.id)) {
-        seenT.add(t.id);
-        tracks.push(t);
-      }
-      const browseId = item?.navigationEndpoint?.browseEndpoint?.browseId;
-      if (typeof browseId === "string" && browseId.startsWith("MPREb_") && !seenA.has(`ytm-${browseId}`)) {
-        const flex = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
-        const title = parseRunsText(flex[0]?.musicResponsiveListItemFlexColumnRenderer?.text).trim();
-        const sub = parseRunsText(flex[1]?.musicResponsiveListItemFlexColumnRenderer?.text).split("\u2022").map((s) => s.trim()).filter((s) => s && !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s));
-        const cover = pickBestThumb(item?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
-        if (title && cover) {
-          seenA.add(`ytm-${browseId}`);
-          albums.push({
-            id: `ytm-${browseId}`,
-            title,
-            cover,
-            coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : cover,
-            artist: { id: `ytm-art-${encodeURIComponent(sub[0] || "artist")}`, name: sub[0] || "YouTube Music" }
-          });
-        }
-      }
-    }
-    for (const item of collectRenderers(doc, "musicTwoRowItemRenderer")) {
-      const parsed = parseYtmItemFromTwoRow(item);
-      if (parsed.track && !seenT.has(parsed.track.id)) {
-        seenT.add(parsed.track.id);
-        tracks.push(parsed.track);
-      }
-      if (parsed.album && !seenA.has(parsed.album.id)) {
-        seenA.add(parsed.album.id);
-        albums.push(parsed.album);
-      }
-    }
-    return { tracks: tracks.slice(0, 20), albums: albums.slice(0, 12) };
-  } catch {
-    return { tracks: [], albums: [] };
-  }
-}
-async function fetchYouTubeMusicAlbum(browseId) {
-  const cleanId = browseId.replace(/^ytm-/, "");
-  const doc = await ytmBrowse(cleanId);
-  if (!doc) return null;
-  const header = collectRenderers(doc, "musicResponsiveHeaderRenderer")[0] || collectRenderers(doc, "musicDetailHeaderRenderer")[0];
-  const title = parseRunsText(header?.title).trim() || "\xC1lbum YouTube Music";
-  const artistName = parseRunsText(header?.straplineTextOne || header?.subtitle).trim() || "YouTube Music";
-  const cover = pickBestThumb(
-    header?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || header?.thumbnail?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails
-  ) || "";
-  const album = {
-    id: `ytm-${cleanId}`,
-    title,
-    cover,
-    coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w800-h800") : cover,
-    artist: {
-      id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-      name: artistName,
-      picture: cover
-    }
-  };
-  const respItems = collectRenderers(doc, "musicResponsiveListItemRenderer");
-  const tracks = [];
-  for (const item of respItems) {
-    const parsed = parseYtmTrackFromResponsive(item);
-    if (parsed) {
-      tracks.push({
-        ...parsed,
-        artist: parsed.artist.name === "YouTube Music" ? { id: album.artist.id, name: artistName, picture: cover } : parsed.artist,
-        album: {
-          id: album.id,
-          title: album.title,
-          cover: parsed.album.cover || cover,
-          coverXl: album.coverXl || parsed.album.coverXl
-        }
-      });
-    }
-  }
-  return tracks.length > 0 ? { album, tracks } : null;
-}
-async function fetchSpotifyEmbedPlaylist(playlistId) {
-  try {
-    const res = await fetch(`https://open.spotify.com/embed/playlist/${encodeURIComponent(playlistId)}`, {
-      headers: { "User-Agent": CHROME_UA7 },
-      signal: AbortSignal.timeout(7e3)
-    });
-    if (!res.ok) return { playlistTitle: "", playlistCover: "", entries: [] };
-    const html = await res.text();
-    const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    if (!match?.[1]) return { playlistTitle: "", playlistCover: "", entries: [] };
-    const parsed = JSON.parse(match[1]);
-    const entity = parsed?.props?.pageProps?.state?.data?.entity;
-    const entries = Array.isArray(entity?.trackList) ? entity.trackList : [];
-    const playlistCover = String(
-      entity?.coverArt?.sources?.[0]?.url || entity?.visualIdentity?.image?.[0]?.url || ""
-    );
-    return {
-      playlistTitle: String(entity?.title || entity?.name || "Spotify Charts"),
-      playlistCover,
-      entries
-    };
-  } catch {
-    return { playlistTitle: "", playlistCover: "", entries: [] };
-  }
-}
-async function fetchSpotifyOembedThumb(trackUri) {
-  const id = trackUri.split(":").pop();
-  if (!id) return "";
-  try {
-    const res = await fetch(
-      `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${id}`)}`,
-      { signal: AbortSignal.timeout(3500) }
-    );
-    if (!res.ok) return "";
-    const j = await res.json();
-    return String(j?.thumbnail_url || "");
-  } catch {
-    return "";
-  }
-}
-async function fetchSpotifyPlaylistTracks(playlistId, label, limit = 22, withOembedThumbs = false) {
-  const pl = await fetchSpotifyEmbedPlaylist(playlistId);
-  const sliced = pl.entries.filter((e) => e?.title && e?.uri).slice(0, limit);
-  if (sliced.length === 0) return [];
-  const thumbs = new Array(sliced.length).fill(pl.playlistCover);
-  if (withOembedThumbs) {
-    const maxOembed = Math.min(sliced.length, 16);
-    for (let i = 0; i < maxOembed; i += 6) {
-      const chunk = sliced.slice(i, i + 6);
-      const res = await Promise.allSettled(
-        chunk.map((e) => fetchSpotifyOembedThumb(e.uri || ""))
-      );
-      res.forEach((r, idx) => {
-        if (r.status === "fulfilled" && r.value) {
-          thumbs[i + idx] = r.value;
-        }
-      });
-    }
-  }
-  return sliced.map((entry, idx) => {
-    const spId = String(entry.uri || "").split(":").pop() || `${playlistId}-${idx}`;
-    const artistName = String(entry.subtitle || "Spotify Artist").trim();
-    const cover = thumbs[idx] || pl.playlistCover || "";
-    return {
-      id: `sp-${spId}`,
-      title: String(entry.title || "Spotify Track").trim(),
-      artist: {
-        id: `sp-art-${encodeURIComponent(artistName.toLowerCase())}`,
-        name: artistName,
-        picture: cover
-      },
-      album: {
-        id: `sp-trk-${spId}`,
-        title: label,
-        cover,
-        coverXl: cover
-      },
-      durationSec: Math.max(90, Math.round(Number(entry.duration || 195e3) / 1e3)),
-      explicit: Boolean(entry.isExplicit),
-      previewUrl: entry.audioPreview?.url ? String(entry.audioPreview.url) : void 0,
-      source: "spotify",
-      spotifyId: spId
-    };
-  });
-}
-async function searchItunesMusic(term, entity = "song", limit = 16, country = "ES") {
-  try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=${entity}&limit=${limit}&country=${country}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data?.results) ? data.results : [];
-  } catch {
-    return [];
-  }
-}
-function mapItunesSongToTrack(r, source = "deezer") {
-  const art100 = String(r?.artworkUrl100 || r?.artworkUrl60 || "");
-  const cover = art100.replace(/100x100bb/, "400x400bb");
-  const coverXl = art100.replace(/100x100bb/, "800x800bb");
-  return {
-    id: `it-${r?.trackId || Math.random().toString(36).slice(2)}`,
-    title: String(r?.trackName || r?.collectionName || "Track"),
-    artist: {
-      id: `it-art-${r?.artistId || encodeURIComponent(String(r?.artistName || "artist"))}`,
-      name: String(r?.artistName || "Artista"),
-      picture: cover
-    },
-    album: {
-      id: `it-alb-${r?.collectionId || r?.trackId || "0"}`,
-      title: String(r?.collectionName || "\xC1lbum"),
-      cover,
-      coverXl
-    },
-    durationSec: Math.round(Number(r?.trackTimeMillis || 195e3) / 1e3),
-    explicit: r?.trackExplicitness === "explicit",
-    previewUrl: r?.previewUrl ? String(r.previewUrl) : void 0,
-    source
-  };
-}
-function mapItunesAlbumRef(r) {
-  const art100 = String(r?.artworkUrl100 || r?.artworkUrl60 || "");
-  const cover = art100.replace(/100x100bb/, "500x500bb");
-  const coverXl = art100.replace(/100x100bb/, "800x800bb");
-  return {
-    id: `it-alb-${r?.collectionId}`,
-    title: String(r?.collectionName || "\xC1lbum"),
-    cover,
-    coverXl,
-    artist: {
-      id: `it-art-${r?.artistId || "0"}`,
-      name: String(r?.artistName || "Artista"),
-      picture: cover
-    },
-    releaseDate: r?.releaseDate ? String(r.releaseDate) : void 0,
-    nbTracks: typeof r?.trackCount === "number" ? r.trackCount : void 0,
-    genres: r?.primaryGenreName ? [String(r.primaryGenreName)] : void 0
-  };
-}
-async function fetchItunesAlbumById(albumId) {
-  const cleanId = albumId.replace(/^it-alb-/, "");
-  try {
-    const res = await fetch(
-      `https://itunes.apple.com/lookup?id=${encodeURIComponent(cleanId)}&entity=song`,
-      { signal: AbortSignal.timeout(5500) }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    const results = Array.isArray(data?.results) ? data.results : [];
-    const col = results.find((x) => x?.wrapperType === "collection") || results[0];
-    if (!col) return null;
-    const album = mapItunesAlbumRef(col);
-    const tracks = results.filter((x) => x?.wrapperType === "track").map((t) => mapItunesSongToTrack(t, "spotify"));
-    return { album, tracks };
-  } catch {
-    return null;
-  }
-}
-async function fetchSpotifyChartsAndAlbums() {
-  const [globalTracks, hitsTracks, usAlbumsRaw, esAlbumsRaw] = await Promise.all([
-    fetchSpotifyPlaylistTracks("37i9dQZEVXbMDoHDwVN2tF", "Spotify Global", 14, true),
-    fetchSpotifyPlaylistTracks("37i9dQZF1DXcBWIGoYBM5M", "Today\u2019s Top Hits", 12, true),
-    searchItunesMusic("top hits album 2025", "album", 10, "US"),
-    searchItunesMusic("top pop urbano espa\xF1a", "album", 10, "ES")
-  ]);
-  const seen = /* @__PURE__ */ new Set();
-  const tracks = [];
-  for (const t of [...globalTracks, ...hitsTracks]) {
-    if (!seen.has(t.id)) {
-      seen.add(t.id);
-      tracks.push(t);
-    }
-    if (tracks.length >= 28) break;
-  }
-  const albumsMap = /* @__PURE__ */ new Map();
-  for (const rawAlb of [...usAlbumsRaw, ...esAlbumsRaw]) {
-    if (!rawAlb?.collectionId) continue;
-    const mapped = mapItunesAlbumRef(rawAlb);
-    if (!albumsMap.has(mapped.id)) albumsMap.set(mapped.id, mapped);
-  }
-  return {
-    tracks,
-    albums: Array.from(albumsMap.values()).slice(0, 20)
-  };
-}
-async function fetchSpotifyEmbedEntity(kind, id) {
-  try {
-    const res = await fetch(`https://open.spotify.com/embed/${kind}/${encodeURIComponent(id)}`, {
-      headers: { "User-Agent": CHROME_UA7 },
-      signal: AbortSignal.timeout(8e3)
-    });
-    if (!res.ok) return { title: "", cover: "", entries: [] };
-    const html = await res.text();
-    const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    if (!match?.[1]) return { title: "", cover: "", entries: [] };
-    const parsed = JSON.parse(match[1]);
-    const entity = parsed?.props?.pageProps?.state?.data?.entity;
-    const cover = String(
-      entity?.coverArt?.sources?.[0]?.url || entity?.visualIdentity?.image?.[0]?.url || ""
-    );
-    if (kind === "track") {
-      const artistsList = Array.isArray(entity?.artists) ? entity.artists.map((a) => String(a?.name || "")).filter(Boolean).join(", ") : String(entity?.subtitle || "");
-      return {
-        title: String(entity?.title || entity?.name || "Spotify Track"),
-        cover,
-        singleArtist: artistsList || "Spotify Artist",
-        entries: [
-          {
-            uri: String(entity?.uri || `spotify:track:${id}`),
-            title: String(entity?.title || entity?.name || ""),
-            subtitle: artistsList || "Spotify Artist",
-            duration: Number(entity?.duration || 195e3),
-            isExplicit: Boolean(entity?.isExplicit),
-            audioPreview: entity?.audioPreview
-          }
-        ]
-      };
-    }
-    const entries = Array.isArray(entity?.trackList) ? entity.trackList : [];
-    return {
-      title: String(entity?.title || entity?.name || (kind === "album" ? "Spotify Album" : "Spotify Playlist")),
-      cover,
-      entries
-    };
-  } catch {
-    return { title: "", cover: "", entries: [] };
-  }
-}
-async function importExternalMusicUrl(rawUrl) {
-  const input = String(rawUrl || "").trim();
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(input);
-  } catch {
-    return {
-      ok: false,
-      provider: "spotify",
-      title: "",
-      cover: "",
-      tracks: [],
-      topArtists: [],
-      error: "URL no v\xE1lida. Pega un enlace completo de Spotify o YouTube Music."
-    };
-  }
-  const host = parsedUrl.hostname.toLowerCase();
-  if (host.includes("spotify.com") || host === "spoti.fi") {
-    let targetUrl = parsedUrl.toString();
-    if (host === "spoti.fi") {
-      try {
-        const redir = await fetch(targetUrl, {
-          method: "HEAD",
-          redirect: "follow",
-          signal: AbortSignal.timeout(4e3)
-        });
-        if (redir.url) targetUrl = redir.url;
-      } catch {
-      }
-    }
-    const m = targetUrl.match(/spotify\.com\/(?:intl-[a-z]+\/)?(playlist|album|track)\/([a-zA-Z0-9]+)/i);
-    if (!m) {
-      const userMatch = targetUrl.match(/spotify\.com\/(?:intl-[a-z]+\/)?user\/([a-zA-Z0-9._-]+)/i);
-      if (userMatch) {
-        const spUser = userMatch[1];
-        try {
-          const profRes = await fetch(`https://open.spotify.com/user/${encodeURIComponent(spUser)}`, {
-            headers: { "User-Agent": CHROME_UA7, Accept: "text/html" },
-            signal: AbortSignal.timeout(6e3)
-          });
-          const html = profRes.ok ? await profRes.text() : "";
-          const plIds = Array.from(
-            new Set(
-              Array.from(html.matchAll(/spotify(?:\.com)?[:/]playlist[:/]([a-zA-Z0-9]{15,32})/g)).map(
-                (x) => x[1]
-              )
-            )
-          ).slice(0, 4);
-          if (plIds.length > 0) {
-            const scraped = await Promise.all(plIds.map((pid) => fetchSpotifyEmbedEntity("playlist", pid)));
-            const allTracks = [];
-            const seen = /* @__PURE__ */ new Set();
-            const artistCount2 = /* @__PURE__ */ new Map();
-            for (const ent of scraped) {
-              for (const entry of ent.entries.filter((e) => e?.title).slice(0, 35)) {
-                const tid = String(entry.uri || "").split(":").pop() || `${allTracks.length}`;
-                if (seen.has(tid)) continue;
-                seen.add(tid);
-                const artistName = String(entry.subtitle || ent.singleArtist || "Spotify Artist").trim();
-                const primaryArtist = artistName.split(",")[0].trim();
-                if (primaryArtist) {
-                  artistCount2.set(primaryArtist, (artistCount2.get(primaryArtist) || 0) + 1);
-                }
-                allTracks.push({
-                  id: `sp-${tid}`,
-                  title: String(entry.title || "Track").trim(),
-                  artist: {
-                    id: `sp-art-${encodeURIComponent(primaryArtist.toLowerCase())}`,
-                    name: artistName,
-                    picture: ent.cover
-                  },
-                  album: {
-                    id: `sp-user-${spUser}`,
-                    title: ent.title || `Perfil ${spUser}`,
-                    cover: ent.cover,
-                    coverXl: ent.cover
-                  },
-                  durationSec: Math.max(60, Math.round(Number(entry.duration || 195e3) / 1e3)),
-                  explicit: Boolean(entry.isExplicit),
-                  previewUrl: entry.audioPreview?.url ? String(entry.audioPreview.url) : void 0,
-                  source: "spotify",
-                  spotifyId: tid
-                });
-              }
-            }
-            if (allTracks.length > 0) {
-              return {
-                ok: true,
-                provider: "spotify",
-                title: `Perfil Spotify \xB7 ${spUser}`,
-                cover: allTracks[0]?.album.cover || "",
-                tracks: allTracks.slice(0, 100),
-                topArtists: Array.from(artistCount2.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([n]) => n)
-              };
-            }
-          }
-        } catch {
-        }
-      }
-      return {
-        ok: false,
-        provider: "spotify",
-        title: "",
-        cover: "",
-        tracks: [],
-        topArtists: [],
-        error: 'Usa "Conectar con Spotify" o pega un enlace p\xFAblico de playlist/\xE1lbum/perfil (open.spotify.com/playlist/...).'
-      };
-    }
-    const kind = m[1].toLowerCase();
-    const spId = m[2];
-    const entity = await fetchSpotifyEmbedEntity(kind, spId);
-    if (entity.entries.length === 0) {
-      return {
-        ok: false,
-        provider: "spotify",
-        title: entity.title || "Spotify",
-        cover: entity.cover,
-        tracks: [],
-        topArtists: [],
-        error: "No pudimos leer esa lista. Aseg\xFArate de que la playlist sea P\xFAblica (no privada) o inicia sesi\xF3n arriba."
-      };
-    }
-    const sliced = entity.entries.filter((e) => e?.title).slice(0, 100);
-    const artistCount = /* @__PURE__ */ new Map();
-    const tracks = sliced.map((entry, idx) => {
-      const tid = String(entry.uri || "").split(":").pop() || `${spId}-${idx}`;
-      const artistName = String(entry.subtitle || entity.singleArtist || "Spotify Artist").trim();
-      const primaryArtist = artistName.split(",")[0].trim();
-      if (primaryArtist) {
-        artistCount.set(primaryArtist, (artistCount.get(primaryArtist) || 0) + 1);
-      }
-      return {
-        id: `sp-${tid}`,
-        title: String(entry.title || "Track").trim(),
-        artist: {
-          id: `sp-art-${encodeURIComponent(primaryArtist.toLowerCase())}`,
-          name: artistName,
-          picture: entity.cover
-        },
-        album: {
-          id: `sp-${kind}-${spId}`,
-          title: entity.title || "Spotify Import",
-          cover: entity.cover,
-          coverXl: entity.cover
-        },
-        durationSec: Math.max(60, Math.round(Number(entry.duration || 195e3) / 1e3)),
-        explicit: Boolean(entry.isExplicit),
-        previewUrl: entry.audioPreview?.url ? String(entry.audioPreview.url) : void 0,
-        source: "spotify",
-        spotifyId: tid
-      };
-    });
-    await Promise.allSettled(
-      tracks.slice(0, 18).map(async (trk) => {
-        if (trk.spotifyId) {
-          const thumb = await fetchSpotifyOembedThumb(`spotify:track:${trk.spotifyId}`);
-          if (thumb) {
-            trk.album.cover = thumb;
-            trk.album.coverXl = thumb;
-            trk.artist.picture = thumb;
-          }
-        }
-      })
-    );
-    const topArtists = Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([name]) => name);
-    return {
-      ok: true,
-      provider: "spotify",
-      title: entity.title || "Spotify Import",
-      cover: entity.cover || tracks[0]?.album.cover || "",
-      tracks,
-      topArtists
-    };
-  }
-  if (host.includes("youtube.com") || host === "youtu.be") {
-    const listId = parsedUrl.searchParams.get("list") || "";
-    const vId = parsedUrl.searchParams.get("v") || (host === "youtu.be" ? parsedUrl.pathname.replace(/^\//, "").slice(0, 11) : "");
-    if (listId === "LM" || listId === "LL" || listId === "WL") {
-      return {
-        ok: false,
-        provider: "youtube_music",
-        title: "",
-        cover: "",
-        tracks: [],
-        topArtists: [],
-        error: 'Tu lista "Me gusta" (LM/LL) requiere iniciar sesi\xF3n arriba con "Conectar con Google / YouTube Music" para leerla autom\xE1ticamente.'
-      };
-    }
-    if (listId) {
-      const browseId = listId.startsWith("VL") || listId.startsWith("MPREb_") ? listId : `VL${listId}`;
-      const doc = await ytmBrowse(browseId);
-      if (doc) {
-        const header = collectRenderers(doc, "musicResponsiveHeaderRenderer")[0] || collectRenderers(doc, "musicDetailHeaderRenderer")[0] || collectRenderers(doc, "musicEditablePlaylistDetailHeaderRenderer")[0]?.header?.musicResponsiveHeaderRenderer;
-        const plTitle = parseRunsText(header?.title).trim() || "YouTube Music Playlist";
-        const plCover = pickBestThumb(
-          header?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || header?.thumbnail?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails
-        ) || "";
-        const items = collectRenderers(doc, "musicResponsiveListItemRenderer");
-        const tracks = [];
-        const seen = /* @__PURE__ */ new Set();
-        const artistCount = /* @__PURE__ */ new Map();
-        for (const item of items) {
-          const parsed = parseYtmTrackFromResponsive(item);
-          if (parsed && !seen.has(parsed.id)) {
-            seen.add(parsed.id);
-            tracks.push(parsed);
-            const art = parsed.artist.name.split(",")[0].trim();
-            if (art && art !== "YouTube Music") {
-              artistCount.set(art, (artistCount.get(art) || 0) + 1);
-            }
-            if (tracks.length >= 100) break;
-          }
-        }
-        if (tracks.length > 0) {
-          return {
-            ok: true,
-            provider: "youtube_music",
-            title: plTitle,
-            cover: plCover || tracks[0].album.cover,
-            tracks,
-            topArtists: Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([name]) => name)
-          };
-        }
-      }
-      try {
-        const ytPlRes = await fetch(
-          `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
-          {
-            headers: { "User-Agent": CHROME_UA7, Accept: "text/html" },
-            signal: AbortSignal.timeout(7e3)
-          }
-        );
-        if (ytPlRes.ok) {
-          const html = await ytPlRes.text();
-          const initialMatch = html.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
-          if (initialMatch?.[1]) {
-            const ytData = JSON.parse(initialMatch[1]);
-            const videoRenderers = collectRenderers(ytData, "playlistVideoRenderer");
-            const tracks = [];
-            const seen = /* @__PURE__ */ new Set();
-            const artistCount = /* @__PURE__ */ new Map();
-            for (const vr of videoRenderers) {
-              const videoId = String(vr?.videoId || "").trim();
-              const title = parseRunsText(vr?.title).trim();
-              if (!videoId || videoId.length !== 11 || !title || seen.has(`ytm-${videoId}`)) continue;
-              seen.add(`ytm-${videoId}`);
-              const artistName = parseRunsText(vr?.shortBylineText).replace(/\s*-\s*Topic$/i, "").trim() || "YouTube";
-              const cover = pickBestThumb(vr?.thumbnail?.thumbnails) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-              const durationSec = Number(vr?.lengthSeconds || 0) || parseDurationLabel(parseRunsText(vr?.lengthText));
-              tracks.push({
-                id: `ytm-${videoId}`,
-                title,
-                artist: {
-                  id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
-                  name: artistName,
-                  picture: cover
-                },
-                album: {
-                  id: `ytm-alb-trk-${videoId}`,
-                  title: "YouTube Playlist",
-                  cover,
-                  coverXl: `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
-                },
-                durationSec,
-                source: "youtube_music",
-                youtubeVideoId: videoId
-              });
-              if (artistName !== "YouTube") {
-                artistCount.set(artistName, (artistCount.get(artistName) || 0) + 1);
-              }
-              if (tracks.length >= 100) break;
-            }
-            if (tracks.length > 0) {
-              const plMetaTitle = String(ytData?.metadata?.playlistMetadataRenderer?.title || "").trim() || "YouTube Playlist";
-              return {
-                ok: true,
-                provider: "youtube_music",
-                title: plMetaTitle,
-                cover: tracks[0].album.cover,
-                tracks,
-                topArtists: Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([name]) => name)
-              };
-            }
-          }
-        }
-      } catch {
-      }
-      return {
-        ok: false,
-        provider: "youtube_music",
-        title: "",
-        cover: "",
-        tracks: [],
-        topArtists: [],
-        error: "No pudimos leer la playlist de YouTube Music. Inicia sesi\xF3n arriba o verifica que sea P\xFAblica/Oculta."
-      };
-    }
-    if (vId && vId.length === 11) {
-      const ytmSingle = await searchYouTubeMusic(vId);
-      const hit = ytmSingle.tracks.find((t) => t.youtubeVideoId === vId) || ytmSingle.tracks[0];
-      if (hit) {
-        return {
-          ok: true,
-          provider: "youtube_music",
-          title: hit.title,
-          cover: hit.album.cover,
-          tracks: [hit],
-          topArtists: hit.artist.name !== "YouTube Music" ? [hit.artist.name] : []
-        };
-      }
-    }
-    const chPath = parsedUrl.pathname.replace(/\/+$/, "");
-    if (/^\/(@[^/]+|channel\/UC[^/]+)/.test(chPath)) {
-      try {
-        const ytRes = await fetch(`https://www.youtube.com${chPath}/playlists`, {
-          headers: { "User-Agent": CHROME_UA7, Accept: "text/html" },
-          signal: AbortSignal.timeout(6e3)
-        });
-        const html = ytRes.ok ? await ytRes.text() : "";
-        const plIds = Array.from(
-          new Set(
-            Array.from(html.matchAll(/"playlistId":"(PL[a-zA-Z0-9_-]{12,})"/g)).map((x) => x[1])
-          )
-        ).slice(0, 3);
-        if (plIds.length > 0) {
-          const docs = await Promise.all(plIds.map((pid) => ytmBrowse(`VL${pid}`)));
-          const allTracks = [];
-          const seen = /* @__PURE__ */ new Set();
-          const artistCount = /* @__PURE__ */ new Map();
-          for (const doc of docs) {
-            if (!doc) continue;
-            for (const item of collectRenderers(doc, "musicResponsiveListItemRenderer")) {
-              const parsed = parseYtmTrackFromResponsive(item);
-              if (parsed && !seen.has(parsed.id)) {
-                seen.add(parsed.id);
-                allTracks.push(parsed);
-                const art = parsed.artist.name.split(",")[0].trim();
-                if (art && art !== "YouTube Music") {
-                  artistCount.set(art, (artistCount.get(art) || 0) + 1);
-                }
-                if (allTracks.length >= 90) break;
-              }
-            }
-          }
-          if (allTracks.length > 0) {
-            return {
-              ok: true,
-              provider: "youtube_music",
-              title: `Canal YouTube ${chPath.replace(/^\//, "")}`,
-              cover: allTracks[0]?.album.cover || "",
-              tracks: allTracks,
-              topArtists: Array.from(artistCount.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([n]) => n)
-            };
-          }
-        }
-      } catch {
-      }
-    }
-  }
-  return {
-    ok: false,
-    provider: "youtube_music",
-    title: "",
-    cover: "",
-    tracks: [],
-    topArtists: [],
-    error: "Enlace no reconocido. Usa Conectar Cuenta arriba o pega open.spotify.com/playlist/... / music.youtube.com/playlist?list=..."
-  };
-}
-function simpleMatchCheck(expectedTitle, expectedArtist, candTitle, candArtist, expectedDurationSec, candDurationSec) {
-  const norm2 = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-  const et = norm2(expectedTitle);
-  const ct = norm2(candTitle);
-  if (!et || !ct) return false;
-  const etTokens = et.split(" ").filter((w) => w.length >= 2 || /^\d+$/.test(w));
-  const ctSet = new Set(ct.split(" ").filter(Boolean));
-  if (etTokens.length > 0) {
-    const hits = etTokens.filter((w) => ctSet.has(w)).length;
-    if (hits / etTokens.length < 0.75) return false;
-  } else if (et !== ct) {
-    return false;
-  }
-  const ea = norm2(expectedArtist.split(",")[0]);
-  const ca = norm2(candArtist);
-  if (ea && ea !== "artista" && ea !== "desconocido" && ca) {
-    const eaTokens = ea.split(" ").filter((w) => w.length >= 2);
-    const caSet = new Set(ca.split(" ").filter(Boolean));
-    if (eaTokens.length > 0 && !ca.includes(ea) && !ea.includes(ca)) {
-      const aHits = eaTokens.filter((w) => caSet.has(w)).length;
-      if (aHits / eaTokens.length < 0.7) return false;
-    }
-  }
-  if (expectedDurationSec && expectedDurationSec > 35 && candDurationSec && candDurationSec > 35) {
-    if (Math.abs(expectedDurationSec - candDurationSec) > 30) return false;
-  }
-  return true;
-}
-async function matchImportedTracksDetailed(items) {
-  const cleanItems = items.filter((i) => i && typeof i.title === "string" && i.title.trim()).slice(0, 60);
-  const results = new Array(
-    cleanItems.length
-  ).fill(null);
-  let cursor = 0;
-  async function worker() {
-    while (true) {
-      const idx = cursor++;
-      if (idx >= cleanItems.length) break;
-      const item = cleanItems[idx];
-      const title = item.title.trim();
-      const artist = String(item.artist || "").trim();
-      const primaryArtist = artist.split(",")[0].trim();
-      const query = artist && artist.toLowerCase() !== "desconocido" ? `${primaryArtist} ${title}` : title;
-      if (item.spotifyId && item.cover && (item.previewUrl || item.durationSec)) {
-        results[idx] = {
-          strategy: "isrc",
-          track: {
-            id: `sp-${item.spotifyId}`,
-            title,
-            artist: {
-              id: `sp-art-${encodeURIComponent((primaryArtist || "art").toLowerCase())}`,
-              name: artist || "Artista",
-              picture: item.cover
-            },
-            album: {
-              id: `sp-alb-${idx}`,
-              title: item.album || "Spotify Import",
-              cover: item.cover,
-              coverXl: item.cover
-            },
-            durationSec: item.durationSec || 0,
-            explicit: Boolean(item.explicit),
-            previewUrl: item.previewUrl,
-            isrc: item.isrc,
-            source: "spotify",
-            spotifyId: item.spotifyId
-          }
-        };
-        continue;
-      }
-      try {
-        const dzByIsrc = item.isrc ? await fetch(`https://api.deezer.com/track/isrc:${encodeURIComponent(item.isrc)}`, {
-          signal: AbortSignal.timeout(3e3)
-        }).then((r) => r.ok ? r.json() : null).catch(() => null) : null;
-        if (dzByIsrc?.id) {
-          results[idx] = {
-            strategy: "isrc",
-            track: {
-              id: item.spotifyId ? `sp-${item.spotifyId}` : `dz-${dzByIsrc.id}`,
-              title: title || String(dzByIsrc.title_short || dzByIsrc.title),
-              artist: {
-                id: String(dzByIsrc.artist?.id || `imp-art-${idx}`),
-                name: artist || String(dzByIsrc.artist?.name || "Artista"),
-                picture: String(
-                  dzByIsrc.artist?.picture_medium || item.cover || dzByIsrc.album?.cover_medium || ""
-                )
-              },
-              album: {
-                id: String(dzByIsrc.album?.id || `imp-alb-${idx}`),
-                title: item.album || String(dzByIsrc.album?.title || "Importado"),
-                cover: item.cover || String(dzByIsrc.album?.cover_big || dzByIsrc.album?.cover_medium || ""),
-                coverXl: item.cover || String(dzByIsrc.album?.cover_xl || dzByIsrc.album?.cover_big || "")
-              },
-              durationSec: Number(dzByIsrc.duration || item.durationSec || 0),
-              explicit: item.explicit ?? Boolean(dzByIsrc.explicit_lyrics),
-              previewUrl: item.previewUrl || (dzByIsrc.preview ? String(dzByIsrc.preview) : void 0),
-              isrc: item.isrc || (dzByIsrc.isrc ? String(dzByIsrc.isrc) : void 0),
-              spotifyId: item.spotifyId,
-              source: item.spotifyId ? "spotify" : "deezer"
-            }
-          };
-          continue;
-        }
-        const [dzRes, itList] = await Promise.all([
-          fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=5`, {
-            signal: AbortSignal.timeout(3500)
-          }).then((r) => r.ok ? r.json() : null).catch(() => null),
-          searchItunesMusic(query, "song", 4, "ES")
-        ]);
-        const dzHits = Array.isArray(dzRes?.data) ? dzRes.data : [];
-        const dzHit = dzHits.find(
-          (d) => simpleMatchCheck(
-            title,
-            artist,
-            String(d?.title_short || d?.title || ""),
-            String(d?.artist?.name || ""),
-            item.durationSec,
-            Number(d?.duration || 0)
-          )
-        );
-        if (dzHit?.id) {
-          results[idx] = {
-            strategy: "search",
-            track: {
-              id: item.spotifyId ? `sp-${item.spotifyId}` : `dz-${dzHit.id}`,
-              title: title || String(dzHit.title_short || dzHit.title),
-              artist: {
-                id: String(dzHit.artist?.id || `imp-art-${idx}`),
-                name: artist || String(dzHit.artist?.name || "Artista"),
-                picture: String(dzHit.artist?.picture_medium || item.cover || dzHit.album?.cover_medium || "")
-              },
-              album: {
-                id: String(dzHit.album?.id || `imp-alb-${idx}`),
-                title: item.album || String(dzHit.album?.title || "Importado"),
-                cover: item.cover || String(dzHit.album?.cover_big || dzHit.album?.cover_medium || ""),
-                coverXl: item.cover || String(dzHit.album?.cover_xl || dzHit.album?.cover_big || "")
-              },
-              durationSec: Number(dzHit.duration || item.durationSec || 0),
-              explicit: item.explicit ?? Boolean(dzHit.explicit_lyrics),
-              previewUrl: item.previewUrl || (dzHit.preview ? String(dzHit.preview) : void 0),
-              isrc: item.isrc || (dzHit.isrc ? String(dzHit.isrc) : void 0),
-              spotifyId: item.spotifyId,
-              source: item.spotifyId ? "spotify" : "deezer"
-            }
-          };
-          continue;
-        }
-        const itHit = itList.find(
-          (x) => simpleMatchCheck(
-            title,
-            artist,
-            String(x?.trackName || ""),
-            String(x?.artistName || ""),
-            item.durationSec,
-            x?.trackTimeMillis ? Math.round(Number(x.trackTimeMillis) / 1e3) : 0
-          )
-        );
-        if (itHit) {
-          const mappedIt = mapItunesSongToTrack(itHit, "spotify");
-          results[idx] = {
-            strategy: "search",
-            track: {
-              ...mappedIt,
-              id: item.spotifyId ? `sp-${item.spotifyId}` : mappedIt.id,
-              title,
-              artist: { ...mappedIt.artist, name: artist || mappedIt.artist.name },
-              album: {
-                ...mappedIt.album,
-                title: item.album || mappedIt.album.title,
-                cover: item.cover || mappedIt.album.cover,
-                coverXl: item.cover || mappedIt.album.coverXl
-              },
-              durationSec: item.durationSec || mappedIt.durationSec,
-              previewUrl: item.previewUrl || mappedIt.previewUrl,
-              isrc: item.isrc,
-              spotifyId: item.spotifyId
-            }
-          };
-          continue;
-        }
-      } catch {
-      }
-      results[idx] = {
-        strategy: "fallback",
-        track: {
-          id: item.spotifyId ? `sp-${item.spotifyId}` : `imp-${Buffer.from(`${artist}|${title}`).toString("base64url").slice(0, 18)}`,
-          title,
-          artist: {
-            id: `imp-art-${encodeURIComponent((primaryArtist || "art").toLowerCase())}`,
-            name: artist || "Artista",
-            picture: item.cover
-          },
-          album: {
-            id: `imp-alb-${idx}`,
-            title: item.album || "Importado",
-            cover: item.cover || "",
-            coverXl: item.cover || ""
-          },
-          durationSec: item.durationSec || 0,
-          explicit: item.explicit,
-          previewUrl: item.previewUrl,
-          isrc: item.isrc,
-          spotifyId: item.spotifyId,
-          source: "spotify"
-        }
-      };
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(6, cleanItems.length) }, () => worker()));
-  const tracks = [];
-  const strategies = [];
-  const breakdown = { isrc: 0, search: 0, fallback: 0 };
-  for (const row of results) {
-    if (!row) continue;
-    tracks.push(row.track);
-    strategies.push(row.strategy);
-    breakdown[row.strategy] += 1;
-  }
-  return { tracks, strategies, breakdown };
-}
-async function matchImportedTracksBatch(items) {
-  const res = await matchImportedTracksDetailed(items);
-  return res.tracks;
-}
-var YTM_CONTEXT, CHROME_UA7, YTM_TYPE_OR_NOISE_RE, YTM_DURATION_RE, YTM_VIEWS_RE;
-var init_musicPlatformSync = __esm({
-  "server/services/musicPlatformSync.ts"() {
-    YTM_CONTEXT = {
-      client: {
-        clientName: "WEB_REMIX",
-        clientVersion: "1.20241120.01.00",
-        hl: "es",
-        gl: "ES"
-      }
-    };
-    CHROME_UA7 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-    YTM_TYPE_OR_NOISE_RE = /^(song|canción|cancion|video|vídeo|single|ep|album|álbum|podcast|episode|episodio|explicit|e|lyrics|letra|hd|4k|歌曲|专辑|專輯|单曲|單曲|视频|影片|chanson|titre|cançó|àlbum|трек|песня|(?:19|20)\d{2})$/i;
-    YTM_DURATION_RE = /^\d+:\d{2}(?::\d{2})?$/;
-    YTM_VIEWS_RE = /(\b(views?|plays?|reproducciones|visualizaciones|vues|listeners?|subscribers?|oyentes)\b|\d+(?:[.,]\d+)?\s*(?:[kmb]\s+de\s+|m\s+de\s+|mil(?:lones)?\s+de\s+)?(?:visualizaciones|reproducciones|views?|plays?|vues)|次播放|次观看|次觀看|萬|万)/i;
-  }
-});
-
-// server/services/riffanMusicService.ts
-function recordProviderTelemetry(provider, latencyMs, ok) {
-  const prev = providerTelemetry.get(provider) || { okCount: 1, failCount: 0, avgLatencyMs: latencyMs };
-  const total = prev.okCount + prev.failCount + 1;
-  const nextAvg = Math.round((prev.avgLatencyMs * (total - 1) + latencyMs) / total);
-  providerTelemetry.set(provider, {
-    okCount: prev.okCount + (ok ? 1 : 0),
-    failCount: prev.failCount + (ok ? 0 : 1),
-    avgLatencyMs: nextAvg
-  });
-}
-function getProviderHealthBonus(provider) {
-  const st = providerTelemetry.get(provider);
-  if (!st) return 0;
-  const total = st.okCount + st.failCount;
-  const rate = st.okCount / Math.max(1, total);
-  const latencyPenalty = Math.min(20, st.avgLatencyMs / 250);
-  return rate * 25 - latencyPenalty;
-}
-async function getAudiusMirrorHost() {
-  if (audiusHostCache && audiusHostCache.expiresAt > Date.now()) {
-    return audiusHostCache.host;
-  }
-  try {
-    const res = await fetchJsonSafe3("https://api.audius.co", 2500);
-    const first = Array.isArray(res?.data) ? res.data.find((h) => typeof h === "string" && h.startsWith("http")) : "";
-    if (first) {
-      const clean = first.replace(/\/+$/, "");
-      audiusHostCache = { host: clean, expiresAt: Date.now() + 20 * 60 * 1e3 };
-      return clean;
-    }
-  } catch {
-  }
-  return "https://discoveryprovider.audius.co";
-}
-async function fetchJsonSafe3(url, timeoutMs = 6500, headers = {}) {
-  try {
-    const res = await fetch(url, {
-      headers: {
-        "User-Agent": "RiffanMusic/1.0",
-        Accept: "application/json",
-        ...headers
-      },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-function mapDeezerArtist(raw) {
-  return {
-    id: String(raw?.id || ""),
-    name: String(raw?.name || "Artista"),
-    picture: raw?.picture_xl || raw?.picture_big || raw?.picture_medium || raw?.picture || "",
-    nbFan: typeof raw?.nb_fan === "number" ? raw.nb_fan : void 0,
-    nbAlbum: typeof raw?.nb_album === "number" ? raw.nb_album : void 0
-  };
-}
-function mapDeezerAlbum(raw) {
-  return {
-    id: String(raw?.id || ""),
-    title: String(raw?.title || "\xC1lbum"),
-    cover: raw?.cover_big || raw?.cover_medium || raw?.cover || "",
-    coverXl: raw?.cover_xl || raw?.cover_big || raw?.cover_medium || "",
-    artist: raw?.artist ? mapDeezerArtist(raw.artist) : void 0,
-    releaseDate: raw?.release_date ? String(raw.release_date) : void 0,
-    nbTracks: typeof raw?.nb_tracks === "number" ? raw.nb_tracks : void 0,
-    label: raw?.label ? String(raw.label) : void 0,
-    genres: Array.isArray(raw?.genres?.data) ? raw.genres.data.map((g) => String(g?.name || "")).filter(Boolean) : void 0
-  };
-}
-function mapDeezerTrack(raw, fallbackAlbum) {
-  const alb = raw?.album || fallbackAlbum || {};
-  return {
-    id: `dz-${raw?.id}`,
-    title: String(raw?.title_short || raw?.title || "Canci\xF3n"),
-    artist: raw?.artist ? mapDeezerArtist(raw.artist) : { id: "0", name: "Artista" },
-    album: {
-      id: String(alb?.id || ""),
-      title: String(alb?.title || ""),
-      cover: String(alb?.cover_medium || alb?.cover_big || alb?.cover || fallbackAlbum?.cover || ""),
-      coverXl: String(alb?.cover_xl || alb?.cover_big || alb?.cover || fallbackAlbum?.coverXl || "")
-    },
-    durationSec: Number(raw?.duration || 0),
-    explicit: Boolean(raw?.explicit_lyrics),
-    previewUrl: raw?.preview ? String(raw.preview) : void 0,
-    isrc: raw?.isrc ? String(raw.isrc) : void 0,
-    rank: typeof raw?.rank === "number" ? raw.rank : void 0,
-    source: "deezer"
-  };
-}
-function mapDeezerPlaylist(raw) {
-  return {
-    id: String(raw?.id || ""),
-    title: String(raw?.title || "Playlist"),
-    description: raw?.description ? String(raw.description) : void 0,
-    cover: String(raw?.picture_xl || raw?.picture_big || raw?.picture_medium || raw?.picture || ""),
-    nbTracks: typeof raw?.nb_tracks === "number" ? raw.nb_tracks : void 0,
-    creator: raw?.user?.name ? String(raw.user.name) : raw?.creator?.name ? String(raw.creator.name) : "Riffan Music"
-  };
-}
-function mapAudiusTrack(t) {
-  return {
-    id: `au-${t.id}`,
-    title: String(t.title || "Track"),
-    artist: {
-      id: `au-art-${t.user?.id || "0"}`,
-      name: String(t.user?.name || "Audius Artist"),
-      picture: String(t.user?.profile_picture?.["480x480"] || t.user?.profile_picture?.["150x150"] || "")
-    },
-    album: {
-      id: `au-alb-${t.id}`,
-      title: String(t.genre || "Audius Hi-Fi"),
-      cover: String(t.artwork?.["480x480"] || t.artwork?.["150x150"] || ""),
-      coverXl: String(t.artwork?.["1000x1000"] || t.artwork?.["480x480"] || "")
-    },
-    durationSec: Number(t.duration || 0),
-    source: "audius",
-    audiusId: String(t.id)
-  };
-}
-function interleaveUniqueTracks(lists, maxTotal = 32) {
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  const maxLen = Math.max(0, ...lists.map((l) => l.length));
-  for (let i = 0; i < maxLen && out.length < maxTotal; i++) {
-    for (const list of lists) {
-      const t = list[i];
-      if (!t || !t.id || seen.has(t.id)) continue;
-      seen.add(t.id);
-      out.push(t);
-      if (out.length >= maxTotal) break;
-    }
-  }
-  return out;
-}
-function mapDeezerTracksSafe(rawList) {
-  return Array.isArray(rawList) ? rawList.map((t) => mapDeezerTrack(t)) : [];
-}
-async function warmMusicPlaybackEngine() {
-  await Promise.allSettled([
-    getSoundCloudClientId(true),
-    getAudiusMirrorHost()
-  ]);
-}
-async function getSoundCloudClientId(allowScrape = true) {
-  if (scClientIdCache && scClientIdCache.expiresAt > Date.now()) {
-    return scClientIdCache.id;
-  }
-  if (!allowScrape) {
-    if (!scWarmPromise) {
-      scWarmPromise = getSoundCloudClientId(true).finally(() => {
-        scWarmPromise = null;
-      });
-    }
-    return "";
-  }
-  try {
-    const res = await fetch("https://soundcloud.com/", {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
-      },
-      signal: AbortSignal.timeout(4e3)
-    });
-    if (res.ok) {
-      const html = await res.text();
-      const scripts = [...html.matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js/g)].map((m) => m[0]);
-      const recentScripts = scripts.slice(-5).reverse();
-      const jsTexts = await Promise.all(
-        recentScripts.map(
-          (sUrl) => fetch(sUrl, { signal: AbortSignal.timeout(3500) }).then((r) => r.ok ? r.text() : "").catch(() => "")
-        )
-      );
-      for (const js of jsTexts) {
-        const match = js.match(/client_id\s*[:=]\s*"([a-zA-Z0-9]{20,42})"/);
-        if (match?.[1]) {
-          scClientIdCache = {
-            id: match[1],
-            expiresAt: Date.now() + 3 * 60 * 60 * 1e3
-          };
-          return match[1];
-        }
-      }
-    }
-  } catch {
-  }
-  for (const cand of SC_BACKUP_CLIENT_IDS) {
-    const check = await fetchJsonSafe3(
-      `https://api-v2.soundcloud.com/search/tracks?q=music&client_id=${cand}&limit=1`,
-      2200
-    );
-    if (Array.isArray(check?.collection)) {
-      scClientIdCache = { id: cand, expiresAt: Date.now() + 60 * 60 * 1e3 };
-      return cand;
-    }
-  }
-  return "";
-}
-function normalizeStr(s) {
-  return String(s || "").normalize("NFKC").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-}
-function normalizeRawWithTags(s) {
-  return String(s || "").normalize("NFKC").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-}
-function tokenizeForMatch(s) {
-  const norm2 = normalizeStr(s);
-  const tokens = /* @__PURE__ */ new Set();
-  for (const w of norm2.split(" ")) {
-    if (!w) continue;
-    if (CJK_CHAR_RE.test(w)) {
-      const chars = Array.from(w);
-      for (let i = 0; i < chars.length; i++) {
-        if (CJK_CHAR_RE.test(chars[i])) {
-          tokens.add(chars[i]);
-          if (i + 1 < chars.length && CJK_CHAR_RE.test(chars[i + 1])) {
-            tokens.add(chars[i] + chars[i + 1]);
-          }
-        }
-      }
-    } else if (w.length >= 2 || /^\d+$/.test(w)) {
-      tokens.add(w);
-    }
-  }
-  return tokens;
-}
-function tokenMatchMetrics(expected, candidate) {
-  const ta = tokenizeForMatch(expected);
-  const tb = tokenizeForMatch(candidate);
-  if (ta.size === 0 || tb.size === 0) return { recall: 0, precision: 0, f1: 0, hits: 0 };
-  let hits = 0;
-  for (const w of ta) {
-    if (tb.has(w)) hits++;
-  }
-  const recall = hits / ta.size;
-  const precision = hits / tb.size;
-  const f1 = hits > 0 ? 2 * recall * precision / (recall + precision) : 0;
-  return { recall, precision, f1, hits };
-}
-function tokenOverlapScore(a, b) {
-  return tokenMatchMetrics(a, b).recall;
-}
-function extractPrimaryArtist(artist) {
-  return String(artist || "").split(/,|&|\bfeat\.?\b|\bft\.?\b|\bx\b/i)[0].trim();
-}
-function extractTitleOnlyWithoutTrailingFeat(rawTitle) {
-  return String(rawTitle || "").replace(/\([^)]*\b(?:feat|ft|con|with)\.?\b[^)]*\)/gi, " ").replace(/\[[^\]]*\b(?:feat|ft|con|with)\.?\b[^\]]*\]/gi, " ").replace(/\s+\b(?:feat|ft)\.?\s+[^([]+$/i, " ").trim();
-}
-function isStrictTrackMatch(params) {
-  const cleanExpTitle = params.expectedTitle.replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】/g, " ").trim() || params.expectedTitle;
-  const primaryExpArtist = extractPrimaryArtist(params.expectedArtist);
-  const candTitleRaw = String(params.candidateTitle || "");
-  let candArtist = String(params.candidateArtist || "").trim();
-  let candTitle = candTitleRaw.trim();
-  const dashSplit = candTitleRaw.match(/^(.{2,60}?)\s+[-–—|]\s+(.{2,})$/);
-  if (dashSplit) {
-    const leftPart = dashSplit[1].trim();
-    const rightPart = dashSplit[2].trim();
-    const isGenericUploader = !candArtist || GENERIC_ARTIST_NAMES.has(normalizeStr(candArtist)) || normalizeStr(candArtist) === "youtube music";
-    const splitBetter = tokenMatchMetrics(cleanExpTitle, rightPart).f1 > tokenMatchMetrics(cleanExpTitle, candTitleRaw).f1 || primaryExpArtist.length >= 2 && tokenOverlapScore(primaryExpArtist, leftPart) >= 0.5;
-    if (isGenericUploader || splitBetter) {
-      candArtist = candArtist ? `${candArtist} ${leftPart}` : leftPart;
-      candTitle = rightPart;
-    }
-  }
-  const candCombined = `${candArtist} ${candTitle}`.trim();
-  const expDur = Number(params.expectedDurationSec || 0);
-  const candDur = Number(params.candidateDurationSec || 0);
-  if (candDur > 0 && (candDur < 45 || candDur > 900)) {
-    return { ok: false, score: -1 };
-  }
-  const maxDelta = params.maxDurationDeltaSec ?? 25;
-  if (expDur > 35 && candDur > 35 && Math.abs(candDur - expDur) > maxDelta) {
-    return { ok: false, score: -1 };
-  }
-  const expectedTags = normalizeRawWithTags(`${params.expectedArtist} ${params.expectedTitle}`);
-  const candTags = normalizeRawWithTags(`${params.candidateArtist} ${candTitleRaw}`);
-  const variantMatch = candTags.match(VARIANT_MODIFIER_RE);
-  if (variantMatch) {
-    const modWord = variantMatch[0].toLowerCase();
-    if (!expectedTags.includes(modWord)) {
-      return { ok: false, score: -1 };
-    }
-  }
-  for (const intent of VERSION_INTENT_TOKENS) {
-    if (expectedTags.includes(intent) && !candTags.includes(intent)) {
-      if (intent === "remix" || intent === "live" || intent === "acoustic" || intent === "instrumental") {
-        return { ok: false, score: -1 };
-      }
-    }
-  }
-  if (!/\b(karaoke|reaction|podcast|tribute)\b/i.test(expectedTags) && /\b(karaoke|reaction|podcast|tribute)\b/i.test(candTags)) {
-    return { ok: false, score: -1 };
-  }
-  const normExpTitle = normalizeStr(cleanExpTitle);
-  const cleanCandTitleNoFeat = extractTitleOnlyWithoutTrailingFeat(candTitle);
-  const normCandTitle = normalizeStr(cleanCandTitleNoFeat || candTitle);
-  const normExpArtist = normalizeStr(primaryExpArtist);
-  const normCandArtist = normalizeStr(candArtist);
-  const normCandCombined = normalizeStr(candCombined);
-  if (!normExpTitle || !normCandTitle) return { ok: false, score: -1 };
-  const titleM = tokenMatchMetrics(cleanExpTitle, cleanCandTitleNoFeat || candTitle);
-  const expTokenCount = tokenizeForMatch(cleanExpTitle).size;
-  const candTokenCount = tokenizeForMatch(cleanCandTitleNoFeat || candTitle).size;
-  if (normExpTitle !== normCandTitle) {
-    if (expTokenCount <= 1 || normExpTitle.length <= 5) {
-      if (titleM.recall < 1 || titleM.precision < 0.72 || candTokenCount > expTokenCount + 1) {
-        return { ok: false, score: -1 };
-      }
-    } else if (expTokenCount === 2) {
-      if (titleM.recall < 1 || titleM.f1 < 0.72) {
-        return { ok: false, score: -1 };
-      }
-    } else {
-      if (titleM.recall < 0.8 || titleM.f1 < 0.65) {
-        return { ok: false, score: -1 };
-      }
-    }
-  }
-  const hasRealArtist = normExpArtist.length >= 2 && !GENERIC_ARTIST_NAMES.has(normExpArtist);
-  let artScore = 0;
-  if (hasRealArtist) {
-    const artDirect = tokenMatchMetrics(primaryExpArtist, candArtist);
-    const artCombined = tokenMatchMetrics(primaryExpArtist, candCombined);
-    const fullArtistDirect = tokenMatchMetrics(params.expectedArtist, candArtist);
-    const expArtistTokens = tokenizeForMatch(primaryExpArtist);
-    const matchesPhraseBoundary = (haystack, needle) => {
-      if (!haystack || !needle) return false;
-      if (CJK_CHAR_RE.test(needle)) return haystack.includes(needle);
-      const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`).test(haystack);
-    };
-    const artistExactPhrase = normExpArtist.length >= 3 && (matchesPhraseBoundary(normCandArtist, normExpArtist) || matchesPhraseBoundary(normCandCombined, normExpArtist));
-    const bestArtRecall = Math.max(artDirect.recall, artCombined.recall, fullArtistDirect.recall);
-    const minArtRecall = expArtistTokens.size <= 2 ? 0.99 : 0.75;
-    if (!artistExactPhrase && bestArtRecall < minArtRecall) {
-      return { ok: false, score: -1 };
-    }
-    artScore = artistExactPhrase ? 1 : bestArtRecall;
-  }
-  const durPenalty = expDur > 35 && candDur > 35 ? Math.min(0.45, Math.abs(candDur - expDur) / 60) : 0;
-  const totalScore = titleM.f1 * 1.5 + titleM.recall * 0.7 + artScore * 1.3 + (normExpTitle === normCandTitle ? 0.45 : 0) - durPenalty;
-  return { ok: true, score: totalScore };
-}
-async function searchYouTubeHtmlFallback(query, durationSec = 0, allow8d = false) {
-  try {
-    const res = await fetch(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
-      {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-          "Accept-Language": CJK_CHAR_RE.test(query) ? "zh-CN,zh;q=0.9,en;q=0.8" : "es-ES,es;q=0.9,en;q=0.8"
-        },
-        signal: AbortSignal.timeout(3200)
-      }
-    );
-    if (!res.ok) return [];
-    const html = await res.text();
-    const jsonMatch = html.match(/var ytInitialData = (\{.*?\});<\/script>/);
-    const items = [];
-    if (jsonMatch?.[1]) {
-      try {
-        const parsed = JSON.parse(jsonMatch[1]);
-        const sections = parsed?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
-        for (const sec of sections) {
-          for (const entry of sec?.itemSectionRenderer?.contents || []) {
-            if (entry?.videoRenderer?.videoId) items.push(entry.videoRenderer);
-          }
-        }
-      } catch {
-      }
-    }
-    const candidates = [];
-    for (const vr of items.slice(0, 12)) {
-      const id = String(vr.videoId || "");
-      const vTitle = String(vr.title?.runs?.[0]?.text || "");
-      const lenStr = String(vr.lengthText?.simpleText || "");
-      if (!id || !vTitle || !lenStr) continue;
-      const lenParts = lenStr.split(":").map(Number);
-      const sec = lenParts.length === 3 ? lenParts[0] * 3600 + lenParts[1] * 60 + lenParts[2] : lenParts.length === 2 ? lenParts[0] * 60 + lenParts[1] : 0;
-      if (!sec || sec < 45 || sec > 900) continue;
-      const lower = vTitle.toLowerCase();
-      if (!allow8d && /\b(1 hour|10 hours|slowed|reverb|nightcore|8d audio|cover|karaoke|reaction)\b/i.test(lower) && !/remix|instrumental/i.test(query)) {
-        continue;
-      }
-      if (allow8d && !/\b8d\b/i.test(lower)) {
-        continue;
-      }
-      const durDiff = durationSec > 20 ? Math.abs(sec - durationSec) : 0;
-      const overlap = tokenOverlapScore(query, vTitle);
-      let score = overlap * 100 - durDiff * 1.1;
-      if (allow8d && /\b8d\b/i.test(lower)) score += 30;
-      if (/\b(official audio|audio oficial|topic|auto-generated)\b/i.test(lower)) score += 18;
-      if (/\b(lyric|letra)\b/i.test(lower)) score += 6;
-      const isVideo = /\b(official video|video oficial|music video|videoclip|official mv)\b/i.test(lower);
-      if (isVideo) score += 8;
-      candidates.push({ id, title: vTitle, sec, score, isVideo });
-    }
-    candidates.sort((a, b) => b.score - a.score);
-    return candidates;
-  } catch {
-    return [];
-  }
-}
-async function resolveYouTubeMatch(artist, title, durationSec) {
-  const cleanArtist = artist.split(",")[0].trim();
-  const query = `${cleanArtist} ${title}`.trim();
-  try {
-    const ytm = await searchYouTubeMusic(query);
-    if (ytm.tracks.length > 0) {
-      const scored = ytm.tracks.filter((t) => t.youtubeVideoId).map((t) => {
-        const check = isStrictTrackMatch({
-          expectedArtist: artist,
-          expectedTitle: title,
-          candidateArtist: t.artist.name,
-          candidateTitle: t.title,
-          expectedDurationSec: durationSec,
-          candidateDurationSec: t.durationSec,
-          maxDurationDeltaSec: 35
-        });
-        return {
-          id: t.youtubeVideoId,
-          ok: check.ok,
-          score: check.score
-        };
-      }).filter((x) => x.ok).sort((a, b) => b.score - a.score);
-      if (scored[0]?.id) {
-        const uniqueIds2 = Array.from(new Set(scored.map((x) => x.id))).slice(0, 3);
-        return {
-          audioId: uniqueIds2[0],
-          mvId: uniqueIds2[0],
-          altIds: uniqueIds2.slice(1)
-        };
-      }
-    }
-    const candidates = await searchYouTubeHtmlFallback(
-      CJK_CHAR_RE.test(query) ? query : `${query} official audio`,
-      durationSec
-    );
-    const verified = candidates.filter(
-      (c) => isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: "",
-        candidateTitle: c.title,
-        expectedDurationSec: durationSec,
-        candidateDurationSec: c.sec,
-        maxDurationDeltaSec: 35
-      }).ok
-    );
-    const bestAudio = verified.find((c) => !c.isVideo) || verified[0];
-    const bestMv = verified.find((c) => c.isVideo) || verified[0];
-    const uniqueIds = Array.from(
-      new Set([bestAudio?.id, bestMv?.id, ...verified.map((v) => v.id)].filter(Boolean))
-    ).slice(0, 3);
-    return {
-      audioId: bestAudio?.id,
-      mvId: bestMv?.id,
-      altIds: uniqueIds.filter((id) => id !== bestAudio?.id)
-    };
-  } catch {
-    return {};
-  }
-}
-async function resolveYouTubeEffectVariant(params) {
-  const cleanArtist = extractPrimaryArtist(params.artist);
-  const cleanTitle = params.title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || params.title;
-  if (!cleanTitle) return null;
-  const variantKey = params.variant;
-  const cacheKey = `ytvar:${variantKey}:${normalizeStr(cleanArtist)}|${normalizeStr(cleanTitle)}`;
-  const cached = playbackCache.get(cacheKey);
-  if (cached?.youtubeVideoId) {
-    return {
-      videoId: cached.youtubeVideoId,
-      title: cached.sourceLabel || `${cleanTitle} (${variantKey})`,
-      variant: variantKey
-    };
-  }
-  const suffix = variantKey === "8d" ? "8D Audio" : variantKey === "karaoke" ? "Karaoke Instrumental" : "Slowed Reverb";
-  const query = `${cleanArtist} ${cleanTitle} ${suffix}`.trim();
-  const dur = Number(params.durationSec || 0);
-  const variantRe = variantKey === "8d" ? /\b(8d|10d|16d|spatial|binaural|360)\b/i : variantKey === "karaoke" ? /\b(karaoke|instrumental|backing track|off vocal)\b/i : /\b(slowed|reverb)\b/i;
-  const expectedWithTag = `${cleanTitle} (${variantKey === "8d" ? "8D" : variantKey === "karaoke" ? "Karaoke" : "Slowed"})`;
-  try {
-    const ytm = await searchYouTubeMusic(query);
-    for (const t of ytm.tracks) {
-      if (!t.youtubeVideoId) continue;
-      if (!variantRe.test(`${t.title} ${t.artist.name}`)) continue;
-      const check = isStrictTrackMatch({
-        expectedArtist: params.artist,
-        expectedTitle: expectedWithTag,
-        candidateArtist: t.artist.name,
-        candidateTitle: t.title,
-        expectedDurationSec: dur,
-        candidateDurationSec: t.durationSec,
-        maxDurationDeltaSec: variantKey === "slowed" ? 65 : 35
-      });
-      if (check.ok || tokenMatchMetrics(cleanTitle, t.title).recall >= 0.8 && tokenMatchMetrics(cleanArtist, `${t.artist.name} ${t.title}`).recall >= 0.5) {
-        const hit = { videoId: t.youtubeVideoId, title: t.title, variant: variantKey };
-        playbackCache.set(cacheKey, {
-          sourceType: "youtube",
-          sourceLabel: t.title,
-          youtubeVideoId: t.youtubeVideoId,
-          fullLength: true
-        });
-        return hit;
-      }
-    }
-    if (variantKey === "8d") {
-      const htmlHits = await searchYouTubeHtmlFallback(query, dur, true);
-      for (const c of htmlHits) {
-        if (!c.id || !variantRe.test(c.title)) continue;
-        if (tokenMatchMetrics(cleanTitle, c.title).recall >= 0.8) {
-          const hit = { videoId: c.id, title: c.title, variant: variantKey };
-          playbackCache.set(cacheKey, {
-            sourceType: "youtube",
-            sourceLabel: c.title,
-            youtubeVideoId: c.id,
-            fullLength: true
-          });
-          return hit;
-        }
-      }
-    }
-  } catch {
-  }
-  return null;
-}
-async function verifyDirectStreamUrl(url, timeoutMs = 3200) {
-  try {
-    const res = await fetch(url, {
-      method: "GET",
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-        Range: "bytes=0-512"
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    void res.body?.cancel().catch(() => {
-    });
-    if (!res.ok && res.status !== 206) return false;
-    const ct = (res.headers.get("content-type") || "").toLowerCase();
-    if (ct.includes("text/html") || ct.includes("application/json")) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function resolveJioSaavnStream(artist, title, durationSec) {
-  try {
-    const primaryArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    const query = `${primaryArtist} ${cleanTitle}`.trim();
-    if (!query) return null;
-    const candidates = [];
-    const res = await fetchJsonSafe3(
-      `https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=10&p=1&q=${encodeURIComponent(query)}`,
-      3400
-    );
-    const list = Array.isArray(res?.results) ? res.results : [];
-    for (const s of list) {
-      const enc = s?.more_info?.encrypted_media_url;
-      if (!enc || typeof enc !== "string") continue;
-      const sTitle = String(s?.title || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
-      const primaryArtists = String(
-        s?.more_info?.artistMap?.primary_artists?.map((a) => a?.name).filter(Boolean).join(" ") || s?.subtitle || ""
-      );
-      const sDur = Number(s?.more_info?.duration || 0);
-      const check = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: primaryArtists,
-        candidateTitle: sTitle,
-        expectedDurationSec: durationSec,
-        candidateDurationSec: sDur,
-        maxDurationDeltaSec: 28
-      });
-      if (!check.ok) continue;
-      const decrypted = decryptDesEcbBase64(enc, "38346591").trim();
-      if (!decrypted || !decrypted.startsWith("http")) continue;
-      const hiUrl = decrypted.replace(/_96\.mp4$/, "_320.mp4");
-      candidates.push({ score: check.score, url: hiUrl });
-    }
-    candidates.sort((a, b) => b.score - a.score);
-    const topUrls = Array.from(new Set(candidates.map((c) => c.url))).slice(0, 2);
-    for (const hiUrl of topUrls) {
-      const fallback160 = hiUrl.replace(/_320\.mp4$/, "_160.mp4");
-      const [ok320, ok160] = await Promise.all([
-        verifyDirectStreamUrl(hiUrl, 3200),
-        fallback160 !== hiUrl ? verifyDirectStreamUrl(fallback160, 2800) : Promise.resolve(false)
-      ]);
-      if (ok320) return { sourceType: "audio-mp3", url: hiUrl, label: "Hi-Fi 320kbps", bitrateKbps: 320 };
-      if (ok160) return { sourceType: "audio-mp3", url: fallback160, label: "Hi-Fi 160kbps", bitrateKbps: 160 };
-    }
-  } catch {
-  }
-  return null;
-}
-async function resolveSoundCloudStream(artist, title, durationSec, explicitScId, allowScrape = true) {
-  try {
-    const cid = await getSoundCloudClientId(allowScrape);
-    if (!cid) return null;
-    let candidates = [];
-    let isExplicitIdLookup = false;
-    if (explicitScId) {
-      const single = await fetchJsonSafe3(
-        `https://api-v2.soundcloud.com/tracks/${encodeURIComponent(explicitScId)}?client_id=${cid}`,
-        2200
-      );
-      if (single?.id) {
-        candidates = [single];
-        isExplicitIdLookup = true;
-      }
-    }
-    const primaryArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    if (candidates.length === 0) {
-      const q = `${primaryArtist} ${cleanTitle}`.trim();
-      const sr = await fetchJsonSafe3(
-        `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${cid}&limit=14`,
-        2400
-      );
-      candidates = Array.isArray(sr?.collection) ? sr.collection : [];
-    }
-    const isUnencryptedPlayable = (x) => {
-      if (!x || x.snipped) return false;
-      const proto = String(x?.format?.protocol || "").toLowerCase();
-      return proto === "progressive" || proto === "hls";
-    };
-    const valid = candidates.map((t) => {
-      if (!t || t.policy === "SNIP" || t.snipped) return null;
-      const fullDur = Number(t?.full_duration || t?.duration || 0);
-      const playDur = Number(t?.duration || fullDur || 0);
-      if (fullDur > 45e3 && playDur > 0 && fullDur - playDur > 15e3) {
-        return null;
-      }
-      const trans = t?.media?.transcodings;
-      if (!Array.isArray(trans) || trans.length === 0) return null;
-      if (!trans.some(isUnencryptedPlayable)) return null;
-      const tDur = fullDur / 1e3;
-      if (tDur < 45) return null;
-      if (isExplicitIdLookup) {
-        return { track: t, score: 10 };
-      }
-      const check = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: String(t?.user?.username || ""),
-        candidateTitle: String(t?.title || ""),
-        expectedDurationSec: durationSec,
-        candidateDurationSec: tDur,
-        maxDurationDeltaSec: 25
-      });
-      if (!check.ok) return null;
-      const hasProg = trans.some(
-        (x) => !x?.snipped && String(x?.format?.protocol || "").toLowerCase() === "progressive"
-      );
-      const verifiedBonus = t?.user?.verified ? 0.12 : 0;
-      return { track: t, score: check.score + (hasProg ? 0.15 : 0) + verifiedBonus };
-    }).filter((x) => Boolean(x)).sort((a, b) => b.score - a.score);
-    for (const { track: chosen } of valid.slice(0, 3)) {
-      const transcodings = chosen.media.transcodings.filter(isUnencryptedPlayable);
-      const progs = transcodings.filter((x) => String(x.format?.protocol || "").toLowerCase() === "progressive");
-      const aacHls = transcodings.filter(
-        (x) => String(x.format?.protocol || "").toLowerCase() === "hls" && String(x.preset || "").includes("aac")
-      );
-      const otherHls = transcodings.filter(
-        (x) => String(x.format?.protocol || "").toLowerCase() === "hls" && !String(x.preset || "").includes("aac")
-      );
-      for (const picked of [...progs, ...aacHls, ...otherHls]) {
-        if (!picked?.url) continue;
-        const streamInfo = await fetchJsonSafe3(`${picked.url}?client_id=${cid}`, 2200);
-        if (!streamInfo?.url || !streamInfo.url.startsWith("http")) continue;
-        const isProg = String(picked.format?.protocol || "").toLowerCase() === "progressive";
-        return {
-          sourceType: isProg ? "audio-mp3" : "audio-hls",
-          url: streamInfo.url,
-          label: isProg ? "SoundCloud MP3 128k" : "SoundCloud HLS AAC",
-          bitrateKbps: isProg ? 128 : 160
-        };
-      }
-    }
-  } catch {
-  }
-  return null;
-}
-async function resolveAudiusStream(artist, title, durationSec, explicitAudiusId) {
-  try {
-    const mirrorHost = await getAudiusMirrorHost();
-    if (explicitAudiusId) {
-      const url = `${mirrorHost}/v1/tracks/${encodeURIComponent(explicitAudiusId)}/stream?app_name=RIFFAN`;
-      return {
-        sourceType: "audio-mp3",
-        url,
-        label: "Audius 320kbps",
-        bitrateKbps: 320
-      };
-    }
-    const cleanArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    const q = `${cleanArtist} ${cleanTitle}`.trim();
-    const res = await fetchJsonSafe3(
-      `${mirrorHost}/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=RIFFAN`,
-      1900
-    );
-    const items = Array.isArray(res?.data) ? res.data : [];
-    const scored = items.map((t) => {
-      const check = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: String(t?.user?.name || ""),
-        candidateTitle: String(t?.title || ""),
-        expectedDurationSec: durationSec,
-        candidateDurationSec: Number(t?.duration || 0),
-        maxDurationDeltaSec: 28
-      });
-      return check.ok ? { hit: t, score: check.score } : null;
-    }).filter((x) => Boolean(x)).sort((a, b) => b.score - a.score);
-    const hit = scored[0]?.hit;
-    if (hit?.id) {
-      return {
-        sourceType: "audio-mp3",
-        url: `${mirrorHost}/v1/tracks/${encodeURIComponent(hit.id)}/stream?app_name=RIFFAN`,
-        label: "Audius 320kbps",
-        bitrateKbps: 320
-      };
-    }
-  } catch {
-  }
-  return null;
-}
-async function resolveArchiveAudioFallback(artist, title, durationSec = 0) {
-  try {
-    const cleanArtist = extractPrimaryArtist(artist);
-    const cleanTitle = title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || title;
-    if (!cleanArtist || !cleanTitle) return null;
-    const q = `("${cleanArtist}" AND "${cleanTitle}") AND mediatype:audio`;
-    const res = await fetchJsonSafe3(
-      `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier&fl[]=title&fl[]=creator&rows=4&output=json`,
-      2200
-    );
-    const docs = Array.isArray(res?.response?.docs) ? res.response.docs : [];
-    for (const d of docs.slice(0, 3)) {
-      if (!d?.identifier) continue;
-      const docArtist = Array.isArray(d.creator) ? d.creator.join(" ") : String(d.creator || "");
-      const docTitle = String(d.title || "");
-      const docMatch = isStrictTrackMatch({
-        expectedArtist: artist,
-        expectedTitle: title,
-        candidateArtist: docArtist,
-        candidateTitle: docTitle || d.identifier,
-        expectedDurationSec: durationSec
-      });
-      if (!docMatch.ok) continue;
-      const meta = await fetchJsonSafe3(
-        `https://archive.org/metadata/${encodeURIComponent(d.identifier)}`,
-        2200
-      );
-      const mp3 = meta?.files?.find(
-        (f) => f?.name && /\.(mp3|m4a)$/i.test(f.name) && !f.name.startsWith("__")
-      );
-      if (!mp3?.name) continue;
-      const streamUrl = `https://archive.org/download/${encodeURIComponent(d.identifier)}/${encodeURIComponent(mp3.name)}`;
-      if (await verifyDirectStreamUrl(streamUrl, 1500)) {
-        return { sourceType: "audio-mp3", url: streamUrl, label: "Archive Hi-Fi 192k", bitrateKbps: 192 };
-      }
-    }
-  } catch {
-  }
-  return null;
-}
-function mapRadioStations(rawList, maxTotal = 72) {
-  const seen = /* @__PURE__ */ new Set();
-  const stations = [];
-  for (const st of rawList) {
-    const streamUrl = String(st?.url_resolved || st?.url || "").trim();
-    const name = String(st?.name || "").trim();
-    if (!streamUrl || !name || seen.has(name.toLowerCase())) continue;
-    if (/\b(am|cope\b|ser\b|ondacero|esradio|rne radio nacional|radio 5|catalunya informacio|noticias)\b/i.test(name) && !/rock|mega|los40|cadena 100|europa|kiss|hit|music|flaix|radiolé|dial|mars|hitradio/i.test(name)) {
-      continue;
-    }
-    seen.add(name.toLowerCase());
-    const tags = String(st?.tags || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3);
-    stations.push({
-      id: `radio-${st?.stationuuid || stations.length}`,
-      name,
-      country: String(st?.countrycode || st?.country || "INTL"),
-      tags: tags.length > 0 ? tags : ["Music 24/7"],
-      favicon: String(st?.favicon || ""),
-      streamUrl,
-      bitrate: Number(st?.bitrate || 128),
-      codec: String(st?.codec || "MP3"),
-      votes: Number(st?.votes || 0)
-    });
-    if (stations.length >= maxTotal) break;
-  }
-  return stations;
-}
-function getCuratedFallbackRadios(cleanCountry, cleanTag) {
-  if (cleanTag) {
-    const all = Object.values(CURATED_FALLBACK_RADIOS).flat();
-    const matched = all.filter(
-      (s) => s.tags.some((t) => t.toLowerCase().includes(cleanTag)) || s.name.toLowerCase().includes(cleanTag)
-    );
-    return matched.length > 0 ? matched : all.slice(0, 12);
-  }
-  if (cleanCountry === "ALL") {
-    const groups = Object.values(CURATED_FALLBACK_RADIOS);
-    const out = [];
-    for (let i = 0; i < 4; i++) {
-      for (const g of groups) {
-        if (g[i]) out.push(g[i]);
-      }
-    }
-    return out;
-  }
-  return CURATED_FALLBACK_RADIOS[cleanCountry] || CURATED_FALLBACK_RADIOS.ES;
-}
-async function getMusicRadios(country = "ES", tag) {
-  const cleanCountry = country.trim().toUpperCase() || "ES";
-  const cleanTag = tag ? tag.trim().toLowerCase() : "";
-  const key = `${cleanCountry}:${cleanTag}`;
-  const cached = radioCache.get(key);
-  if (cached) return cached;
-  let urls = [];
-  if (cleanTag) {
-    urls = [
-      `https://de1.api.radio-browser.info/json/stations/bytag/${encodeURIComponent(cleanTag)}?limit=48&order=clickcount&reverse=true&hidebroken=true`
-    ];
-  } else if (cleanCountry === "ALL") {
-    urls = [
-      "https://de1.api.radio-browser.info/json/stations/topclick/72?hidebroken=true"
-    ];
-  } else if (COUNTRY_RADIO_GROUPS[cleanCountry]) {
-    const codes = COUNTRY_RADIO_GROUPS[cleanCountry];
-    const perLimit = codes.length === 1 ? 48 : 16;
-    urls = codes.slice(0, 3).map(
-      (cc) => `https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/${cc}?limit=${perLimit}&order=clickcount&reverse=true&hidebroken=true`
-    );
-  } else {
-    urls = [
-      `https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/${encodeURIComponent(cleanCountry)}?limit=48&order=clickcount&reverse=true&hidebroken=true`
-    ];
-  }
-  const settled = await Promise.allSettled(urls.map((u) => fetchJsonSafe3(u, 4500)));
-  const combined = [];
-  for (const r of settled) {
-    if (r.status === "fulfilled" && Array.isArray(r.value)) {
-      combined.push(...r.value);
-    }
-  }
-  const liveStations = mapRadioStations(combined, 64);
-  const fallbackStations = getCuratedFallbackRadios(cleanCountry, cleanTag);
-  const seenNames = new Set(liveStations.map((s) => s.name.toLowerCase()));
-  const merged = [...liveStations];
-  for (const fb of fallbackStations) {
-    if (!seenNames.has(fb.name.toLowerCase())) {
-      seenNames.add(fb.name.toLowerCase());
-      merged.push(fb);
-    }
-  }
-  radioCache.set(key, merged);
-  return merged;
-}
-async function fetchRegionMix(ytmQuery, spotifyPlaylistId, spotifyLabel = "Spotify Charts", maxTotal = 26, itunesCountry = "US") {
-  const [ytmRes, spTracks] = await Promise.all([
-    searchYouTubeMusic(ytmQuery),
-    spotifyPlaylistId ? fetchSpotifyPlaylistTracks(spotifyPlaylistId, spotifyLabel, 16) : Promise.resolve([])
-  ]);
-  const lists = [];
-  if (ytmRes.tracks.length > 0) lists.push(ytmRes.tracks);
-  if (spTracks.length > 0) lists.push(spTracks);
-  let merged = interleaveUniqueTracks(lists, maxTotal);
-  if (merged.length < 12) {
-    const itRaw = await searchItunesMusic(ytmQuery, "song", 16, itunesCountry);
-    const itTracks = itRaw.map((x) => mapItunesSongToTrack(x, "spotify"));
-    if (itTracks.length > 0) {
-      merged = interleaveUniqueTracks([...lists, itTracks], maxTotal);
-    }
-  }
-  return merged;
-}
-async function runSettledConcurrency(tasks, concurrency = 4) {
-  const results = new Array(tasks.length);
-  let cursor = 0;
-  async function worker() {
-    while (true) {
-      const idx = cursor++;
-      if (idx >= tasks.length) break;
-      try {
-        const value = await tasks[idx]();
-        results[idx] = { status: "fulfilled", value };
-      } catch (reason) {
-        results[idx] = { status: "rejected", reason };
-      }
-    }
-  }
-  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker());
-  await Promise.all(workers);
-  return results;
-}
-async function getMusicHome() {
-  void getSoundCloudClientId(true);
-  const cached = homeCache3.get("home_v5");
-  if (cached) return cached;
-  const settled = await runSettledConcurrency([
-    () => fetchJsonSafe3("https://api.deezer.com/chart/0?limit=35", 6e3),
-    // 0: globalChart
-    () => fetchRegionMix("Quevedo Aitana Saiko", "37i9dQZEVXbNFJfN1Vw8d9", "Top 50 Espa\xF1a", 28, "ES"),
-    // 1: spainHits
-    () => fetchJsonSafe3("https://api.deezer.com/chart/116/tracks?limit=25", 6e3),
-    // 2: urbano
-    () => fetchJsonSafe3("https://api.deezer.com/chart/132/tracks?limit=25", 6e3),
-    // 3: pop
-    () => fetchJsonSafe3("https://api.deezer.com/chart/113/tracks?limit=25", 6e3),
-    // 4: electronic
-    () => fetchJsonSafe3("https://api.deezer.com/chart/152/tracks?limit=24", 6e3),
-    // 5: rock
-    () => fetchRegionMix("Bad Bunny Karol G Feid", "37i9dQZF1DX10zKzsJ2jva", "Viva Latino", 28, "US"),
-    // 6: latin
-    () => fetchJsonSafe3("https://api.deezer.com/chart/165/tracks?limit=24", 6e3),
-    // 7: rnb/soul
-    () => searchYouTubeMusic("lofi hip hop chill study beats jazz"),
-    // 8: chill
-    () => searchYouTubeMusic("flamenco camaron paco de lucia"),
-    // 9: flamenco
-    () => fetchJsonSafe3("https://api.deezer.com/chart/173/tracks?limit=22", 6e3),
-    // 10: soundtracks
-    () => searchYouTubeMusic("Queen Michael Jackson Daft Punk classics hits"),
-    // 11: classics
-    () => fetchJsonSafe3("https://api.deezer.com/editorial/0/releases?limit=20", 6e3),
-    // 12: new releases
-    () => fetchJsonSafe3("https://api.deezer.com/genre", 6e3),
-    // 13: genres
-    () => fetchJsonSafe3("https://discoveryprovider.audius.co/v1/tracks/trending?app_name=RIFFAN&limit=16", 5e3),
-    // 14: audius
-    () => getMusicRadios("ALL"),
-    // 15: worldwide radios
-    () => fetchYouTubeMusicExploreAndCharts(),
-    // 16: YouTube Music sync
-    () => fetchSpotifyChartsAndAlbums(),
-    // 17: Spotify sync
-    () => fetchRegionMix("ElGrandeToto Saad Lamjarred Manal Dystinct", "37i9dQZEVXbJU9eQpX8gPT", "Top 50 Morocco", 28, "MA"),
-    // 18: Morocco
-    () => fetchRegionMix("Amr Diab Nancy Ajram Tamer Hosny Wegz", void 0, "Arab Hits", 26, "EG"),
-    // 19: Arab
-    () => fetchRegionMix("Burna Boy Wizkid Tyla Rema Ayra Starr", "37i9dQZF1DWYkaDif7Ztbp", "African Heat", 28, "NG"),
-    // 20: Africa
-    () => fetchRegionMix("Macan Anna Asti Miyagi Jony Zivert", "37i9dQZF1DX8FwnYE6PRvL", "Russia Top Hits", 28, "RU"),
-    // 21: Russia
-    () => fetchRegionMix("Inna Carla's Dreams Smiley Delia Theo Rose", void 0, "Romania Hits", 26, "RO"),
-    // 22: Romania
-    () => fetchRegionMix("Jay Chou GEM Eason Chan JJ Lin Jackson Wang", void 0, "China C-Pop", 26, "CN"),
-    // 23: China
-    () => fetchRegionMix("Kendrick Lamar SZA Sabrina Carpenter Billie Eilish", "37i9dQZEVXbLRQDuF5jeBp", "USA Top 50", 28, "US"),
-    // 24: USA
-    () => fetchRegionMix("Stromae Angele Damso Hamza Lost Frequencies Charlotte de Witte", "37i9dQZEVXbJNSeeHswcKB", "Top 50 Belgium", 28, "BE")
-    // 25: Belgium
-  ], 4);
-  const val = (idx) => settled[idx]?.status === "fulfilled" ? settled[idx].value ?? null : null;
-  const globalChart = val(0);
-  const ytmData = val(16) || { tracks: [], albums: [] };
-  const spData = val(17) || { tracks: [], albums: [] };
-  const topTracks = mapDeezerTracksSafe(globalChart?.tracks?.data);
-  const topAlbums = Array.isArray(globalChart?.albums?.data) ? globalChart.albums.data.map((a) => mapDeezerAlbum(a)) : [];
-  const topArtists = Array.isArray(globalChart?.artists?.data) ? globalChart.artists.data.map((a) => mapDeezerArtist(a)) : [];
-  const editorialPlaylists = Array.isArray(globalChart?.playlists?.data) ? globalChart.playlists.data.map((p) => mapDeezerPlaylist(p)) : [];
-  const newReleasesRaw = val(12);
-  const newReleases = Array.isArray(newReleasesRaw?.data) ? newReleasesRaw.data.map((a) => mapDeezerAlbum(a)) : [];
-  const audiusRaw = val(14);
-  const audiusTrending = Array.isArray(audiusRaw?.data) ? audiusRaw.data.slice(0, 16).map((t) => mapAudiusTrack(t)) : [];
-  const genresRaw = val(13);
-  const rawGenres = Array.isArray(genresRaw?.data) ? genresRaw.data : [];
-  const genres = rawGenres.filter((g) => Number(g?.id) > 0).slice(0, 22).map((g, idx) => {
-    const name = String(g?.name || "M\xFAsica");
-    return {
-      id: String(g.id),
-      name,
-      picture: String(g?.picture_big || g?.picture_medium || g?.picture || ""),
-      color: GENRE_COLOR_MAP[name] || GENRE_COLORS_FALLBACK[idx % GENRE_COLORS_FALLBACK.length]
-    };
-  });
-  const chillSearch = val(8);
-  const flamencoSearch = val(9);
-  const classicsSearch = val(11);
-  const payload = {
-    topTracks: topTracks.length > 0 ? topTracks : ytmData.tracks,
-    youtubeMusicHits: ytmData.tracks,
-    youtubeMusicAlbums: ytmData.albums,
-    spotifyHits: spData.tracks,
-    spotifyAlbums: spData.albums.length > 0 ? spData.albums : ytmData.albums.slice(0, 14),
-    spainHits: val(1) || [],
-    belgiumMix: val(25) || [],
-    moroccoMix: val(18) || [],
-    arabMix: val(19) || [],
-    africaMix: val(20) || [],
-    russiaMix: val(21) || [],
-    romaniaMix: val(22) || [],
-    chinaMix: val(23) || [],
-    usaMix: val(24) || [],
-    urbanoMix: mapDeezerTracksSafe(val(2)?.data),
-    popMix: mapDeezerTracksSafe(val(3)?.data),
-    electronicMix: mapDeezerTracksSafe(val(4)?.data),
-    rockIndieMix: mapDeezerTracksSafe(val(5)?.data),
-    latinSalsaMix: val(6) || [],
-    rnbSoulMix: mapDeezerTracksSafe(val(7)?.data),
-    chillLofiMix: chillSearch?.tracks || [],
-    flamencoAcousticMix: flamencoSearch?.tracks || [],
-    soundtrackMix: mapDeezerTracksSafe(val(10)?.data),
-    classicsMix: classicsSearch?.tracks || [],
-    audiusTrending,
-    topAlbums: topAlbums.length > 0 ? topAlbums : ytmData.albums,
-    newReleases: newReleases.length > 0 ? newReleases : ytmData.albums,
-    topArtists,
-    editorialPlaylists,
-    genres,
-    radios: val(15) || []
-  };
-  if (payload.topTracks.length > 0 && payload.spainHits.length > 0 && payload.latinSalsaMix.length > 0 && (ytmData.tracks.length > 0 || payload.moroccoMix.length > 0 || spData.tracks.length > 0)) {
-    homeCache3.set("home_v5", payload);
-  }
-  return payload;
-}
-async function searchMusicCatalog(query, type = "all") {
-  const clean = String(query || "").trim();
-  if (!clean) {
-    return { tracks: [], albums: [], artists: [], playlists: [], radios: [] };
-  }
-  const key = `v3:${type}:${clean.toLowerCase()}`;
-  const cached = searchCache2.get(key);
-  if (cached) return cached;
-  const qEnc = encodeURIComponent(clean);
-  const hasCjk = CJK_CHAR_RE.test(clean);
-  const wantTracks = type === "all" || type === "track";
-  const wantAlbums = type === "all" || type === "album";
-  const [
-    dzTracks,
-    dzAlbums,
-    dzArtists,
-    dzPlaylists,
-    audiusRes,
-    ytmRes,
-    itSongsPrimary,
-    itSongsExtra,
-    itAlbumsCjk,
-    rbByName
-  ] = await Promise.all([
-    wantTracks ? fetchJsonSafe3(`https://api.deezer.com/search/track?q=${qEnc}&limit=20`, 4500) : Promise.resolve(null),
-    wantAlbums ? fetchJsonSafe3(`https://api.deezer.com/search/album?q=${qEnc}&limit=14`, 4500) : Promise.resolve(null),
-    type === "all" || type === "artist" ? fetchJsonSafe3(`https://api.deezer.com/search/artist?q=${qEnc}&limit=12`, 4500) : Promise.resolve(null),
-    type === "all" || type === "playlist" ? fetchJsonSafe3(`https://api.deezer.com/search/playlist?q=${qEnc}&limit=12`, 4500) : Promise.resolve(null),
-    wantTracks && !hasCjk ? fetchJsonSafe3(`https://discoveryprovider.audius.co/v1/tracks/search?query=${qEnc}&app_name=RIFFAN`, 3200) : Promise.resolve(null),
-    wantTracks || wantAlbums ? searchYouTubeMusic(clean) : Promise.resolve({ tracks: [], albums: [] }),
-    wantTracks ? searchItunesMusic(clean, "song", hasCjk ? 12 : 8, hasCjk ? "TW" : "US") : Promise.resolve([]),
-    wantTracks && hasCjk ? searchItunesMusic(clean, "song", 10, "US") : Promise.resolve([]),
-    wantAlbums && hasCjk ? searchItunesMusic(clean, "album", 8, "TW") : Promise.resolve([]),
-    fetchJsonSafe3(
-      `https://de1.api.radio-browser.info/json/stations/byname/${qEnc}?limit=12&order=clickcount&reverse=true&hidebroken=true`,
-      3800
-    )
-  ]);
-  const dzMappedTracks = Array.isArray(dzTracks?.data) ? dzTracks.data.map((t) => mapDeezerTrack(t)) : [];
-  const audiusTracks = Array.isArray(audiusRes?.data) ? audiusRes.data.slice(0, 5).map((t) => mapAudiusTrack(t)) : [];
-  const itCombined = [...Array.isArray(itSongsPrimary) ? itSongsPrimary : [], ...Array.isArray(itSongsExtra) ? itSongsExtra : []];
-  const seenItTrack = /* @__PURE__ */ new Set();
-  const itTracks = [];
-  for (const x of itCombined) {
-    const mapped = mapItunesSongToTrack(x, "spotify");
-    const dedupeKey = `${mapped.title.toLowerCase()}|${mapped.artist.name.toLowerCase()}`;
-    if (!seenItTrack.has(dedupeKey)) {
-      seenItTrack.add(dedupeKey);
-      itTracks.push(mapped);
-    }
-    if (itTracks.length >= 12) break;
-  }
-  let ytFallbackTracks = [];
-  if (wantTracks && ytmRes.tracks.length === 0 && dzMappedTracks.length === 0 && itTracks.length === 0) {
-    const ytHtml = await searchYouTubeHtmlFallback(clean);
-    ytFallbackTracks = ytHtml.slice(0, 12).map((v) => {
-      const sepMatch = v.title.match(/^(.{2,45}?)\s+[-–—]\s+(.{2,})$/);
-      const parsedArtist = sepMatch ? sepMatch[1].trim() : "Artista";
-      const parsedTitle = sepMatch ? sepMatch[2].replace(/\([^)]*official[^)]*\)/gi, "").trim() : v.title;
-      return {
-        id: `ytm-${v.id}`,
-        title: parsedTitle || v.title,
-        artist: {
-          id: `ytm-art-${encodeURIComponent(parsedArtist.toLowerCase())}`,
-          name: parsedArtist,
-          picture: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`
-        },
-        album: {
-          id: `ytm-alb-trk-${v.id}`,
-          title: "YouTube Music",
-          cover: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
-          coverXl: `https://i.ytimg.com/vi/${v.id}/hq720.jpg`
-        },
-        durationSec: v.sec,
-        source: "youtube_music",
-        youtubeVideoId: v.id
-      };
-    });
-  }
-  const rawMerged = interleaveUniqueTracks(
-    hasCjk ? [ytmRes.tracks, itTracks, dzMappedTracks, ytFallbackTracks] : [dzMappedTracks, ytmRes.tracks, itTracks, audiusTracks, ytFallbackTracks],
-    48
-  );
-  const alteredQueryRe = /\b(slowed|reverb|nightcore|8d|sped\s*up|karaoke|cover|remix|live|instrumental)\b/i;
-  const userWantedAltered = alteredQueryRe.test(clean);
-  const alteredTrackRe = /\b(slowed|reverb|nightcore|8d\s*audio|sped\s*up|chipmunk|karaoke|tribute\s*to)\b/i;
-  const mergedTracks = (userWantedAltered ? rawMerged : [...rawMerged].sort((a, b) => {
-    const aAlt = alteredTrackRe.test(`${a.title} ${a.album?.title || ""}`) ? 1 : 0;
-    const bAlt = alteredTrackRe.test(`${b.title} ${b.album?.title || ""}`) ? 1 : 0;
-    return aAlt - bAlt;
-  })).slice(0, 42);
-  const dzMappedAlbums = Array.isArray(dzAlbums?.data) ? dzAlbums.data.map((a) => mapDeezerAlbum(a)) : [];
-  const itMappedAlbums = Array.isArray(itAlbumsCjk) ? itAlbumsCjk.filter((a) => a?.collectionId).map((a) => mapItunesAlbumRef(a)) : [];
-  const albumMap = /* @__PURE__ */ new Map();
-  for (const alb of [...ytmRes.albums, ...itMappedAlbums, ...dzMappedAlbums]) {
-    if (alb.id && !albumMap.has(alb.id)) albumMap.set(alb.id, alb);
-  }
-  const mergedAlbums = Array.from(albumMap.values()).slice(0, 20);
-  const matchingRadios = Array.isArray(rbByName) ? mapRadioStations(rbByName, 16) : [];
-  const directArtists = Array.isArray(dzArtists?.data) ? dzArtists.data.map((a) => mapDeezerArtist(a)) : [];
-  const derivedArtistMap = /* @__PURE__ */ new Map();
-  for (const a of directArtists) {
-    if (a.id) derivedArtistMap.set(a.id, a);
-  }
-  for (const t of [...dzMappedTracks, ...ytmRes.tracks, ...itTracks]) {
-    const artName = t.artist.name;
-    if (t.artist.id && artName && artName !== "YouTube Music" && artName !== "Artista" && !/^\d+:\d{2}$/.test(artName) && !derivedArtistMap.has(t.artist.id)) {
-      derivedArtistMap.set(t.artist.id, t.artist);
-    }
-  }
-  const payload = {
-    tracks: mergedTracks,
-    albums: mergedAlbums,
-    artists: Array.from(derivedArtistMap.values()).slice(0, 14),
-    playlists: Array.isArray(dzPlaylists?.data) ? dzPlaylists.data.map((p) => mapDeezerPlaylist(p)) : [],
-    radios: matchingRadios
-  };
-  if (payload.tracks.length > 0 || payload.albums.length > 0 || payload.artists.length > 0 || payload.playlists.length > 0 || payload.radios.length > 0) {
-    searchCache2.set(key, payload);
-  }
-  return payload;
-}
-async function getAlbumDetails(albumId) {
-  const key = `album:${albumId}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  if (albumId.startsWith("ytm-")) {
-    const ytmAlb = await fetchYouTubeMusicAlbum(albumId);
-    if (ytmAlb) {
-      entityCache.set(key, ytmAlb);
-      return ytmAlb;
-    }
-  }
-  if (albumId.startsWith("it-alb-")) {
-    const itAlb = await fetchItunesAlbumById(albumId);
-    if (itAlb) {
-      entityCache.set(key, itAlb);
-      return itAlb;
-    }
-  }
-  const raw = await fetchJsonSafe3(`https://api.deezer.com/album/${encodeURIComponent(albumId)}`, 6e3);
-  if (!raw?.id) return null;
-  const album = mapDeezerAlbum(raw);
-  const tracks = Array.isArray(raw?.tracks?.data) ? raw.tracks.data.map((t) => mapDeezerTrack(t, album)) : [];
-  const payload = { album, tracks };
-  entityCache.set(key, payload);
-  return payload;
-}
-async function getArtistDetails(artistId) {
-  const key = `artist:${artistId}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  const [rawArtist, topRes, albumsRes, relatedRes] = await Promise.all([
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/top?limit=20`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/albums?limit=18`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/related?limit=12`, 6e3)
-  ]);
-  if (!rawArtist?.id) return null;
-  const artist = mapDeezerArtist(rawArtist);
-  const topTracks = Array.isArray(topRes?.data) ? topRes.data.map((t) => mapDeezerTrack(t)) : [];
-  const albums = Array.isArray(albumsRes?.data) ? albumsRes.data.map((a) => ({ ...mapDeezerAlbum(a), artist })) : [];
-  const related = Array.isArray(relatedRes?.data) ? relatedRes.data.map((a) => mapDeezerArtist(a)) : [];
-  const payload = { artist, topTracks, albums, related };
-  entityCache.set(key, payload);
-  return payload;
-}
-async function getPlaylistDetails(playlistId) {
-  const key = `playlist:${playlistId}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  const raw = await fetchJsonSafe3(`https://api.deezer.com/playlist/${encodeURIComponent(playlistId)}`, 6e3);
-  if (!raw?.id) return null;
-  const playlist = mapDeezerPlaylist(raw);
-  const tracks = Array.isArray(raw?.tracks?.data) ? raw.tracks.data.map((t) => mapDeezerTrack(t)) : [];
-  const payload = { playlist, tracks };
-  entityCache.set(key, payload);
-  return payload;
-}
-async function getGenreCatalog(genreId, genreName = "") {
-  const key = `genre:${genreId}:${genreName}`;
-  const cached = entityCache.get(key);
-  if (cached) return cached;
-  const [artistsRes, radiosRes, searchTracks] = await Promise.all([
-    fetchJsonSafe3(`https://api.deezer.com/genre/${encodeURIComponent(genreId)}/artists`, 6e3),
-    fetchJsonSafe3(`https://api.deezer.com/chart/${encodeURIComponent(genreId)}/tracks?limit=25`, 6e3),
-    genreName ? fetchJsonSafe3(`https://api.deezer.com/search/track?q=${encodeURIComponent(genreName)}&limit=25`, 6e3) : Promise.resolve(null)
-  ]);
-  const artists = Array.isArray(artistsRes?.data) ? artistsRes.data.slice(0, 18).map((a) => mapDeezerArtist(a)) : [];
-  const chartTracks = Array.isArray(radiosRes?.data) ? radiosRes.data.map((t) => mapDeezerTrack(t)) : [];
-  const fallbackTracks = Array.isArray(searchTracks?.data) ? searchTracks.data.map((t) => mapDeezerTrack(t)) : [];
-  const payload = {
-    artists,
-    tracks: chartTracks.length > 0 ? chartTracks : fallbackTracks
-  };
-  entityCache.set(key, payload);
-  return payload;
-}
-function parseLrcLyrics(lrc) {
-  const lines = [];
-  for (const rawLine of lrc.split("\n")) {
-    const match = rawLine.match(/^\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
-    if (!match) continue;
-    const min = Number(match[1]);
-    const sec = Number(match[2]);
-    const msStr = (match[3] || "0").padEnd(3, "0").slice(0, 3);
-    const timeSec = min * 60 + sec + Number(msStr) / 1e3;
-    const text3 = match[4].trim();
-    lines.push({ timeSec, text: text3 || "\u266A" });
-  }
-  return lines;
-}
-async function getTrackLyrics(params) {
-  const cleanArtist = params.artist.split(",")[0].trim();
-  const cleanTitle = params.title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || params.title;
-  const key = `${cleanArtist.toLowerCase()}|${cleanTitle.toLowerCase()}`;
-  const cached = lyricsCache.get(key);
-  if (cached) return cached;
-  const qs = new URLSearchParams({
-    artist_name: cleanArtist,
-    track_name: cleanTitle
-  });
-  if (params.album) qs.set("album_name", params.album);
-  if (params.durationSec && params.durationSec > 10) qs.set("duration", String(Math.round(params.durationSec)));
-  let hit = await fetchJsonSafe3(`https://lrclib.net/api/get?${qs.toString()}`, 5500);
-  if (!hit?.syncedLyrics && !hit?.plainLyrics) {
-    const list = await fetchJsonSafe3(
-      `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`)}`,
-      5500
-    );
-    if (Array.isArray(list) && list.length > 0) {
-      hit = list.find((item) => item?.syncedLyrics) || list[0];
-    }
-  }
-  let payload = { found: false, synced: false, lines: [] };
-  if (hit?.syncedLyrics) {
-    payload = {
-      found: true,
-      trackName: String(hit.trackName || cleanTitle),
-      artistName: String(hit.artistName || cleanArtist),
-      synced: true,
-      lines: parseLrcLyrics(String(hit.syncedLyrics)),
-      plainLyrics: hit.plainLyrics ? String(hit.plainLyrics) : void 0
-    };
-  } else if (hit?.plainLyrics) {
-    const plainLines = String(hit.plainLyrics).split("\n").map((t, idx) => ({ timeSec: idx * 4, text: t.trim() || "\u266A" }));
-    payload = {
-      found: true,
-      trackName: String(hit.trackName || cleanTitle),
-      artistName: String(hit.artistName || cleanArtist),
-      synced: false,
-      lines: plainLines,
-      plainLyrics: String(hit.plainLyrics)
-    };
-  }
-  lyricsCache.set(key, payload);
-  return payload;
-}
-async function resolveTrackPlayback(params) {
-  const durationSec = Number(params.durationSec || 0);
-  const key = `v7-full:${params.trackId || ""}|${normalizeRawWithTags(params.artist)}|${normalizeRawWithTags(params.title)}|${Math.round(durationSec / 10)}|${params.audiusId || ""}|${params.soundcloudId || ""}|${params.youtubeVideoId || ""}`;
-  const cached = playbackCache.get(key);
-  if (cached) return cached;
-  const existingFlight = inFlightPlaybackResolves.get(key);
-  if (existingFlight) return existingFlight;
-  const job = resolveTrackPlaybackUncached(params, durationSec, key).finally(() => {
-    if (inFlightPlaybackResolves.get(key) === job) {
-      inFlightPlaybackResolves.delete(key);
-    }
-  });
-  inFlightPlaybackResolves.set(key, job);
-  return job;
-}
-async function resolveTrackPlaybackUncached(params, durationSec, key) {
-  const timed = async (provider, fn) => {
-    const t0 = Date.now();
-    try {
-      const value = await fn();
-      const latencyMs = Date.now() - t0;
-      recordProviderTelemetry(provider, latencyMs, Boolean(value));
-      return { provider, value, latencyMs };
-    } catch {
-      const latencyMs = Date.now() - t0;
-      recordProviderTelemetry(provider, latencyMs, false);
-      return { provider, value: null, latencyMs };
-    }
-  };
-  if (params.audiusId) {
-    const auTimed = await timed(
-      "audius",
-      () => resolveAudiusStream(params.artist, params.title, durationSec, params.audiusId)
-    );
-    if (auTimed.value) {
-      const cand = {
-        id: "audius-direct",
-        sourceType: "audio-mp3",
-        sourceLabel: auTimed.value.label,
-        streamUrl: auTimed.value.url,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(auTimed.value.url)}`,
-        bitrateKbps: 320,
-        fullLength: true,
-        provider: "Audius",
-        latencyMs: auTimed.latencyMs
-      };
-      const fastAu = {
-        sourceType: "audio-mp3",
-        sourceLabel: auTimed.value.label,
-        streamUrl: auTimed.value.url,
-        proxiedUrl: cand.proxiedUrl,
-        youtubeVideoId: params.youtubeVideoId,
-        youtubeMvId: params.youtubeVideoId,
-        previewUrl: params.previewUrl,
-        fullLength: true,
-        bitrateKbps: 320,
-        provider: "Audius",
-        alternatives: [cand]
-      };
-      playbackCache.set(key, fastAu);
-      return fastAu;
-    }
-  }
-  const jioP = timed("jiosaavn", () => resolveJioSaavnStream(params.artist, params.title, durationSec));
-  const scP = timed(
-    "soundcloud",
-    () => resolveSoundCloudStream(params.artist, params.title, durationSec, params.soundcloudId, true)
-  );
-  const audiusP = timed("audius", () => resolveAudiusStream(params.artist, params.title, durationSec));
-  const ytP = params.youtubeVideoId ? Promise.resolve({ audioId: params.youtubeVideoId, mvId: params.youtubeVideoId, altIds: [] }) : resolveYouTubeMatch(params.artist, params.title, durationSec).catch(() => ({}));
-  let jioTimed = { provider: "jiosaavn", value: null, latencyMs: 0 };
-  let scTimed = { provider: "soundcloud", value: null, latencyMs: 0 };
-  let audiusTimed = { provider: "audius", value: null, latencyMs: 0 };
-  let ytRes = {};
-  void jioP.then((r) => {
-    jioTimed = r;
-  });
-  void scP.then((r) => {
-    scTimed = r;
-  });
-  void audiusP.then((r) => {
-    audiusTimed = r;
-  });
-  void ytP.then((r) => {
-    ytRes = r;
-  });
-  await new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-    const maxTimer = setTimeout(finish, 2800);
-    let graceStarted = false;
-    const triggerGrace = (ms = 120) => {
-      if (graceStarted || settled) return;
-      graceStarted = true;
-      setTimeout(() => {
-        clearTimeout(maxTimer);
-        finish();
-      }, ms);
-    };
-    const directPromises = [jioP, scP, audiusP];
-    let doneCount = 0;
-    let directWon = false;
-    for (const p of directPromises) {
-      void p.then((res) => {
-        doneCount++;
-        if (res?.value) {
-          directWon = true;
-          triggerGrace(120);
-        } else if (doneCount === directPromises.length) {
-          Promise.race([ytP, new Promise((r) => setTimeout(r, 1200))]).finally(() => {
-            clearTimeout(maxTimer);
-            finish();
-          });
-        }
-      });
-    }
-    void ytP.then((yt) => {
-      if (yt?.audioId || yt?.mvId) {
-        setTimeout(() => {
-          if (!directWon && !settled) {
-            clearTimeout(maxTimer);
-            finish();
-          }
-        }, 1250);
-      }
-    });
-  });
-  const rawCandidates = [];
-  const pushCand = (id, providerKey, providerDisplay, baseQualityScore, latencyMs, res) => {
-    if (!res?.url) return;
-    rawCandidates.push({
-      score: baseQualityScore + getProviderHealthBonus(providerKey),
-      cand: {
-        id,
-        sourceType: res.sourceType,
-        sourceLabel: res.label,
-        streamUrl: res.url,
-        proxiedUrl: `/api/music/stream-proxy?url=${encodeURIComponent(res.url)}`,
-        bitrateKbps: res.bitrateKbps || (res.label.includes("320") ? 320 : 160),
-        fullLength: true,
-        provider: providerDisplay,
-        latencyMs
-      }
-    });
-  };
-  pushCand("jiosaavn", "jiosaavn", "Hi-Fi Mirror", 100, jioTimed.latencyMs, jioTimed.value);
-  pushCand(
-    "soundcloud",
-    "soundcloud",
-    "SoundCloud",
-    scTimed.value?.sourceType === "audio-mp3" ? 92 : 84,
-    scTimed.latencyMs,
-    scTimed.value
-  );
-  pushCand("audius", "audius", "Audius", 82, audiusTimed.latencyMs, audiusTimed.value);
-  rawCandidates.sort((a, b) => b.score - a.score);
-  const alternatives = rawCandidates.map((x) => x.cand);
-  let primaryYtId = params.youtubeVideoId || ytRes?.audioId || ytRes?.mvId;
-  let mvId = ytRes?.mvId || primaryYtId;
-  let ytAltIds = (ytRes?.altIds || []).filter((id) => id && id !== primaryYtId);
-  let result;
-  if (alternatives.length > 0) {
-    const primary = alternatives[0];
-    result = {
-      sourceType: primary.sourceType,
-      sourceLabel: primary.sourceLabel,
-      streamUrl: primary.streamUrl,
-      proxiedUrl: primary.proxiedUrl,
-      youtubeVideoId: primaryYtId,
-      youtubeMvId: mvId,
-      youtubeAltIds: ytAltIds,
-      previewUrl: params.previewUrl,
-      fullLength: true,
-      bitrateKbps: primary.bitrateKbps,
-      provider: primary.provider,
-      alternatives
-    };
-  } else if (primaryYtId) {
-    let fallbackPreview = params.previewUrl;
-    if (!fallbackPreview) {
-      const qTerm = `${extractPrimaryArtist(params.artist)} ${params.title}`.trim();
-      const dzList = await fetchJsonSafe3(
-        `https://api.deezer.com/search/track?q=${encodeURIComponent(qTerm)}&limit=3`,
-        1400
-      );
-      const dzMatch = dzList?.data?.find(
-        (x) => x?.preview && isStrictTrackMatch({
-          expectedArtist: params.artist,
-          expectedTitle: params.title,
-          candidateArtist: String(x?.artist?.name || ""),
-          candidateTitle: String(x?.title || ""),
-          expectedDurationSec: durationSec,
-          candidateDurationSec: Number(x?.duration || 0),
-          maxDurationDeltaSec: 35
-        }).ok
-      );
-      if (dzMatch?.preview) fallbackPreview = String(dzMatch.preview);
-    }
-    const ytAlts = [];
-    result = {
-      sourceType: "youtube",
-      sourceLabel: "Audio Completo HD",
-      youtubeVideoId: primaryYtId,
-      youtubeMvId: mvId,
-      youtubeAltIds: ytAltIds,
-      previewUrl: fallbackPreview,
-      fullLength: true,
-      bitrateKbps: 256,
-      provider: "Riffan Engine",
-      alternatives: ytAlts
-    };
-  } else {
-    const strippedTitle = params.title.replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || params.title;
-    const [ytRetry, arcTimed] = await Promise.all([
-      strippedTitle !== params.title ? resolveYouTubeMatch(extractPrimaryArtist(params.artist), strippedTitle, durationSec).catch(
-        () => ({})
-      ) : Promise.resolve({}),
-      timed("archive", () => resolveArchiveAudioFallback(params.artist, params.title, durationSec))
-    ]);
-    primaryYtId = ytRetry?.audioId || ytRetry?.mvId;
-    mvId = mvId || ytRetry?.mvId || primaryYtId;
-    ytAltIds = (ytRetry?.altIds || []).filter((id) => id && id !== primaryYtId);
-    pushCand("archive", "archive", "Archive.org", 72, arcTimed.latencyMs, arcTimed.value);
-    if (rawCandidates.length > 0) {
-      const arcPrimary = rawCandidates[0].cand;
-      result = {
-        sourceType: arcPrimary.sourceType,
-        sourceLabel: arcPrimary.sourceLabel,
-        streamUrl: arcPrimary.streamUrl,
-        proxiedUrl: arcPrimary.proxiedUrl,
-        youtubeVideoId: primaryYtId || mvId,
-        youtubeMvId: mvId,
-        youtubeAltIds: ytAltIds,
-        previewUrl: params.previewUrl,
-        fullLength: true,
-        bitrateKbps: arcPrimary.bitrateKbps,
-        provider: arcPrimary.provider,
-        alternatives: [arcPrimary]
-      };
-    } else if (primaryYtId) {
-      result = {
-        sourceType: "youtube",
-        sourceLabel: "Audio Completo HD",
-        youtubeVideoId: primaryYtId,
-        youtubeMvId: mvId,
-        youtubeAltIds: ytAltIds,
-        previewUrl: params.previewUrl,
-        fullLength: true,
-        bitrateKbps: 256,
-        provider: "Riffan Engine",
-        alternatives: []
-      };
-    } else {
-      let fallbackPreview = params.previewUrl;
-      if (!fallbackPreview) {
-        const qTerm = `${extractPrimaryArtist(params.artist)} ${params.title}`.trim();
-        const [itList, dzList] = await Promise.all([
-          searchItunesMusic(qTerm, "song", 5, "US"),
-          fetchJsonSafe3(
-            `https://api.deezer.com/search/track?q=${encodeURIComponent(qTerm)}&limit=5`,
-            2200
-          )
-        ]);
-        const itMatch = itList.find(
-          (x) => x?.previewUrl && isStrictTrackMatch({
-            expectedArtist: params.artist,
-            expectedTitle: params.title,
-            candidateArtist: String(x?.artistName || ""),
-            candidateTitle: String(x?.trackName || ""),
-            expectedDurationSec: durationSec,
-            candidateDurationSec: x?.trackTimeMillis ? Math.round(Number(x.trackTimeMillis) / 1e3) : 0,
-            maxDurationDeltaSec: 35
-          }).ok
-        );
-        const dzMatch = dzList?.data?.find(
-          (x) => x?.preview && isStrictTrackMatch({
-            expectedArtist: params.artist,
-            expectedTitle: params.title,
-            candidateArtist: String(x?.artist?.name || ""),
-            candidateTitle: String(x?.title || ""),
-            expectedDurationSec: durationSec,
-            candidateDurationSec: Number(x?.duration || 0),
-            maxDurationDeltaSec: 35
-          }).ok
-        );
-        const hitPreview = itMatch?.previewUrl || dzMatch?.preview;
-        if (hitPreview) fallbackPreview = String(hitPreview);
-      }
-      result = {
-        sourceType: "preview",
-        sourceLabel: fallbackPreview ? "Solo preview 30s \u2014 sin fuente completa" : "No Audio Stream",
-        youtubeMvId: mvId,
-        previewUrl: fallbackPreview,
-        fullLength: false,
-        previewOnly: Boolean(fallbackPreview),
-        provider: "Preview",
-        alternatives: []
-      };
-    }
-  }
-  logger.info(
-    {
-      title: params.title,
-      artist: params.artist,
-      sourceType: result.sourceType,
-      sourceLabel: result.sourceLabel,
-      provider: result.provider,
-      altCount: alternatives.length,
-      fullLength: result.fullLength
-    },
-    "riffan_music_resolved_full_playback"
-  );
-  if (result.fullLength || result.streamUrl) {
-    playbackCache.set(key, result);
-  }
-  return result;
-}
-async function getRelatedGenreTracks(params) {
-  const cleanTitle = String(params.title || "").replace(/\([^)]*\)|\[[^\]]*\]/g, "").trim() || String(params.title || "").trim();
-  const primaryArtist = String(params.artist || "").split(",")[0].split("&")[0].split("feat.")[0].trim() || String(params.artist || "").trim();
-  const limit = Math.min(40, Math.max(8, Number(params.limit || 22)));
-  const excludeSet = new Set((params.excludeIds || []).filter(Boolean));
-  if (params.trackId) excludeSet.add(params.trackId);
-  const seedNormKey = `${normalizeStr(cleanTitle)}|${normalizeStr(primaryArtist)}`;
-  const cacheKey = `related:${normalizeStr(primaryArtist)}|${normalizeStr(cleanTitle)}|${params.trackId || ""}`;
-  const cached = entityCache.get(cacheKey);
-  const filterAndCap = (rawList) => {
-    const out = [];
-    const seenIds = /* @__PURE__ */ new Set();
-    const seenTitleArtist = /* @__PURE__ */ new Set([seedNormKey]);
-    const artistCount = /* @__PURE__ */ new Map();
-    for (const t of rawList) {
-      if (!t?.id || excludeSet.has(t.id) || seenIds.has(t.id)) continue;
-      const tArtist = (t.artist?.name || "").split(",")[0].trim();
-      const taKey = `${normalizeStr(t.title)}|${normalizeStr(tArtist)}`;
-      if (seenTitleArtist.has(taKey)) continue;
-      const artNorm = normalizeStr(tArtist) || "unknown";
-      const usedCount = artistCount.get(artNorm) || 0;
-      if (usedCount >= 2 && out.length < limit - 4) continue;
-      seenIds.add(t.id);
-      seenTitleArtist.add(taKey);
-      artistCount.set(artNorm, usedCount + 1);
-      out.push(t);
-      if (out.length >= limit) break;
-    }
-    return out;
-  };
-  if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0) {
-    const filtered = filterAndCap(cached.tracks);
-    if (filtered.length >= 6) {
-      return {
-        genreId: cached.genreId,
-        genreName: cached.genreName,
-        seedArtist: cached.seedArtist,
-        tracks: filtered
-      };
-    }
-  }
-  let dzArtistId = "";
-  let dzAlbumId = "";
-  if (params.trackId?.startsWith("dz-")) {
-    const dzId = params.trackId.slice(3);
-    const dzTrackRaw = await fetchJsonSafe3(`https://api.deezer.com/track/${encodeURIComponent(dzId)}`, 3500);
-    if (dzTrackRaw?.artist?.id) dzArtistId = String(dzTrackRaw.artist.id);
-    if (dzTrackRaw?.album?.id) dzAlbumId = String(dzTrackRaw.album.id);
-  }
-  if (!dzArtistId && (primaryArtist || cleanTitle)) {
-    const q = encodeURIComponent(`${primaryArtist} ${cleanTitle}`.trim());
-    const dzSearch = await fetchJsonSafe3(`https://api.deezer.com/search/track?q=${q}&limit=4`, 3500);
-    const first = Array.isArray(dzSearch?.data) ? dzSearch.data[0] : null;
-    if (first?.artist?.id) dzArtistId = String(first.artist.id);
-    if (!dzAlbumId && first?.album?.id) dzAlbumId = String(first.album.id);
-    if (!dzArtistId && primaryArtist) {
-      const artSearch = await fetchJsonSafe3(
-        `https://api.deezer.com/search/artist?q=${encodeURIComponent(primaryArtist)}&limit=2`,
-        3e3
-      );
-      const artHit = Array.isArray(artSearch?.data) ? artSearch.data[0] : null;
-      if (artHit?.id) dzArtistId = String(artHit.id);
-    }
-  }
-  let genreId = "";
-  let genreName = "";
-  const [albumRaw, relatedArtistsRaw, artistTopRaw, itSeedHits] = await Promise.all([
-    dzAlbumId ? fetchJsonSafe3(`https://api.deezer.com/album/${encodeURIComponent(dzAlbumId)}`, 3500) : Promise.resolve(null),
-    dzArtistId ? fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(dzArtistId)}/related?limit=12`, 3500) : Promise.resolve(null),
-    dzArtistId ? fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(dzArtistId)}/top?limit=10`, 3500) : Promise.resolve(null),
-    searchItunesMusic(`${primaryArtist} ${cleanTitle}`.trim(), "song", 4, CJK_CHAR_RE.test(cleanTitle) ? "TW" : "US")
-  ]);
-  if (albumRaw) {
-    if (albumRaw.genre_id && Number(albumRaw.genre_id) > 0) {
-      genreId = String(albumRaw.genre_id);
-    }
-    if (Array.isArray(albumRaw?.genres?.data) && albumRaw.genres.data[0]?.name) {
-      genreName = String(albumRaw.genres.data[0].name);
-      if (!genreId && albumRaw.genres.data[0].id) {
-        genreId = String(albumRaw.genres.data[0].id);
-      }
-    }
-  }
-  if (!genreName && Array.isArray(itSeedHits) && itSeedHits[0]?.primaryGenreName) {
-    genreName = String(itSeedHits[0].primaryGenreName);
-  }
-  const relatedArtistIds = Array.isArray(relatedArtistsRaw?.data) ? relatedArtistsRaw.data.slice(0, 6).map((a) => String(a?.id || "")).filter(Boolean) : [];
-  const [relatedTopSettled, genreChartRaw, genreSearchRaw, itGenreSongs] = await Promise.all([
-    Promise.allSettled(
-      relatedArtistIds.map(
-        (aid) => fetchJsonSafe3(`https://api.deezer.com/artist/${encodeURIComponent(aid)}/top?limit=6`, 3500)
-      )
-    ),
-    genreId ? fetchJsonSafe3(`https://api.deezer.com/chart/${encodeURIComponent(genreId)}/tracks?limit=24`, 3500) : Promise.resolve(null),
-    genreName ? fetchJsonSafe3(`https://api.deezer.com/search/track?q=${encodeURIComponent(genreName)}&limit=18`, 3500) : Promise.resolve(null),
-    genreName || primaryArtist ? searchItunesMusic(genreName || primaryArtist, "song", 14, CJK_CHAR_RE.test(cleanTitle) ? "TW" : "US") : Promise.resolve([])
-  ]);
-  const relatedArtistsTrackLists = [];
-  for (const r of relatedTopSettled) {
-    if (r.status === "fulfilled" && Array.isArray(r.value?.data)) {
-      relatedArtistsTrackLists.push(r.value.data.map((t) => mapDeezerTrack(t)));
-    }
-  }
-  const relatedInterleaved = interleaveUniqueTracks(relatedArtistsTrackLists, 28);
-  const genreChartTracks = mapDeezerTracksSafe(genreChartRaw?.data);
-  const genreSearchTracks = mapDeezerTracksSafe(genreSearchRaw?.data);
-  const artistTopTracks = mapDeezerTracksSafe(artistTopRaw?.data);
-  const itGenreMapped = Array.isArray(itGenreSongs) ? itGenreSongs.map((x) => mapItunesSongToTrack(x, "spotify")) : [];
-  let ytmFallback = [];
-  if (relatedInterleaved.length + genreChartTracks.length + itGenreMapped.length < 10) {
-    const ytm = await searchYouTubeMusic(`${genreName || primaryArtist} mix`);
-    ytmFallback = ytm.tracks || [];
-  }
-  const combinedPool = interleaveUniqueTracks(
-    [relatedInterleaved, genreChartTracks, genreSearchTracks, itGenreMapped, artistTopTracks, ytmFallback],
-    48
-  );
-  const finalGenreLabel = genreName || (primaryArtist ? `${primaryArtist} Mix` : "Radio Mix");
-  if (combinedPool.length > 0) {
-    entityCache.set(cacheKey, {
-      genreId: genreId || void 0,
-      genreName: finalGenreLabel,
-      seedArtist: primaryArtist || "Radio",
-      tracks: combinedPool
-    });
-  }
-  return {
-    genreId: genreId || void 0,
-    genreName: finalGenreLabel,
-    seedArtist: primaryArtist || "Radio",
-    tracks: filterAndCap(combinedPool)
-  };
-}
-async function getTasteRecommendations(params) {
-  const limit = Math.min(48, Math.max(8, Number(params.limit || 26)));
-  const excludeSet = new Set((params.excludeIds || []).filter(Boolean));
-  const skippedArtistSet = new Set(
-    (params.skippedArtists || []).map((a) => normalizeStr(a)).filter(Boolean)
-  );
-  const hour = Number.isFinite(params.clientHour) ? Number(params.clientHour) : (/* @__PURE__ */ new Date()).getHours();
-  const contextualGenre = hour >= 22 || hour < 6 ? "Chill Lo-Fi" : hour >= 6 && hour < 12 ? "Pop Indie" : "Urbano Latino";
-  const canonicalVariantTitle = (title) => normalizeStr(
-    String(title || "").replace(/\((clean|explicit|radio edit|album version|remaster(?:ed)?(?:\s+\d{4})?|original mix|official(?:\s+(?:audio|video|lyric video))?|visualizer|feat\.?[^)]+)\)/gi, "").replace(/\[(clean|explicit|radio edit|remaster(?:ed)?(?:\s+\d{4})?|official(?:\s+audio)?)\]/gi, "").replace(/\s+-\s+(clean|explicit|radio edit|remastered.*)$/i, "")
-  );
-  const seedArtists = Array.from(
-    new Set(
-      (params.topArtists || []).map((a) => String(a?.name || "").trim()).filter((name) => name && !skippedArtistSet.has(normalizeStr(name)))
-    )
-  ).slice(0, 5);
-  const rawGenres = (params.favoriteGenres || []).map((g) => String(g || "").trim()).filter(Boolean);
-  const seedGenres = Array.from(
-    new Set(rawGenres.length >= 2 ? rawGenres : [...rawGenres, contextualGenre])
-  ).slice(0, 3);
-  const primarySeed = params.likedSeeds?.[0] || params.recentSeeds?.[0];
-  const artistTasks = seedArtists.slice(0, 4).map(async (artName) => {
-    const artRes = await fetchJsonSafe3(
-      `https://api.deezer.com/search/artist?q=${encodeURIComponent(artName)}&limit=2`,
-      3200
-    );
-    const hit = Array.isArray(artRes?.data) ? artRes.data[0] : null;
-    if (!hit?.id) {
-      const ytm = await searchYouTubeMusic(`${artName} top songs`);
-      return ytm.tracks.slice(0, 6);
-    }
-    const [topRaw, relRaw] = await Promise.all([
-      fetchJsonSafe3(`https://api.deezer.com/artist/${hit.id}/top?limit=8`, 3200),
-      fetchJsonSafe3(`https://api.deezer.com/artist/${hit.id}/related?limit=5`, 3200)
-    ]);
-    const lists = [mapDeezerTracksSafe(topRaw?.data)];
-    const relIds = Array.isArray(relRaw?.data) ? relRaw.data.slice(0, 3).map((x) => String(x?.id || "")).filter(Boolean) : [];
-    if (relIds.length > 0) {
-      const relTops = await Promise.allSettled(
-        relIds.map((rid) => fetchJsonSafe3(`https://api.deezer.com/artist/${rid}/top?limit=4`, 2800))
-      );
-      for (const r of relTops) {
-        if (r.status === "fulfilled" && r.value?.data) {
-          lists.push(mapDeezerTracksSafe(r.value.data));
-        }
-      }
-    }
-    return interleaveUniqueTracks(lists, 14);
-  });
-  const genreTasks = seedGenres.slice(0, 2).map(async (genre) => {
-    const [dz, it] = await Promise.all([
-      fetchJsonSafe3(`https://api.deezer.com/search/track?q=${encodeURIComponent(genre)}&limit=14`, 3200),
-      searchItunesMusic(genre, "song", 10, "ES")
-    ]);
-    return interleaveUniqueTracks(
-      [mapDeezerTracksSafe(dz?.data), it.map((x) => mapItunesSongToTrack(x, "spotify"))],
-      14
-    );
-  });
-  const relatedSeedTask = primarySeed ? getRelatedGenreTracks({
-    trackId: primarySeed.id,
-    title: primarySeed.title,
-    artist: primarySeed.artist,
-    excludeIds: Array.from(excludeSet),
-    limit: 16
-  }).then((r) => r.tracks).catch(() => []) : Promise.resolve([]);
-  const settled = await Promise.allSettled([...artistTasks, ...genreTasks, relatedSeedTask]);
-  const pools = [];
-  for (const s of settled) {
-    if (s.status === "fulfilled" && Array.isArray(s.value) && s.value.length > 0) {
-      pools.push(s.value);
-    }
-  }
-  const merged = interleaveUniqueTracks(pools, limit * 2);
-  const out = [];
-  const seenIds = new Set(excludeSet);
-  const seenVariants = /* @__PURE__ */ new Set();
-  const perArtist = /* @__PURE__ */ new Map();
-  for (const t of merged) {
-    if (!t?.id || seenIds.has(t.id)) continue;
-    const primaryArt = extractPrimaryArtist(t.artist?.name || "");
-    const artNorm = normalizeStr(primaryArt);
-    if (skippedArtistSet.has(artNorm)) continue;
-    const variantKey = `${canonicalVariantTitle(t.title)}|${artNorm}`;
-    if (seenVariants.has(variantKey)) continue;
-    const used = perArtist.get(artNorm) || 0;
-    if (used >= 2 && out.length < limit - 4) continue;
-    seenIds.add(t.id);
-    seenVariants.add(variantKey);
-    perArtist.set(artNorm, used + 1);
-    out.push(t);
-    if (out.length >= limit) break;
-  }
-  const reasonLabel = seedArtists.length > 0 ? `Para ti seg\xFAn ${seedArtists.slice(0, 2).join(" & ")}` : seedGenres.length > 0 ? `Mix ${seedGenres[0]} para ti` : primarySeed ? `Porque escuchaste ${primarySeed.artist}` : "Descubrimiento Riffan";
-  return {
-    tracks: out,
-    seedArtists,
-    seedGenres,
-    reasonLabel
-  };
-}
-async function generateSeedRadioMix(params) {
-  const limit = Math.min(35, Math.max(12, Number(params.limit || 25)));
-  const seedArtist = extractPrimaryArtist(params.artist || "") || String(params.artist || "").trim();
-  const baseTitle = String(params.title || "").trim();
-  if (!seedArtist && !baseTitle && params.genre) {
-    const res = await searchMusicCatalog(params.genre, "track");
-    return {
-      radioName: `Radio ${params.genre}`,
-      seedArtist: params.genre,
-      genreName: params.genre,
-      tracks: (res.tracks || []).slice(0, limit)
-    };
-  }
-  const rel = await getRelatedGenreTracks({
-    trackId: params.trackId,
-    title: baseTitle || seedArtist,
-    artist: seedArtist || baseTitle,
-    excludeIds: params.excludeIds,
-    limit
-  });
-  return {
-    radioName: `Radio: ${seedArtist || baseTitle || rel.genreName}`,
-    seedArtist: rel.seedArtist || seedArtist,
-    genreName: rel.genreName,
-    tracks: rel.tracks
-  };
-}
-async function generateAiMoodPlaylist(params) {
-  const cleanPrompt = String(params.prompt || "").trim().slice(0, 180);
-  const limit = Math.min(30, Math.max(8, Number(params.limit || 20)));
-  if (!cleanPrompt) {
-    return { title: "Mix R\xE1pido", description: "\xC9xitos del momento", queries: ["top hits"], tracks: [], aiPowered: false };
-  }
-  let playlistTitle = `Mix: ${cleanPrompt.slice(0, 36)}`;
-  let playlistDesc = `Playlist generada para "${cleanPrompt}"`;
-  let searchQueries = [cleanPrompt];
-  let aiPowered = false;
-  if (hasAnyFreeCascadeProvider()) {
-    try {
-      const cascadeResp = await cineStudioFreeCascadeChat({
-        messages: [
-          {
-            role: "system",
-            content: 'Eres curador musical experto. Responde SOLO JSON estricto sin markdown con: {"title":"Nombre corto playlist (max 32 chars)","description":"Descripci\xF3n 1 frase","queries":["artista o subg\xE9nero 1","canci\xF3n o artista 2","artista o subg\xE9nero 3","canci\xF3n o artista 4","estilo musical 5"]}. Usa consultas reales para buscar m\xFAsica en Spotify/Deezer/YouTube Music.'
-          },
-          { role: "user", content: `Mood/contexto: "${cleanPrompt}"` }
-        ],
-        maxTokens: 450,
-        timeoutMs: 12e3
-      });
-      const raw = cascadeResp.text.replace(/^```(?:json)?\s*/i, "").replace(/```$/i, "").trim();
-      const jsonStr = raw.match(/\{[\s\S]*\}/)?.[0] || raw;
-      const parsed = JSON.parse(jsonStr);
-      if (Array.isArray(parsed?.queries) && parsed.queries.length > 0) {
-        searchQueries = parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 5);
-        if (parsed.title) playlistTitle = String(parsed.title).trim().slice(0, 48);
-        if (parsed.description) playlistDesc = String(parsed.description).trim().slice(0, 120);
-        aiPowered = true;
-      }
-    } catch {
-    }
-  }
-  if (!aiPowered) {
-    const {
-      createGeminiClientSafe: createGeminiClientSafe2,
-      markGeminiKeyUnavailableIfAuthError: markGeminiKeyUnavailableIfAuthError2
-    } = await Promise.resolve().then(() => (init_geminiKeyState(), geminiKeyState_exports));
-    const ai = params.apiKey ? new (await import("@google/genai")).GoogleGenAI({
-      apiKey: params.apiKey,
-      httpOptions: { headers: { "User-Agent": "riffantv-server" } }
-    }) : createGeminiClientSafe2();
-    if (ai) {
-      try {
-        const response = await ai.models.generateContent({
-          model: "gemini-3.1-flash-lite",
-          contents: `Eres curador musical experto. Para el mood/contexto: "${cleanPrompt}", responde SOLO JSON estricto con: {"title":"Nombre corto playlist (max 32 chars)","description":"Descripci\xF3n 1 frase","queries":["artista o subg\xE9nero 1","canci\xF3n o artista 2","artista o subg\xE9nero 3","canci\xF3n o artista 4","estilo musical 5"]}. Usa consultas concretas reales para buscar m\xFAsica en Spotify/Deezer/YouTube Music.`,
-          config: { responseMimeType: "application/json", temperature: 0.5 }
-        });
-        const raw = String(response.text || "").replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed?.queries) && parsed.queries.length > 0) {
-          searchQueries = parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 5);
-          if (parsed.title) playlistTitle = String(parsed.title).trim().slice(0, 48);
-          if (parsed.description) playlistDesc = String(parsed.description).trim().slice(0, 120);
-          aiPowered = true;
-        }
-      } catch (err) {
-        markGeminiKeyUnavailableIfAuthError2(err, "music_ai_mix");
-      }
-    }
-  }
-  if (!aiPowered && searchQueries.length === 1) {
-    const low = cleanPrompt.toLowerCase();
-    if (/gym|entreno|correr|running|workout|cardio/.test(low)) {
-      searchQueries = ["Feid Bad Bunny gym hits", "Eminem Daft Punk workout", "electronic techno workout"];
-    } else if (/lluvia|triste|noche|melancol|relax|estudiar|chill/.test(low)) {
-      searchQueries = ["lofi chill beats", "Billie Eilish Frank Ocean", "acustico indie noche"];
-    } else if (/fiesta|coche|verano|playa|perreo|disco/.test(low)) {
-      searchQueries = ["Karol G Quevedo reggaeton hits", "Bad Bunny Rauw Alejandro", "latin party 2025"];
-    }
-  }
-  const settled = await Promise.allSettled(
-    searchQueries.slice(0, 5).map((q) => searchMusicCatalog(q, "track"))
-  );
-  const pools = [];
-  for (const r of settled) {
-    if (r.status === "fulfilled" && Array.isArray(r.value?.tracks)) {
-      pools.push(r.value.tracks);
-    }
-  }
-  const tracks = interleaveUniqueTracks(pools, limit);
-  return {
-    title: playlistTitle,
-    description: playlistDesc,
-    queries: searchQueries,
-    tracks,
-    aiPowered
-  };
-}
-var providerTelemetry, audiusHostCache, homeCache3, searchCache2, entityCache, lyricsCache, playbackCache, radioCache, inFlightPlaybackResolves, scClientIdCache, GENRE_COLOR_MAP, GENRE_COLORS_FALLBACK, scWarmPromise, SC_BACKUP_CLIENT_IDS, CJK_CHAR_RE, GENERIC_ARTIST_NAMES, VARIANT_MODIFIER_RE, VERSION_INTENT_TOKENS, COUNTRY_RADIO_GROUPS, CURATED_FALLBACK_RADIOS;
-var init_riffanMusicService = __esm({
-  "server/services/riffanMusicService.ts"() {
-    init_lruCache2();
-    init_logger();
-    init_desEcb();
-    init_cineStudioFallbackAi();
-    init_musicPlatformSync();
-    providerTelemetry = /* @__PURE__ */ new Map();
-    audiusHostCache = null;
-    homeCache3 = new LruTtlCache(8, 12 * 60 * 1e3);
-    searchCache2 = new LruTtlCache(120, 8 * 60 * 1e3);
-    entityCache = new LruTtlCache(160, 15 * 60 * 1e3);
-    lyricsCache = new LruTtlCache(250, 60 * 60 * 1e3);
-    playbackCache = new LruTtlCache(300, 12 * 60 * 1e3);
-    radioCache = new LruTtlCache(12, 20 * 60 * 1e3);
-    inFlightPlaybackResolves = /* @__PURE__ */ new Map();
-    scClientIdCache = null;
-    GENRE_COLOR_MAP = {
-      Pop: "#E11D48",
-      "Rap/Hip Hop": "#D97706",
-      Rock: "#B91C1C",
-      Dance: "#2563EB",
-      "R&B": "#BE185D",
-      Alternative: "#4F46E5",
-      Electro: "#0F766E",
-      Latin: "#EA580C",
-      Reggaeton: "#9333EA",
-      Flamenco: "#9F1239",
-      Jazz: "#1E3A8A",
-      Classical: "#78350F",
-      Soul: "#86198F",
-      Metal: "#3F3F46",
-      Folk: "#0369A1",
-      "Films/Games": "#4338CA",
-      Blues: "#1D4ED8",
-      Reggae: "#15803D",
-      Country: "#B45309",
-      Kids: "#0D9488"
-    };
-    GENRE_COLORS_FALLBACK = [
-      "#E11D48",
-      "#EA580C",
-      "#2563EB",
-      "#D97706",
-      "#9333EA",
-      "#B91C1C",
-      "#0F766E",
-      "#1E3A8A",
-      "#BE185D",
-      "#4F46E5"
-    ];
-    scWarmPromise = null;
-    SC_BACKUP_CLIENT_IDS = [
-      "iZIs9mchVcX5lhVRyQGGAYlNPVldzAoX",
-      "a3e059563d7fd3372b49b37f00a00bcf"
-    ];
-    CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
-    GENERIC_ARTIST_NAMES = /* @__PURE__ */ new Set(["varios", "various artists", "artistas varios", "artista", "unknown", "va"]);
-    VARIANT_MODIFIER_RE = /\b(remix|bootleg|flip|mashup|megamix|sped up|slowed|reverb|nightcore|karaoke|instrumental|tribute|cover version|cover|piano cover|guitar cover|8d|8-bit|midi|lofi|lo-fi|parody|parodia|acapella|a capella|acoustic|acustico|acústico|live|en vivo|en directo|type beat|beat|snippet|preview|teaser|trailer|demo|leak|loop|chipmunk|bass boosted|earrape|orchestral|symphony|ringtone|reaction|interview|podcast|tutorial|1 hour|10 hours|pitched)\b/i;
-    VERSION_INTENT_TOKENS = [
-      "remix",
-      "live",
-      "en vivo",
-      "en directo",
-      "acoustic",
-      "acustico",
-      "instrumental",
-      "sped up",
-      "slowed",
-      "nightcore",
-      "radio edit",
-      "extended",
-      "remastered",
-      "deluxe",
-      "version",
-      "part 2",
-      "pt 2"
-    ];
-    COUNTRY_RADIO_GROUPS = {
-      BE: ["BE"],
-      MA: ["MA"],
-      RU: ["RU"],
-      RO: ["RO"],
-      CN: ["CN", "HK", "TW"],
-      US: ["US"],
-      FR: ["FR"],
-      ES: ["ES"],
-      ARAB: ["EG", "AE", "SA", "LB", "TN", "DZ"],
-      AFRICA: ["NG", "ZA", "KE", "GH", "SN", "CI", "MA"],
-      LATIN: ["MX", "CO", "AR", "BR", "CL", "PR"]
-    };
-    CURATED_FALLBACK_RADIOS = {
-      BE: [
-        { id: "cur-be-1", name: "Classic 21 (RTBF)", country: "BE", tags: ["Rock", "Belgique", "Classics"], favicon: "", streamUrl: "https://radios.rtbf.be/classic21-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-be-2", name: "La Premi\xE8re (RTBF)", country: "BE", tags: ["Belgique", "Culture", "FR"], favicon: "", streamUrl: "https://radios.rtbf.be/lapremiere-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-be-3", name: "VivaCit\xE9 Bruxelles (RTBF)", country: "BE", tags: ["Bruxelles", "Pop", "Hits"], favicon: "", streamUrl: "https://radios.rtbf.be/vivabxl-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-be-4", name: "Tipik (RTBF)", country: "BE", tags: ["Pop", "Urbano", "Electronic"], favicon: "", streamUrl: "https://radios.rtbf.be/pure-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-be-5", name: "Studio Brussel (VRT)", country: "BE", tags: ["Alternative", "Electronic", "Indie"], favicon: "", streamUrl: "https://icecast.vrtcdn.be/stubru-high.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-be-6", name: "MNM (VRT)", country: "BE", tags: ["Pop", "Hits", "Vlaanderen"], favicon: "", streamUrl: "https://icecast.vrtcdn.be/mnm-high.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-be-7", name: "NRJ Belgique", country: "BE", tags: ["Hit Music", "Dance", "Urbano"], favicon: "", streamUrl: "https://streamingp.shoutcast.com/NRJ-BE", bitrate: 128, codec: "MP3" },
-        { id: "cur-be-8", name: "Nostalgie Belgique", country: "BE", tags: ["Classics", "80s", "90s"], favicon: "", streamUrl: "https://streamingp.shoutcast.com/NostalgieBE", bitrate: 128, codec: "MP3" }
-      ],
-      ES: [
-        { id: "cur-es-1", name: "LOS40 Espa\xF1a", country: "ES", tags: ["Pop", "Hits"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-es-2", name: "LOS40 Urban", country: "ES", tags: ["Urbano", "Reggaeton"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40_URBAN.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-es-3", name: "Cadena 100", country: "ES", tags: ["Pop", "Rock"], favicon: "", streamUrl: "https://cadena100-cope-rrcast.flumotion.com/cope/cadena100.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-es-4", name: "RockFM Espa\xF1a", country: "ES", tags: ["Rock", "Classics"], favicon: "", streamUrl: "https://rockfm-cope-rrcast.flumotion.com/cope/rockfm.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-es-5", name: "FlaixFM Barcelona", country: "ES", tags: ["Electronic", "Dance"], favicon: "", streamUrl: "https://nodo05-cloud01.streaming-pro.com:8005/flaixfm.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-es-6", name: "Radio Ol\xE9", country: "ES", tags: ["Flamenco", "Espa\xF1ol"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIOLE.mp3", bitrate: 128, codec: "MP3" }
-      ],
-      MA: [
-        { id: "cur-ma-1", name: "Hit Radio Maroc", country: "MA", tags: ["Marruecos", "Pop", "Urbano"], favicon: "", streamUrl: "https://hitradio-maroc.ice.infomaniak.ch/hitradio-maroc-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ma-2", name: "Hit Radio Mgharba", country: "MA", tags: ["Marruecos", "Rap", "Chaabi"], favicon: "", streamUrl: "https://mgharba.ice.infomaniak.ch/mgharba-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ma-3", name: "Hit Radio R&B", country: "MA", tags: ["R&B", "Hip Hop"], favicon: "", streamUrl: "https://hr-rnb.ice.infomaniak.ch/hr-rnb-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ma-4", name: "Radio Mars", country: "MA", tags: ["Marruecos", "Music"], favicon: "", streamUrl: "https://radiomars.ice.infomaniak.ch/radiomars-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ma-5", name: "Aswat FM", country: "MA", tags: ["Marruecos", "Arabic"], favicon: "", streamUrl: "https://aswat.ice.infomaniak.ch/aswat-high.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ma-6", name: "Chada FM Casablanca", country: "MA", tags: ["Marruecos", "Chaabi"], favicon: "", streamUrl: "https://chadafm.ice.infomaniak.ch/chadafm-high.mp3", bitrate: 128, codec: "MP3" }
-      ],
-      ARAB: [
-        { id: "cur-ar-1", name: "Nogoum FM 100.6", country: "EG", tags: ["Arabic", "Pop"], favicon: "", streamUrl: "https://audio.nrpstream.com/listen/nogoumfm/radio.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ar-2", name: "Nile FM 104.2", country: "EG", tags: ["Egypt", "Hits"], favicon: "", streamUrl: "https://audio.nrpstream.com/listen/nilefm/radio.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ar-3", name: "Monte Carlo Doualiya", country: "FR", tags: ["Arabic", "World"], favicon: "", streamUrl: "https://montecarlodoualiya128k.ice.infomaniak.ch/mc-doualiya.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-ar-4", name: "Radio Orient", country: "LB", tags: ["Arabic", "Classic"], favicon: "", streamUrl: "https://n01.rcs.revma.com/75g2k667k5zuv", bitrate: 128, codec: "MP3" }
-      ],
-      AFRICA: [
-        { id: "cur-af-1", name: "Afrobeats FM", country: "NG", tags: ["Afrobeats", "Nigeria"], favicon: "", streamUrl: "https://stream.zeno.fm/0r0xa792kwzuv", bitrate: 128, codec: "MP3" },
-        { id: "cur-af-2", name: "Hit Radio 100% Africa", country: "CI", tags: ["Africa", "Amapiano"], favicon: "", streamUrl: "https://africa.ice.infomaniak.ch/africa-128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-af-3", name: "RFI Musique", country: "FR", tags: ["Afro", "Rumba"], favicon: "", streamUrl: "https://rfimonde64k.ice.infomaniak.ch/rfimonde-64k.mp3", bitrate: 64, codec: "MP3" }
-      ],
-      RU: [
-        { id: "cur-ru-1", name: "Europa Plus Russia", country: "RU", tags: ["Pop", "Russia"], favicon: "", streamUrl: "https://ep256.hostingradio.ru:8052/europaplus256.mp3", bitrate: 256, codec: "MP3" },
-        { id: "cur-ru-2", name: "Radio Record Dance", country: "RU", tags: ["Dance", "Russian"], favicon: "", streamUrl: "https://radiorecord.hostingradio.ru/rr_main96.aacp", bitrate: 96, codec: "AAC" },
-        { id: "cur-ru-3", name: "Russian Mix Record", country: "RU", tags: ["Russian", "Hits"], favicon: "", streamUrl: "https://radiorecord.hostingradio.ru/rus96.aacp", bitrate: 96, codec: "AAC" },
-        { id: "cur-ru-4", name: "DFM Moscow", country: "RU", tags: ["Electronic", "Pop"], favicon: "", streamUrl: "https://dfm.hostingradio.ru/dfm96.aacp", bitrate: 96, codec: "AAC" }
-      ],
-      RO: [
-        { id: "cur-ro-1", name: "Kiss FM Romania", country: "RO", tags: ["Pop", "Romania"], favicon: "", streamUrl: "https://live.kissfm.ro/kissfm.aacp", bitrate: 80, codec: "AAC" },
-        { id: "cur-ro-2", name: "Magic FM Romania", country: "RO", tags: ["Soft Pop", "Classics"], favicon: "", streamUrl: "https://live.magicfm.ro/magicfm.aacp", bitrate: 80, codec: "AAC" },
-        { id: "cur-ro-3", name: "Rock FM Romania", country: "RO", tags: ["Rock", "Romania"], favicon: "", streamUrl: "https://live.rockfm.ro/rockfm.aacp", bitrate: 80, codec: "AAC" }
-      ],
-      CN: [
-        { id: "cur-cn-1", name: "Asia Hitz China", country: "CN", tags: ["C-Pop", "Mandopop"], favicon: "", streamUrl: "https://stream.zeno.fm/49y7s033h2zuv", bitrate: 128, codec: "MP3" },
-        { id: "cur-cn-2", name: "Lofi Focus Radio", country: "INTL", tags: ["Lo-Fi", "Chill"], favicon: "", streamUrl: "https://streams.ilovemusic.de/iloveradio17.mp3", bitrate: 192, codec: "MP3" }
-      ],
-      US: [
-        { id: "cur-us-1", name: "KEXP 90.3 Seattle", country: "US", tags: ["Indie", "Alternative"], favicon: "", streamUrl: "https://kexp-mp3-128.streamguys1.com/kexp128.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-us-2", name: "SomaFM Groove Salad", country: "US", tags: ["Chill", "Ambient"], favicon: "", streamUrl: "https://ice1.somafm.com/groovesalad-128-mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-us-3", name: "SomaFM Beat Blender", country: "US", tags: ["Electronic", "Downtempo"], favicon: "", streamUrl: "https://ice1.somafm.com/beatblender-128-mp3", bitrate: 128, codec: "MP3" }
-      ],
-      LATIN: [
-        { id: "cur-la-1", name: "Los40 Colombia", country: "CO", tags: ["Latino", "Urbano"], favicon: "", streamUrl: "https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40_COLOMBIA.mp3", bitrate: 128, codec: "MP3" },
-        { id: "cur-la-2", name: "Salsa Mexico Radio", country: "MX", tags: ["Salsa", "Tropical"], favicon: "", streamUrl: "https://stream.zeno.fm/0c8m7p4r2zuv", bitrate: 128, codec: "MP3" }
-      ]
-    };
-  }
-});
-
-// server/services/musicOAuthImporter.ts
-import crypto46 from "crypto";
-function generatePkcePair() {
-  const codeVerifier = crypto46.randomBytes(48).toString("base64url");
-  const codeChallenge = crypto46.createHash("sha256").update(codeVerifier).digest("base64url");
-  return { codeVerifier, codeChallenge };
-}
-function pruneExpiredMaps() {
-  const now = Date.now();
-  for (const [k, v] of spotifyPendingStates.entries()) {
-    if (now - v.createdAt > STATE_TTL_MS) spotifyPendingStates.delete(k);
-  }
-  for (const [k, v] of spotifySessions.entries()) {
-    if (now - v.createdAt > SESSION_TTL_MS) spotifySessions.delete(k);
-  }
-  while (spotifyPendingStates.size > MAX_OAUTH_MAP_ENTRIES) {
-    const oldestKey = spotifyPendingStates.keys().next().value;
-    if (!oldestKey) break;
-    spotifyPendingStates.delete(oldestKey);
-  }
-  while (spotifySessions.size > MAX_OAUTH_MAP_ENTRIES) {
-    const oldestKey = spotifySessions.keys().next().value;
-    if (!oldestKey) break;
-    spotifySessions.delete(oldestKey);
-  }
-}
-function isTrustedAppOrigin(rawOrigin) {
-  const clean = String(rawOrigin || "").trim().replace(/\/+$/, "");
-  if (!clean) return false;
-  try {
-    const u = new URL(clean);
-    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
-    const host = u.hostname.toLowerCase();
-    for (const configured of [ENV.publicBaseUrl, ENV.appUrl]) {
-      if (!configured) continue;
-      try {
-        if (new URL(configured).origin === u.origin) return true;
-      } catch {
-      }
-    }
-    if (host === "localhost" || host === "127.0.0.1" || ENV.publicDomain && host === ENV.publicDomain.toLowerCase() || u.protocol === "https:" && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host)) {
-      return true;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-function resolveSpotifyBaseOrigin(requestedOrigin) {
-  const candidate = String(requestedOrigin || "").trim().replace(/\/+$/, "");
-  if (candidate && isTrustedAppOrigin(candidate)) {
-    return candidate;
-  }
-  if (ENV.publicBaseUrl) {
-    return ENV.publicBaseUrl;
-  }
-  if (ENV.appUrl) {
-    return ENV.appUrl;
-  }
-  return `http://127.0.0.1:${ENV.port}`;
-}
-function getSpotifyOAuthStatus(requestedOrigin) {
-  const configured = Boolean(ENV.spotifyClientId);
-  const pkceMode = Boolean(ENV.spotifyClientId && !ENV.spotifyClientSecret);
-  const baseOrigin = resolveSpotifyBaseOrigin(requestedOrigin);
-  const activeCallbackUrl = `${baseOrigin}${SPOTIFY_CALLBACK_PATH}`;
-  const devCallbackUrl = ENV.appUrl ? `${ENV.appUrl}${SPOTIFY_CALLBACK_PATH}` : activeCallbackUrl;
-  return {
-    configured,
-    pkceMode,
-    activeCallbackUrl,
-    devCallbackUrl,
-    scopes: SPOTIFY_OAUTH_SCOPES.split(" ")
-  };
-}
-function createSpotifyAuthorizeUrl(requestedOrigin) {
-  pruneExpiredMaps();
-  if (!ENV.spotifyClientId) {
-    return {
-      ok: false,
-      error: "SPOTIFY_CLIENT_ID no est\xE1 configurado en el servidor (soportado con PKCE al estilo Exportify sin secreto)."
-    };
-  }
-  const openerOrigin = resolveSpotifyBaseOrigin(requestedOrigin);
-  const redirectOrigin = ENV.appUrl || openerOrigin;
-  const redirectUri = `${redirectOrigin}${SPOTIFY_CALLBACK_PATH}`;
-  const state2 = crypto46.randomBytes(24).toString("hex");
-  const { codeVerifier, codeChallenge } = generatePkcePair();
-  spotifyPendingStates.set(state2, {
-    redirectUri,
-    openerOrigin,
-    codeVerifier,
-    createdAt: Date.now()
-  });
-  const params = new URLSearchParams({
-    client_id: ENV.spotifyClientId,
-    response_type: "code",
-    redirect_uri: redirectUri,
-    scope: SPOTIFY_OAUTH_SCOPES,
-    state: state2,
-    code_challenge_method: "S256",
-    code_challenge: codeChallenge,
-    show_dialog: "true"
-  });
-  return {
-    ok: true,
-    url: `https://accounts.spotify.com/authorize?${params.toString()}`
-  };
-}
-async function handleSpotifyOAuthCallback(params) {
-  pruneExpiredMaps();
-  const stateKey = String(params.state || "").trim();
-  const pending = stateKey ? spotifyPendingStates.get(stateKey) : void 0;
-  if (stateKey) spotifyPendingStates.delete(stateKey);
-  const openerOrigin = pending?.openerOrigin || resolveSpotifyBaseOrigin();
-  if (params.error) {
-    return {
-      ok: false,
-      openerOrigin,
-      error: params.error === "access_denied" ? "Has cancelado el acceso en Spotify." : `Spotify OAuth error: ${params.error}`
-    };
-  }
-  if (!pending || !params.code) {
-    return {
-      ok: false,
-      openerOrigin,
-      error: "Sesi\xF3n OAuth expirada o inv\xE1lida. Vuelve a intentarlo."
-    };
-  }
-  if (!ENV.spotifyClientId) {
-    return {
-      ok: false,
-      openerOrigin,
-      error: "Falta SPOTIFY_CLIENT_ID en el servidor."
-    };
-  }
-  try {
-    const body = new URLSearchParams({
-      grant_type: "authorization_code",
-      code: String(params.code),
-      redirect_uri: pending.redirectUri,
-      client_id: ENV.spotifyClientId
-    });
-    if (pending.codeVerifier) {
-      body.set("code_verifier", pending.codeVerifier);
-    }
-    const headers = {
-      "Content-Type": "application/x-www-form-urlencoded"
-    };
-    if (ENV.spotifyClientSecret) {
-      const basicAuth = Buffer.from(
-        `${ENV.spotifyClientId}:${ENV.spotifyClientSecret}`
-      ).toString("base64");
-      headers.Authorization = `Basic ${basicAuth}`;
-    }
-    const tokenRes = await fetch("https://accounts.spotify.com/api/token", {
-      method: "POST",
-      headers,
-      body: body.toString(),
-      signal: AbortSignal.timeout(8e3)
-    });
-    const tokenJson = await tokenRes.json().catch(() => null);
-    if (!tokenRes.ok || !tokenJson?.access_token) {
-      return {
-        ok: false,
-        openerOrigin,
-        error: tokenJson?.error_description || tokenJson?.error || "Spotify rechaz\xF3 el intercambio de token PKCE."
-      };
-    }
-    const sessionToken = crypto46.randomBytes(32).toString("hex");
-    spotifySessions.set(sessionToken, {
-      accessToken: tokenJson.access_token,
-      createdAt: Date.now()
-    });
-    return {
-      ok: true,
-      sessionToken,
-      openerOrigin
-    };
-  } catch {
-    return {
-      ok: false,
-      openerOrigin,
-      error: "Error de red conectando con Spotify."
-    };
-  }
-}
-async function fetchJsonWithBearer(url, accessToken, timeoutMs = 8e3) {
-  try {
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: "application/json"
-      },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-function normalizeSpotifyGenreLabel(raw) {
-  const s = String(raw || "").trim();
-  if (!s) return "";
-  return s.split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-}
-function mapSpotifyRawTrack(raw, fallbackAlbum = "Spotify") {
-  if (!raw || !raw.name || raw.is_local) return null;
-  const title = String(raw.name || "").trim();
-  if (!title) return null;
-  const artistsArr = Array.isArray(raw.artists) ? raw.artists : [];
-  const artistName = artistsArr.map((a) => String(a?.name || "").trim()).filter(Boolean).join(", ") || "Spotify Artist";
-  const primaryArtist = String(artistsArr[0]?.name || artistName.split(",")[0] || "").trim();
-  const images = Array.isArray(raw.album?.images) ? raw.album.images : [];
-  const coverXl = String(images[0]?.url || "");
-  const cover = String(images[1]?.url || images[0]?.url || "");
-  const spId = String(raw.id || `${primaryArtist}-${title}`);
-  return {
-    id: `sp-${spId}`,
-    title,
-    artist: {
-      id: `sp-art-${String(artistsArr[0]?.id || encodeURIComponent(primaryArtist.toLowerCase()))}`,
-      name: artistName,
-      picture: cover
-    },
-    album: {
-      id: `sp-alb-${String(raw.album?.id || encodeURIComponent(fallbackAlbum.toLowerCase()))}`,
-      title: String(raw.album?.name || fallbackAlbum),
-      cover,
-      coverXl: coverXl || cover
-    },
-    durationSec: Math.max(30, Math.round(Number(raw.duration_ms || 195e3) / 1e3)),
-    explicit: Boolean(raw.explicit),
-    previewUrl: raw.preview_url ? String(raw.preview_url) : void 0,
-    isrc: raw.external_ids?.isrc ? String(raw.external_ids.isrc) : void 0,
-    source: "spotify",
-    spotifyId: raw.id ? String(raw.id) : void 0
-  };
-}
-async function fetchSpotifyPaginatedItems(initialUrl, accessToken, maxItems = 250) {
-  const out = [];
-  let nextUrl = initialUrl;
-  let pages = 0;
-  while (nextUrl && out.length < maxItems && pages < 5) {
-    pages++;
-    const page = await fetchJsonWithBearer(nextUrl, accessToken, 7e3);
-    if (!page || !Array.isArray(page.items) || page.items.length === 0) break;
-    out.push(...page.items);
-    nextUrl = page.next ? String(page.next) : null;
-  }
-  return out.slice(0, maxItems);
-}
-async function importFullSpotifyAccount(sessionTokenOrAccessToken) {
-  pruneExpiredMaps();
-  const cleanSession = String(sessionTokenOrAccessToken || "").trim();
-  const session = cleanSession ? spotifySessions.get(cleanSession) : void 0;
-  const directBearer = cleanSession.startsWith("sp-direct:") ? cleanSession.slice("sp-direct:".length).trim() : "";
-  const token2 = session?.accessToken || directBearer;
-  if (!token2) {
-    return {
-      ok: false,
-      provider: "spotify",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "Tu sesi\xF3n de Spotify ha expirado. Vuelve a iniciar sesi\xF3n."
-    };
-  }
-  const [me, topArtistsMed, topArtistsShort, topTracks, savedItems, followed, recentlyPlayed, playlistItems] = await Promise.all([
-    fetchJsonWithBearer("https://api.spotify.com/v1/me", token2),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/top/artists?time_range=medium_term&limit=35", token2),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/top/artists?time_range=short_term&limit=25", token2),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/top/tracks?time_range=medium_term&limit=50", token2),
-    fetchSpotifyPaginatedItems("https://api.spotify.com/v1/me/tracks?limit=50", token2, 250),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/following?type=artist&limit=50", token2),
-    fetchJsonWithBearer("https://api.spotify.com/v1/me/recently-played?limit=40", token2),
-    fetchSpotifyPaginatedItems("https://api.spotify.com/v1/me/playlists?limit=50", token2, 25)
-  ]);
-  if (!me && savedItems.length === 0 && !topArtistsMed) {
-    return {
-      ok: false,
-      provider: "spotify",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "Spotify no devolvi\xF3 datos de la cuenta (token inv\xE1lido o sin permisos)."
-    };
-  }
-  const accountLabel = String(me?.display_name || me?.id || "Spotify Account").trim();
-  const artistScores = /* @__PURE__ */ new Map();
-  const genreScores = /* @__PURE__ */ new Map();
-  const discoveredArtistIds = /* @__PURE__ */ new Set();
-  const registerArtists = (items, weight) => {
-    for (const a of items || []) {
-      const name = String(a?.name || "").trim();
-      if (name) artistScores.set(name, (artistScores.get(name) || 0) + weight);
-      if (a?.id) discoveredArtistIds.add(String(a.id));
-      const genres = Array.isArray(a?.genres) ? a.genres : [];
-      for (const g of genres) {
-        const cleanG = normalizeSpotifyGenreLabel(g);
-        if (cleanG) genreScores.set(cleanG, (genreScores.get(cleanG) || 0) + weight);
-      }
-    }
-  };
-  registerArtists(topArtistsShort?.items || [], 4);
-  registerArtists(topArtistsMed?.items || [], 3);
-  registerArtists(followed?.artists?.items || [], 2);
-  const likedTracksRaw = [];
-  const seenLiked = /* @__PURE__ */ new Set();
-  const pushLiked = (tr, rawTrack, boostArtist = false) => {
-    if (!tr) return;
-    const key = `${tr.artist.name.toLowerCase()}|${tr.title.toLowerCase()}`;
-    if (seenLiked.has(key)) return;
-    seenLiked.add(key);
-    likedTracksRaw.push(tr);
-    if (Array.isArray(rawTrack?.artists)) {
-      for (const a of rawTrack.artists) {
-        if (a?.id && discoveredArtistIds.size < 50) discoveredArtistIds.add(String(a.id));
-      }
-    }
-    if (boostArtist) {
-      const art = tr.artist.name.split(",")[0].trim();
-      if (art) artistScores.set(art, (artistScores.get(art) || 0) + 1);
-    }
-  };
-  for (const item of savedItems) {
-    pushLiked(mapSpotifyRawTrack(item?.track, "Tus Me Gusta"), item?.track, true);
-  }
-  for (const item of topTracks?.items || []) {
-    pushLiked(mapSpotifyRawTrack(item, "Top Spotify"), item, true);
-  }
-  for (const item of recentlyPlayed?.items || []) {
-    pushLiked(mapSpotifyRawTrack(item?.track, "Recientes"), item?.track, true);
-  }
-  const rawPlaylistItems = playlistItems.filter((p) => p?.id && Number(p?.tracks?.total || 0) > 0).slice(0, 16);
-  const playlists = [];
-  await Promise.all(
-    rawPlaylistItems.map(async (pl) => {
-      const plEntries = await fetchSpotifyPaginatedItems(
-        `https://api.spotify.com/v1/playlists/${encodeURIComponent(String(pl.id))}/tracks?limit=100`,
-        token2,
-        200
-      );
-      const mappedTracks = [];
-      const seenPl = /* @__PURE__ */ new Set();
-      for (const entry of plEntries) {
-        const t = mapSpotifyRawTrack(entry?.track, String(pl.name || "Spotify"));
-        if (t && !seenPl.has(t.id)) {
-          seenPl.add(t.id);
-          mappedTracks.push(t);
-          const art = t.artist.name.split(",")[0].trim();
-          if (art) artistScores.set(art, (artistScores.get(art) || 0) + 0.5);
-        }
-      }
-      if (mappedTracks.length > 0) {
-        playlists.push({
-          id: `sp-pl-${pl.id}`,
-          name: String(pl.name || "Playlist Spotify").trim(),
-          description: `Spotify \xB7 ${mappedTracks.length} canciones`,
-          cover: String(pl.images?.[0]?.url || mappedTracks[0]?.album.cover || ""),
-          tracks: mappedTracks
-        });
-      }
-    })
-  );
-  if (genreScores.size < 4 && discoveredArtistIds.size > 0) {
-    const idBatch = Array.from(discoveredArtistIds).slice(0, 50).join(",");
-    const batchArtists = await fetchJsonWithBearer(
-      `https://api.spotify.com/v1/artists?ids=${encodeURIComponent(idBatch)}`,
-      token2
-    );
-    if (Array.isArray(batchArtists?.artists)) {
-      registerArtists(batchArtists.artists, 1.5);
-    }
-  }
-  const needMatch = likedTracksRaw.filter((t) => !t.album.cover).slice(0, 35);
-  if (needMatch.length > 0) {
-    const matched = await matchImportedTracksBatch(
-      needMatch.map((t) => ({
-        title: t.title,
-        artist: t.artist.name,
-        album: t.album.title,
-        durationSec: t.durationSec,
-        spotifyId: t.spotifyId,
-        isrc: t.isrc
-      }))
-    );
-    const matchedByIdx = /* @__PURE__ */ new Map();
-    matched.forEach((m, i) => matchedByIdx.set(i, m));
-    needMatch.forEach((orig, i) => {
-      const m = matchedByIdx.get(i);
-      if (m) {
-        if (!orig.previewUrl && m.previewUrl) orig.previewUrl = m.previewUrl;
-        if (!orig.album.cover && m.album.cover) orig.album.cover = m.album.cover;
-        if (!orig.album.coverXl && m.album.coverXl) orig.album.coverXl = m.album.coverXl;
-      }
-    });
-  }
-  const favoriteArtists = Array.from(artistScores.entries()).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name]) => name);
-  const favoriteGenres = Array.from(genreScores.entries()).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name]) => name);
-  const totalTracksImported = likedTracksRaw.length + playlists.reduce((acc, p) => acc + p.tracks.length, 0);
-  return {
-    ok: true,
-    provider: "spotify",
-    accountLabel,
-    likedTracks: likedTracksRaw.slice(0, 250),
-    playlists,
-    favoriteArtists,
-    favoriteGenres,
-    totalTracksImported
-  };
-}
-function parseYoutubeArtistAndTitle(rawTitle, channelTitle) {
-  let cleanChannel = String(channelTitle || "").replace(/\s*-\s*Topic$/i, "").replace(/\s*VEVO$/i, "").replace(/\s*Official$/i, "").trim();
-  let cleanTitle = String(rawTitle || "").replace(YT_NOISE_TAGS_RE, "").replace(/\s{2,}/g, " ").trim();
-  const sepMatch = cleanTitle.match(/^(.{2,42}?)\s+[-–—|:]\s+(.{2,})$/);
-  if (sepMatch) {
-    const left = sepMatch[1].trim();
-    const right = sepMatch[2].trim();
-    if (!/^(official|video|audio|music|feat|ft)\b/i.test(left)) {
-      return { artist: left, title: right };
-    }
-  }
-  return {
-    artist: cleanChannel || "YouTube Music",
-    title: cleanTitle || rawTitle
-  };
-}
-async function inferGenresFromTopArtists(artists) {
-  const top = artists.slice(0, 8);
-  const genreCounts = /* @__PURE__ */ new Map();
-  await Promise.allSettled(
-    top.map(async (name) => {
-      const res = await fetch(
-        `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=1`,
-        { signal: AbortSignal.timeout(3e3) }
-      ).then((r) => r.ok ? r.json() : null).catch(() => null);
-      const artistId = res?.data?.[0]?.id;
-      if (!artistId) return;
-      const albumsRes = await fetch(
-        `https://api.deezer.com/artist/${encodeURIComponent(String(artistId))}/albums?limit=1`,
-        { signal: AbortSignal.timeout(3e3) }
-      ).then((r) => r.ok ? r.json() : null).catch(() => null);
-      const albumId = albumsRes?.data?.[0]?.id;
-      if (!albumId) return;
-      const albumDetail = await fetch(
-        `https://api.deezer.com/album/${encodeURIComponent(String(albumId))}`,
-        { signal: AbortSignal.timeout(3e3) }
-      ).then((r) => r.ok ? r.json() : null).catch(() => null);
-      const genres = Array.isArray(albumDetail?.genres?.data) ? albumDetail.genres.data : [];
-      for (const g of genres) {
-        const gName = String(g?.name || "").trim();
-        if (gName && gName.toLowerCase() !== "all") {
-          genreCounts.set(gName, (genreCounts.get(gName) || 0) + 1);
-        }
-      }
-    })
-  );
-  return Array.from(genreCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([g]) => g);
-}
-async function importFullYoutubeAccount(googleAccessToken) {
-  const token2 = String(googleAccessToken || "").trim();
-  if (!token2) {
-    return {
-      ok: false,
-      provider: "youtube_music",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "Falta el token de acceso de Google / YouTube."
-    };
-  }
-  const [myChannels, myPlaylists, myLikedVideos, mySubscriptions, likedMusicPl] = await Promise.all([
-    fetchJsonWithBearer("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", token2),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25",
-      token2
-    ),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=50",
-      token2
-    ),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50",
-      token2
-    ),
-    fetchJsonWithBearer(
-      "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=LM&maxResults=50",
-      token2
-    )
-  ]);
-  if (!myChannels && !myPlaylists && !myLikedVideos) {
-    return {
-      ok: false,
-      provider: "youtube_music",
-      accountLabel: "",
-      likedTracks: [],
-      playlists: [],
-      favoriteArtists: [],
-      favoriteGenres: [],
-      totalTracksImported: 0,
-      error: "No se pudo leer tu cuenta de YouTube. Aseg\xFArate de aceptar el permiso de lectura de YouTube y volver a intentarlo."
-    };
-  }
-  const accountLabel = String(
-    myChannels?.items?.[0]?.snippet?.title || "Cuenta YouTube Music"
-  ).trim();
-  const artistScores = /* @__PURE__ */ new Map();
-  const rawLikedCandidates = [];
-  const seenLikedIds = /* @__PURE__ */ new Set();
-  for (const item of likedMusicPl?.items || []) {
-    const vid = String(
-      item?.contentDetails?.videoId || item?.snippet?.resourceId?.videoId || ""
-    ).trim();
-    const rawTitle = String(item?.snippet?.title || "");
-    const ch = String(
-      item?.snippet?.videoOwnerChannelTitle || item?.snippet?.channelTitle || ""
-    );
-    if (!vid || !rawTitle || rawTitle === "Private video" || rawTitle === "Deleted video") continue;
-    if (seenLikedIds.has(vid)) continue;
-    seenLikedIds.add(vid);
-    const parsed = parseYoutubeArtistAndTitle(rawTitle, ch);
-    const thumb = item?.snippet?.thumbnails?.maxres?.url || item?.snippet?.thumbnails?.high?.url || item?.snippet?.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-    rawLikedCandidates.push({ videoId: vid, title: parsed.title, artist: parsed.artist, cover: thumb });
-    if (parsed.artist && parsed.artist !== "YouTube Music") {
-      artistScores.set(parsed.artist, (artistScores.get(parsed.artist) || 0) + 3);
-    }
-  }
-  for (const vidItem of myLikedVideos?.items || []) {
-    const vid = String(vidItem?.id || "").trim();
-    const snip = vidItem?.snippet || {};
-    const catId = String(snip?.categoryId || "");
-    const rawTitle = String(snip?.title || "");
-    const ch = String(snip?.channelTitle || "");
-    const looksMusic = catId === "10" || /-\s*Topic$/i.test(ch) || /\s+[-–—]\s+/.test(rawTitle) && !NON_MUSIC_CHANNEL_RE.test(`${ch} ${rawTitle}`);
-    if (!vid || !rawTitle || !looksMusic || seenLikedIds.has(vid)) continue;
-    seenLikedIds.add(vid);
-    const parsed = parseYoutubeArtistAndTitle(rawTitle, ch);
-    const thumb = snip?.thumbnails?.maxres?.url || snip?.thumbnails?.high?.url || snip?.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-    rawLikedCandidates.push({ videoId: vid, title: parsed.title, artist: parsed.artist, cover: thumb });
-    if (parsed.artist && parsed.artist !== "YouTube Music") {
-      artistScores.set(parsed.artist, (artistScores.get(parsed.artist) || 0) + 2.5);
-    }
-  }
-  for (const sub of mySubscriptions?.items || []) {
-    const rawCh = String(sub?.snippet?.title || "").trim();
-    const desc2 = String(sub?.snippet?.description || "");
-    if (!rawCh) continue;
-    if (NON_MUSIC_CHANNEL_RE.test(rawCh)) continue;
-    const isTopicOrMusic = /-\s*Topic$/i.test(rawCh) || /VEVO$/i.test(rawCh) || /\b(music|música|official|oficial|records|singer|artist|band|dj|rapper)\b/i.test(
-      `${rawCh} ${desc2}`
-    );
-    const clean = rawCh.replace(/\s*-\s*Topic$/i, "").replace(/\s*VEVO$/i, "").trim();
-    if (clean) {
-      artistScores.set(clean, (artistScores.get(clean) || 0) + (isTopicOrMusic ? 3 : 0.8));
-    }
-  }
-  const matchedLiked = rawLikedCandidates.length > 0 ? await matchImportedTracksBatch(
-    rawLikedCandidates.slice(0, 45).map((c) => ({
-      title: c.title,
-      artist: c.artist,
-      album: "YouTube Music"
-    }))
-  ) : [];
-  const likedTracks = matchedLiked.map((trk, idx) => {
-    const orig = rawLikedCandidates[idx];
-    if (!orig) return trk;
-    return {
-      ...trk,
-      youtubeVideoId: orig.videoId,
-      album: {
-        ...trk.album,
-        cover: trk.album.cover || orig.cover,
-        coverXl: trk.album.coverXl || trk.album.cover || orig.cover
-      }
-    };
-  });
-  const playlistDefs = Array.isArray(myPlaylists?.items) ? myPlaylists.items.filter((p) => p?.id && Number(p?.contentDetails?.itemCount || 0) > 0).slice(0, 6) : [];
-  const playlists = [];
-  await Promise.all(
-    playlistDefs.map(async (pl) => {
-      const plItems = await fetchJsonWithBearer(
-        `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(
-          String(pl.id)
-        )}&maxResults=45`,
-        token2
-      );
-      const plTracks = [];
-      const seenPl = /* @__PURE__ */ new Set();
-      for (const item of plItems?.items || []) {
-        const vid = String(
-          item?.contentDetails?.videoId || item?.snippet?.resourceId?.videoId || ""
-        ).trim();
-        const rawTitle = String(item?.snippet?.title || "");
-        if (!vid || !rawTitle || rawTitle === "Private video" || rawTitle === "Deleted video") continue;
-        if (seenPl.has(vid)) continue;
-        seenPl.add(vid);
-        const ch = String(
-          item?.snippet?.videoOwnerChannelTitle || item?.snippet?.channelTitle || ""
-        );
-        const parsed = parseYoutubeArtistAndTitle(rawTitle, ch);
-        const thumb = item?.snippet?.thumbnails?.high?.url || item?.snippet?.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
-        if (parsed.artist && parsed.artist !== "YouTube Music") {
-          artistScores.set(parsed.artist, (artistScores.get(parsed.artist) || 0) + 1);
-        }
-        plTracks.push({
-          id: `ytm-${vid}`,
-          title: parsed.title,
-          artist: {
-            id: `ytm-art-${encodeURIComponent(parsed.artist.toLowerCase())}`,
-            name: parsed.artist,
-            picture: thumb
-          },
-          album: {
-            id: `ytm-pl-${pl.id}`,
-            title: String(pl?.snippet?.title || "YouTube Playlist"),
-            cover: thumb,
-            coverXl: thumb
-          },
-          durationSec: 205,
-          source: "youtube_music",
-          youtubeVideoId: vid
-        });
-      }
-      if (plTracks.length > 0) {
-        playlists.push({
-          id: `ytm-pl-${pl.id}`,
-          name: String(pl?.snippet?.title || "Playlist YouTube").trim(),
-          description: `YouTube Music \xB7 ${plTracks.length} canciones`,
-          cover: String(
-            pl?.snippet?.thumbnails?.high?.url || pl?.snippet?.thumbnails?.medium?.url || plTracks[0]?.album.cover || ""
-          ),
-          tracks: plTracks
-        });
-      }
-    })
-  );
-  const favoriteArtists = Array.from(artistScores.entries()).sort((a, b) => b[1] - a[1]).slice(0, 35).map(([name]) => name);
-  const favoriteGenres = await inferGenresFromTopArtists(favoriteArtists);
-  const totalTracksImported = likedTracks.length + playlists.reduce((acc, p) => acc + p.tracks.length, 0);
-  return {
-    ok: true,
-    provider: "youtube_music",
-    accountLabel,
-    likedTracks,
-    playlists,
-    favoriteArtists,
-    favoriteGenres,
-    totalTracksImported
-  };
-}
-var SPOTIFY_OAUTH_SCOPES, SPOTIFY_CALLBACK_PATH, STATE_TTL_MS, SESSION_TTL_MS, spotifyPendingStates, spotifySessions, MAX_OAUTH_MAP_ENTRIES, YT_NOISE_TAGS_RE, NON_MUSIC_CHANNEL_RE;
-var init_musicOAuthImporter = __esm({
-  "server/services/musicOAuthImporter.ts"() {
-    init_env();
-    init_musicPlatformSync();
-    SPOTIFY_OAUTH_SCOPES = [
-      "user-read-private",
-      "user-library-read",
-      "user-top-read",
-      "user-follow-read",
-      "playlist-read-private",
-      "playlist-read-collaborative",
-      "user-read-recently-played"
-    ].join(" ");
-    SPOTIFY_CALLBACK_PATH = "/api/music/oauth/spotify/callback";
-    STATE_TTL_MS = 10 * 60 * 1e3;
-    SESSION_TTL_MS = 20 * 60 * 1e3;
-    spotifyPendingStates = /* @__PURE__ */ new Map();
-    spotifySessions = /* @__PURE__ */ new Map();
-    MAX_OAUTH_MAP_ENTRIES = 500;
-    YT_NOISE_TAGS_RE = /\s*[\[(]\s*(official\s*(music\s*)?(video|audio|lyric\s*video|visualizer|hd|4k)|video\s*oficial|audio\s*oficial|letra|lyrics|clip\s*oficial|videoclip(?:\s*oficial)?|live|en\s*vivo|hd|4k|remix\s*video)\s*[\])]/gi;
-    NON_MUSIC_CHANNEL_RE = /(gaming|gameplay|vlog|podcast|noticias|news|deportes|sports|futbol|fútbol|trailer|peliculas|películas|tutorial|review|unboxing|stream|twitch|comedy|humor)/i;
-  }
-});
-
-// server/routes/musicRoutes.ts
-import { Readable as Readable6 } from "node:stream";
-import { spawn as spawn11 } from "node:child_process";
-import fs42 from "node:fs/promises";
-import os12 from "node:os";
-import path38 from "node:path";
-function checkDownloadRateLimit(ip) {
-  const now = Date.now();
-  const prev = (downloadRateMap.get(ip) || []).filter((t) => now - t < 6e4);
-  if (prev.length >= MAX_DOWNLOAD_PER_MIN) {
-    downloadRateMap.set(ip, prev);
-    return false;
-  }
-  prev.push(now);
-  downloadRateMap.set(ip, prev);
-  if (downloadRateMap.size > 500) {
-    for (const [k, v] of downloadRateMap.entries()) {
-      if (v.every((t) => now - t >= 6e4)) downloadRateMap.delete(k);
-    }
-    while (downloadRateMap.size > 500) {
-      const oldestKey = downloadRateMap.keys().next().value;
-      if (oldestKey === void 0) break;
-      downloadRateMap.delete(oldestKey);
-    }
-  }
-  return true;
-}
-function registerMusicRoutes(app2) {
-  void warmMusicPlaybackEngine();
-  app2.get("/api/music/home", async (_req, res) => {
-    try {
-      const data = await getMusicHome();
-      res.setHeader("Cache-Control", "public, max-age=180");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load music home" });
-    }
-  });
-  app2.get("/api/music/search", async (req, res) => {
-    const q = String(req.query.q || "").trim();
-    const type = String(req.query.type || "all").trim();
-    if (!q) {
-      res.json({ success: true, tracks: [], albums: [], artists: [], playlists: [], radios: [] });
-      return;
-    }
-    try {
-      const data = await searchMusicCatalog(q, type);
-      const countOf = (v) => Array.isArray(v) ? v.length : 0;
-      const hasAny = countOf(data.tracks) + countOf(data.albums) + countOf(data.artists) + countOf(data.playlists) + countOf(data.radios) > 0;
-      res.setHeader("Cache-Control", hasAny ? "public, max-age=120" : "no-store");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Music search failed" });
-    }
-  });
-  app2.get("/api/music/album/:id", async (req, res) => {
-    try {
-      const data = await getAlbumDetails(String(req.params.id || ""));
-      if (!data) {
-        res.status(404).json({ success: false, error: "Album not found" });
-        return;
-      }
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load album" });
-    }
-  });
-  app2.get("/api/music/artist/:id", async (req, res) => {
-    try {
-      const data = await getArtistDetails(String(req.params.id || ""));
-      if (!data) {
-        res.status(404).json({ success: false, error: "Artist not found" });
-        return;
-      }
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load artist" });
-    }
-  });
-  app2.get("/api/music/playlist/:id", async (req, res) => {
-    try {
-      const data = await getPlaylistDetails(String(req.params.id || ""));
-      if (!data) {
-        res.status(404).json({ success: false, error: "Playlist not found" });
-        return;
-      }
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load playlist" });
-    }
-  });
-  app2.get("/api/music/genre/:id", async (req, res) => {
-    try {
-      const name = String(req.query.name || "").trim();
-      const data = await getGenreCatalog(String(req.params.id || "0"), name);
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load genre catalog" });
-    }
-  });
-  app2.get("/api/music/related", async (req, res) => {
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    if (!title && !artist) {
-      res.status(400).json({ success: false, error: "Missing title or artist", tracks: [] });
-      return;
-    }
-    const trackId = String(req.query.trackId || "").trim() || void 0;
-    const album = String(req.query.album || "").trim() || void 0;
-    const excludeRaw = String(req.query.exclude || "").trim();
-    const excludeIds = excludeRaw ? excludeRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
-    const limit = Number(req.query.limit || 22) || 22;
-    try {
-      const data = await getRelatedGenreTracks({
-        trackId,
-        title,
-        artist,
-        album,
-        excludeIds,
-        limit
-      });
-      res.setHeader("Cache-Control", "public, max-age=180");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load related genre tracks", tracks: [] });
-    }
-  });
-  app2.post("/api/music/recommendations", async (req, res) => {
-    try {
-      const body = req.body || {};
-      const data = await getTasteRecommendations({
-        topArtists: Array.isArray(body.topArtists) ? body.topArtists.slice(0, 8) : [],
-        favoriteGenres: Array.isArray(body.favoriteGenres) ? body.favoriteGenres.slice(0, 6) : [],
-        likedSeeds: Array.isArray(body.likedSeeds) ? body.likedSeeds.slice(0, 5) : [],
-        recentSeeds: Array.isArray(body.recentSeeds) ? body.recentSeeds.slice(0, 5) : [],
-        skippedArtists: Array.isArray(body.skippedArtists) ? body.skippedArtists.slice(0, 12) : [],
-        excludeIds: Array.isArray(body.excludeIds) ? body.excludeIds.slice(0, 80) : [],
-        clientHour: typeof body.clientHour === "number" ? body.clientHour : void 0,
-        limit: Number(body.limit || 26)
-      });
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to compute taste recommendations", tracks: [] });
-    }
-  });
-  app2.get("/api/music/radios", async (req, res) => {
-    try {
-      const country = String(req.query.country || "ALL").trim();
-      const tag = String(req.query.tag || "").trim() || void 0;
-      const radios = await getMusicRadios(country, tag);
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, radios });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to load radios" });
-    }
-  });
-  app2.get("/api/music/lyrics", async (req, res) => {
-    const artist = String(req.query.artist || "").trim();
-    const title = String(req.query.title || "").trim();
-    const album = String(req.query.album || "").trim() || void 0;
-    const durationSec = Number(req.query.duration || 0) || void 0;
-    if (!artist || !title) {
-      res.json({ success: true, found: false, synced: false, lines: [] });
-      return;
-    }
-    try {
-      const lyrics = await getTrackLyrics({ artist, title, album, durationSec });
-      res.setHeader("Cache-Control", "public, max-age=600");
-      res.json({ success: true, ...lyrics });
-    } catch {
-      res.json({ success: true, found: false, synced: false, lines: [] });
-    }
-  });
-  app2.get("/api/music/play", async (req, res) => {
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    if (!title || !artist) {
-      res.status(400).json({ success: false, error: "Missing title or artist" });
-      return;
-    }
-    const preferAudio = req.query.preferAudio === "1" || req.query.preferAudio === "true";
-    try {
-      const resolved = await resolveTrackPlayback({
-        trackId: String(req.query.trackId || "").trim() || void 0,
-        title,
-        artist,
-        durationSec: Number(req.query.duration || 0) || void 0,
-        previewUrl: String(req.query.preview || "").trim() || void 0,
-        soundcloudId: String(req.query.scId || "").trim() || void 0,
-        audiusId: String(req.query.audiusId || "").trim() || void 0,
-        youtubeVideoId: String(req.query.ytId || "").trim() || void 0,
-        isrc: String(req.query.isrc || "").trim() || void 0,
-        preferAudio
-      });
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, ...resolved });
-    } catch {
-      res.status(500).json({ success: false, error: "Playback resolution failed" });
-    }
-  });
-  app2.get("/api/music/yt-variant", async (req, res) => {
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    const rawVar = String(req.query.variant || "8d").trim().toLowerCase();
-    const variant = rawVar === "karaoke" ? "karaoke" : rawVar === "slowed" ? "slowed" : "8d";
-    if (!title || !artist) {
-      res.status(400).json({ success: false, found: false });
-      return;
-    }
-    try {
-      const hit = await resolveYouTubeEffectVariant({
-        title,
-        artist,
-        durationSec: Number(req.query.duration || 0) || void 0,
-        variant
-      });
-      res.setHeader("Cache-Control", "public, max-age=300");
-      res.json({ success: true, found: Boolean(hit), variant: hit });
-    } catch {
-      res.json({ success: false, found: false });
-    }
-  });
-  app2.post("/api/music/preload", async (req, res) => {
-    const items = Array.isArray(req.body?.tracks) ? req.body.tracks.slice(0, 3) : [];
-    if (items.length === 0) {
-      res.json({ success: true, resolved: {} });
-      return;
-    }
-    try {
-      const settled = await Promise.allSettled(
-        items.map(async (item) => {
-          const title = String(item?.title || "").trim();
-          const artist = String(item?.artist || "").trim();
-          const trackId = String(item?.trackId || item?.id || "").trim();
-          if (!title || !artist || !trackId) return null;
-          const playback = await resolveTrackPlayback({
-            trackId,
-            title,
-            artist,
-            durationSec: Number(item?.durationSec || 0) || void 0,
-            previewUrl: typeof item?.previewUrl === "string" ? item.previewUrl : void 0,
-            soundcloudId: typeof item?.soundcloudId === "string" ? item.soundcloudId : void 0,
-            audiusId: typeof item?.audiusId === "string" ? item.audiusId : void 0,
-            youtubeVideoId: typeof item?.youtubeVideoId === "string" ? item.youtubeVideoId : void 0,
-            isrc: typeof item?.isrc === "string" ? item.isrc : void 0,
-            preferAudio: true
-          });
-          return { trackId, playback };
-        })
-      );
-      const resolved = {};
-      for (const r of settled) {
-        if (r.status === "fulfilled" && r.value?.trackId) {
-          resolved[r.value.trackId] = { ...r.value.playback, trackId: r.value.trackId };
-        }
-      }
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, resolved });
-    } catch {
-      res.json({ success: true, resolved: {} });
-    }
-  });
-  app2.get("/api/music/radio-seed", async (req, res) => {
-    const trackId = String(req.query.trackId || "").trim() || void 0;
-    const title = String(req.query.title || "").trim() || void 0;
-    const artist = String(req.query.artist || "").trim() || void 0;
-    const genre = String(req.query.genre || "").trim() || void 0;
-    const excludeRaw = String(req.query.exclude || "").trim();
-    const excludeIds = excludeRaw ? excludeRaw.split(",").map((s) => s.trim()).filter(Boolean) : [];
-    const limit = Number(req.query.limit || 25) || 25;
-    if (!title && !artist && !genre) {
-      res.status(400).json({ success: false, error: "Missing seed title, artist or genre", tracks: [] });
-      return;
-    }
-    try {
-      const data = await generateSeedRadioMix({ trackId, title, artist, genre, excludeIds, limit });
-      res.setHeader("Cache-Control", "public, max-age=180");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Seed radio generation failed", tracks: [] });
-    }
-  });
-  app2.post("/api/ai/mood-playlist", async (req, res) => {
-    const prompt = String(req.body?.prompt || "").trim();
-    if (!prompt) {
-      res.status(400).json({ success: false, error: "Missing mood prompt", tracks: [] });
-      return;
-    }
-    try {
-      const data = await generateAiMoodPlaylist({
-        prompt,
-        limit: Number(req.body?.limit || 20) || 20
-      });
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, ...data });
-    } catch {
-      res.status(500).json({ success: false, error: "Failed to generate mood playlist", tracks: [] });
-    }
-  });
-  app2.post("/api/music/import-external", async (req, res) => {
-    const rawUrl = String(req.body?.url || "").trim();
-    if (!rawUrl) {
-      res.status(400).json({ ok: false, error: "Missing url" });
-      return;
-    }
-    const check = await validateSafeOutboundUrl(rawUrl);
-    if (!check.safe) {
-      res.status(check.status).json({ ok: false, error: check.reason });
-      return;
-    }
-    try {
-      const result = await importExternalMusicUrl(check.url.toString());
-      res.setHeader("Cache-Control", "no-store");
-      res.status(result.ok ? 200 : 422).json(result);
-    } catch {
-      res.status(500).json({ ok: false, error: "External import failed" });
-    }
-  });
-  app2.post("/api/music/match-tracks", async (req, res) => {
-    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
-    if (rawItems.length === 0) {
-      res.status(400).json({ success: false, error: "Missing track items", tracks: [] });
-      return;
-    }
-    try {
-      const tracks = await matchImportedTracksBatch(rawItems);
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ success: true, tracks });
-    } catch {
-      res.status(500).json({ success: false, error: "Batch match failed", tracks: [] });
-    }
-  });
-  app2.get("/api/music/oauth/spotify/status", (req, res) => {
-    const origin = String(req.query.origin || "").trim() || void 0;
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ success: true, ...getSpotifyOAuthStatus(origin) });
-  });
-  app2.get("/api/music/oauth/spotify/url", (req, res) => {
-    const origin = String(req.query.origin || "").trim() || void 0;
-    const result = createSpotifyAuthorizeUrl(origin);
-    res.setHeader("Cache-Control", "no-store");
-    if (!result.ok || !result.url) {
-      res.status(503).json({ success: false, error: result.error || "Spotify OAuth unavailable" });
-      return;
-    }
-    res.json({ success: true, url: result.url });
-  });
-  app2.get([SPOTIFY_CALLBACK_PATH, `${SPOTIFY_CALLBACK_PATH}/`], async (req, res) => {
-    const result = await handleSpotifyOAuthCallback({
-      code: typeof req.query.code === "string" ? req.query.code : void 0,
-      state: typeof req.query.state === "string" ? req.query.state : void 0,
-      error: typeof req.query.error === "string" ? req.query.error : void 0
-    });
-    const payloadJson = JSON.stringify(
-      result.ok ? { type: "SPOTIFY_OAUTH_SUCCESS", sessionToken: result.sessionToken } : { type: "SPOTIFY_OAUTH_ERROR", error: result.error || "OAuth failed" }
-    ).replace(/</g, "\\u003c");
-    const targetOriginJson = JSON.stringify(result.openerOrigin || "*").replace(/</g, "\\u003c");
-    const statusText = result.ok ? "Spotify conectado. Importando tus gustos a Riffan Music..." : "No se pudo completar la conexi\xF3n con Spotify.";
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.send(`<!doctype html>
-<html lang="es">
-  <head><meta charset="utf-8" /><title>Riffan Music \xB7 Spotify</title></head>
-  <body style="background:#000;color:#fff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center">
-    <div>
-      <p style="font-weight:700;font-size:15px">${statusText}</p>
-      <p style="color:#a1a1aa;font-size:13px">Esta ventana se cerrar\xE1 autom\xE1ticamente.</p>
-    </div>
-    <script>
-      (function() {
-        var payload = ${payloadJson};
-        var targetOrigin = ${targetOriginJson};
-        try {
-          if (window.opener) {
-            window.opener.postMessage(payload, targetOrigin);
-            setTimeout(function() { window.close(); }, 250);
-          } else {
-            window.location.href = '/musica';
-          }
-        } catch (e) {
-          try {
-            if (window.opener) window.opener.postMessage(payload, '*');
-          } catch (_) {}
-          setTimeout(function() { window.close(); }, 300);
-        }
-      })();
-    </script>
-  </body>
-</html>`);
-  });
-  app2.post("/api/music/oauth/spotify/import", async (req, res) => {
-    const authHeader = String(req.headers.authorization || "").trim();
-    const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
-    if (!match?.[1]) {
-      res.status(401).json({ ok: false, error: "Missing Spotify session token" });
-      return;
-    }
-    try {
-      const payload = await importFullSpotifyAccount(match[1]);
-      res.setHeader("Cache-Control", "no-store");
-      res.status(payload.ok ? 200 : 401).json(payload);
-    } catch {
-      res.status(500).json({ ok: false, error: "Failed to import Spotify account library" });
-    }
-  });
-  app2.post("/api/music/oauth/youtube/import", async (req, res) => {
-    const authHeader = String(req.headers.authorization || "").trim();
-    const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
-    if (!match?.[1]) {
-      res.status(401).json({ ok: false, error: "Missing Google YouTube access token" });
-      return;
-    }
-    try {
-      const payload = await importFullYoutubeAccount(match[1]);
-      res.setHeader("Cache-Control", "no-store");
-      res.status(payload.ok ? 200 : 422).json(payload);
-    } catch {
-      res.status(500).json({ ok: false, error: "Failed to import YouTube Music library" });
-    }
-  });
-  app2.get("/api/music/image-proxy", async (req, res) => {
-    const rawUrl = String(req.query.url || "").trim();
-    if (!rawUrl) {
-      res.status(400).send("Missing url");
-      return;
-    }
-    const check = await validateSafeOutboundUrl(rawUrl);
-    if (!check.safe) {
-      res.status(check.status).send(check.reason);
-      return;
-    }
-    try {
-      const { response: upstream } = await safeFetchFollowingRedirects(check.url.toString(), {
-        headers: { "User-Agent": USER_AGENT, Accept: "image/*,*/*;q=0.8" },
-        signal: AbortSignal.timeout(6e3)
-      });
-      if (!upstream.ok) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(upstream.status).send("Image fetch error");
-        return;
-      }
-      const ct = (upstream.headers.get("content-type") || "").toLowerCase();
-      if (!ct.startsWith("image/")) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(415).send("Unsupported content type");
-        return;
-      }
-      const len = Number(upstream.headers.get("content-length") || 0);
-      if (len > 8 * 1024 * 1024) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(413).send("Image too large");
-        return;
-      }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader("Content-Type", ct);
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.send(buf);
-    } catch (err) {
-      const code = err?.statusCode || 502;
-      res.status(code).send("Image proxy failed");
-    }
-  });
-  app2.get("/api/music/stream-proxy", async (req, res) => {
-    const rawUrl = String(req.query.url || "").trim();
-    if (!rawUrl) {
-      res.status(400).send("Missing url");
-      return;
-    }
-    const controller = new AbortController();
-    res.on("close", () => {
-      if (!res.writableEnded) controller.abort();
-    });
-    try {
-      const upstreamHeaders = {
-        "User-Agent": USER_AGENT
-      };
-      if (req.headers.range) {
-        upstreamHeaders.Range = String(req.headers.range);
-      }
-      const { response: upstream, finalUrl } = await safeFetchFollowingRedirects(
-        rawUrl,
-        {
-          headers: upstreamHeaders,
-          signal: controller.signal
-        }
-      );
-      if (!upstream.ok && upstream.status !== 206) {
-        void upstream.body?.cancel().catch(() => {
-        });
-        res.status(upstream.status).send("Upstream audio error");
-        return;
-      }
-      const contentType = upstream.headers.get("content-type") || "audio/mpeg";
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-      let parsedPath = "";
-      try {
-        parsedPath = new URL(finalUrl || rawUrl).pathname.toLowerCase();
-      } catch {
-        parsedPath = "";
-      }
-      if (contentType.includes("mpegurl") || parsedPath.endsWith(".m3u8")) {
-        const text3 = await upstream.text();
-        const base2 = finalUrl || rawUrl;
-        const rewritten = text3.split("\n").map((line) => {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith("#")) {
-            return line.replace(/URI="([^"]+)"/gi, (_m, u) => {
-              try {
-                const abs = new URL(u, base2).toString();
-                return `URI="/api/music/stream-proxy?url=${encodeURIComponent(abs)}"`;
-              } catch {
-                return `URI="${u}"`;
-              }
-            });
-          }
-          try {
-            const abs = new URL(trimmed, base2).toString();
-            return `/api/music/stream-proxy?url=${encodeURIComponent(abs)}`;
-          } catch {
-            return line;
-          }
-        }).join("\n");
-        runtimeMetrics.recordMediaRequest("music", Buffer.byteLength(rewritten, "utf8"));
-        res.status(200);
-        res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-        res.setHeader("Cache-Control", "private, max-age=120");
-        res.send(rewritten);
-        return;
-      }
-      runtimeMetrics.recordMediaRequest("music");
-      res.status(upstream.status);
-      res.setHeader("Content-Type", contentType);
-      const acceptRanges = upstream.headers.get("accept-ranges");
-      if (acceptRanges) res.setHeader("Accept-Ranges", acceptRanges);
-      const contentRange = upstream.headers.get("content-range");
-      if (contentRange) res.setHeader("Content-Range", contentRange);
-      const contentLength = upstream.headers.get("content-length");
-      if (contentLength) res.setHeader("Content-Length", contentLength);
-      if (/\.(m4s|mp4|aac|mp3|ts|m4a)$/.test(parsedPath)) {
-        res.setHeader("Cache-Control", "private, max-age=300");
-      }
-      if (!upstream.body) {
-        res.end();
-        return;
-      }
-      const nodeStream = Readable6.fromWeb(
-        upstream.body
-      );
-      let streamBytesSent = 0;
-      let streamMetricReleased = false;
-      runtimeMetrics.adjustActiveMediaStreams(1);
-      const releaseStreamMetric = () => {
-        if (streamMetricReleased) return;
-        streamMetricReleased = true;
-        runtimeMetrics.adjustActiveMediaStreams(-1);
-        if (streamBytesSent > 0) {
-          runtimeMetrics.recordUpstreamTransport(false, streamBytesSent);
-        }
-      };
-      nodeStream.on("data", (chunk) => {
-        streamBytesSent += typeof chunk === "string" ? Buffer.byteLength(chunk) : chunk.byteLength;
-      });
-      nodeStream.once("end", releaseStreamMetric);
-      nodeStream.once("close", releaseStreamMetric);
-      nodeStream.on("error", () => {
-        releaseStreamMetric();
-        if (!res.headersSent) res.status(502);
-        if (!res.writableEnded) res.end();
-      });
-      req.on("close", () => {
-        releaseStreamMetric();
-        if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
-      });
-      nodeStream.pipe(res);
-    } catch (err) {
-      const code = err?.statusCode || 502;
-      if (!res.headersSent) {
-        res.status(code).send("Audio proxy failed");
-      }
-    }
-  });
-  app2.get("/api/music/download-mp3", async (req, res) => {
-    const clientIp = req.ip || req.socket.remoteAddress || "unknown";
-    if (!checkDownloadRateLimit(clientIp)) {
-      res.status(429).json({
-        success: false,
-        error: "Demasiadas descargas por minuto. Espera unos segundos."
-      });
-      return;
-    }
-    if (activeFfmpegJobs >= MAX_CONCURRENT_FFMPEG) {
-      res.status(429).json({
-        success: false,
-        error: "Servidor ocupado procesando otros MP3. Reintenta en unos segundos."
-      });
-      return;
-    }
-    const title = String(req.query.title || "").trim();
-    const artist = String(req.query.artist || "").trim();
-    if (!title || !artist) {
-      res.status(400).json({ success: false, error: "Missing title or artist" });
-      return;
-    }
-    const mode = String(req.query.mode || "original").trim().toLowerCase();
-    const bitrateRaw = String(req.query.bitrate || "320k").trim().toLowerCase();
-    const bitrate = bitrateRaw === "128k" || bitrateRaw === "192k" ? bitrateRaw : "320k";
-    const trajectory = String(req.query.trajectory || "orbit").trim().toLowerCase();
-    const rawRate = Number(req.query.rate || 1);
-    const rate = Number.isFinite(rawRate) ? Math.min(1.45, Math.max(0.65, rawRate)) : 1;
-    const rawPitch = Number(req.query.pitchSemitones || 0);
-    const pitchSemitones = Number.isFinite(rawPitch) ? Math.min(12, Math.max(-12, rawPitch)) : 0;
-    const rawBass = Number(req.query.bassDb || 0);
-    const bassDb = Number.isFinite(rawBass) ? Math.min(12, Math.max(0, rawBass)) : 0;
-    const rawReverb = Number(req.query.reverbMix || 0);
-    const reverbMix = Number.isFinite(rawReverb) ? Math.min(0.75, Math.max(0, rawReverb)) : 0;
-    const vocalCancel = req.query.vocalCancel === "1" || req.query.vocalCancel === "true";
-    const exciterMix = Math.min(1, Math.max(0, Number(req.query.exciterMix || 0) || 0));
-    const speed8dSec = Math.min(20, Math.max(3, Number(req.query.speed8dSec || 9.5) || 9.5));
-    const trimStart = Math.max(0, Number(req.query.trimStart || 0) || 0);
-    const trimEnd = Math.max(0, Number(req.query.trimEnd || 0) || 0);
-    const fadeSec = Math.min(10, Math.max(0, Number(req.query.fadeSec || 0) || 0));
-    const coverUrl = String(req.query.coverUrl || "").trim();
-    const albumName = String(req.query.album || "Riffan Music Studio").trim().slice(0, 120);
-    const withLyrics = req.query.withLyrics === "1" || req.query.withLyrics === "true";
-    const eqGains = String(req.query.eq || "").split(",").slice(0, 10).map((v) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? Math.min(12, Math.max(-12, n)) : 0;
-    });
-    let coverTmpPath = null;
-    const cleanupCover = async () => {
-      if (coverTmpPath) {
-        const p = coverTmpPath;
-        coverTmpPath = null;
-        await fs42.unlink(p).catch(() => {
-        });
-      }
-    };
-    try {
-      const explicitStreamUrl = String(req.query.streamUrl || "").trim();
-      let sourceUrl = explicitStreamUrl;
-      let sourceIsHls = explicitStreamUrl.toLowerCase().includes(".m3u8");
-      if (!sourceUrl) {
-        const resolved = await resolveTrackPlayback({
-          title,
-          artist,
-          durationSec: Number(req.query.duration || 0) || void 0,
-          previewUrl: String(req.query.preview || "").trim() || void 0,
-          soundcloudId: String(req.query.scId || "").trim() || void 0,
-          audiusId: String(req.query.audiusId || "").trim() || void 0,
-          youtubeVideoId: String(req.query.ytId || "").trim() || void 0,
-          preferAudio: true
-        });
-        sourceUrl = resolved.streamUrl || "";
-        sourceIsHls = resolved.sourceType === "audio-hls";
-      }
-      if (!sourceUrl) {
-        res.status(404).json({ success: false, error: "No direct audio stream available for MP3 export" });
-        return;
-      }
-      const urlCheck = await validateSafeOutboundUrl(sourceUrl);
-      if (!urlCheck.safe) {
-        res.status(urlCheck.status).json({ success: false, error: urlCheck.reason });
-        return;
-      }
-      const parsed = urlCheck.url;
-      const [coverPathResult, lyricsPayload] = await Promise.all([
-        (async () => {
-          if (!coverUrl) return null;
-          const covCheck = await validateSafeOutboundUrl(coverUrl);
-          if (!covCheck.safe) return null;
-          try {
-            const { response: covRes } = await safeFetchFollowingRedirects(covCheck.url.toString(), {
-              headers: { "User-Agent": USER_AGENT },
-              signal: AbortSignal.timeout(3500)
-            });
-            if (!covRes.ok) {
-              void covRes.body?.cancel().catch(() => {
-              });
-              return null;
-            }
-            const ct = (covRes.headers.get("content-type") || "").toLowerCase();
-            if (!ct.startsWith("image/jpeg") && !ct.startsWith("image/png") && !ct.startsWith("image/jpg")) {
-              void covRes.body?.cancel().catch(() => {
-              });
-              return null;
-            }
-            const buf = Buffer.from(await covRes.arrayBuffer());
-            if (buf.length === 0 || buf.length > 3 * 1024 * 1024) return null;
-            const ext = ct.includes("png") ? "png" : "jpg";
-            const tmpFile = path38.join(
-              os12.tmpdir(),
-              `riffan-cov-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
-            );
-            await fs42.writeFile(tmpFile, buf);
-            return tmpFile;
-          } catch {
-            return null;
-          }
-        })(),
-        withLyrics ? getTrackLyrics({ artist, title, album: albumName }).catch(() => null) : Promise.resolve(null)
-      ]);
-      coverTmpPath = coverPathResult;
-      const filters = [];
-      if (mode === "slowed") {
-        filters.push(
-          "aresample=44100",
-          "asetrate=44100*0.85",
-          "aresample=44100",
-          "aecho=0.8:0.88:42:0.38",
-          "lowshelf=f=100:g=3.5"
-        );
-      } else if (mode === "nightcore") {
-        filters.push("aresample=44100", "asetrate=44100*1.22", "aresample=44100", "treble=g=2.5");
-      } else {
-        if (Math.abs(pitchSemitones) >= 0.25) {
-          const factor = Math.pow(2, pitchSemitones / 12);
-          const compTempo = rate / factor;
-          filters.push(
-            "aresample=44100",
-            `asetrate=44100*${factor.toFixed(4)}`,
-            "aresample=44100"
-          );
-          if (Math.abs(compTempo - 1) > 0.02) {
-            const clampedTempo = Math.min(2, Math.max(0.5, compTempo));
-            filters.push(`atempo=${clampedTempo.toFixed(3)}`);
-          }
-        } else if (Math.abs(rate - 1) > 0.02) {
-          filters.push(`atempo=${rate.toFixed(3)}`);
-        }
-        if (bassDb > 0.5) {
-          filters.push(`lowshelf=f=85:g=${bassDb.toFixed(1)}`);
-        }
-        if (reverbMix > 0.04) {
-          filters.push(`aecho=0.8:0.88:32:${Math.min(0.65, reverbMix).toFixed(2)}`);
-        }
-      }
-      if (mode === "8d") {
-        const hz = (1 / speed8dSec).toFixed(3);
-        const pulsatorMode = trajectory === "pendulum" ? "triangle" : trajectory === "figure8" ? "sine" : "sine";
-        filters.push(
-          `apulsator=mode=${pulsatorMode}:hz=${hz}:width=0.9`,
-          "aecho=0.8:0.88:28:0.32",
-          "lowshelf=f=110:g=3"
-        );
-      }
-      if (vocalCancel) {
-        filters.push("stereotools=mlev=0.15:slev=1.15:softclip=1");
-      }
-      if (exciterMix > 0.05) {
-        filters.push(`treble=g=${(exciterMix * 4.5).toFixed(1)}:f=6500`);
-      }
-      for (let i = 0; i < eqGains.length; i++) {
-        const g = eqGains[i];
-        if (Math.abs(g) >= 0.4) {
-          filters.push(`equalizer=f=${EQ_10_FREQS[i]}:t=q:w=1.4:g=${g.toFixed(1)}`);
-        }
-      }
-      if (fadeSec > 0 && trimStart >= 0) {
-        filters.push(`afade=t=in:st=${trimStart.toFixed(2)}:d=${fadeSec.toFixed(2)}`);
-        if (trimEnd > trimStart + fadeSec + 1) {
-          filters.push(`afade=t=out:st=${(trimEnd - fadeSec).toFixed(2)}:d=${fadeSec.toFixed(2)}`);
-        }
-      }
-      const suffix = mode === "8d" ? " (8D Audio)" : mode === "slowed" ? " (Slowed + Reverb)" : mode === "nightcore" ? " (Nightcore)" : "";
-      const rawName = `${artist} - ${title}${suffix}`.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
-      const asciiFallback = rawName.replace(/[^\x20-\x7E]/g, "") || "riffan-music-track";
-      const utf8Encoded = encodeURIComponent(`${rawName || "riffan-music-track"}.mp3`);
-      const isHlsSource = sourceIsHls || parsed.pathname.toLowerCase().endsWith(".m3u8");
-      const hlsSegmentUrls = [];
-      const hlsController = new AbortController();
-      if (isHlsSource) {
-        let playlistText = "";
-        let playlistBase = parsed.toString();
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const { response: m3Res, finalUrl } = await safeFetchFollowingRedirects(
-              parsed.toString(),
-              {
-                headers: { "User-Agent": USER_AGENT },
-                signal: AbortSignal.any([hlsController.signal, AbortSignal.timeout(9e3)])
-              }
-            );
-            if (m3Res.ok) {
-              playlistText = await m3Res.text();
-              playlistBase = finalUrl || parsed.toString();
-              break;
-            }
-            void m3Res.body?.cancel().catch(() => {
-            });
-          } catch {
-            if (hlsController.signal.aborted) break;
-          }
-        }
-        if (!playlistText || !playlistText.includes("#EXTM3U")) {
-          await cleanupCover();
-          res.status(502).json({ success: false, error: "Failed to load HLS playlist for MP3 export" });
-          return;
-        }
-        const candidateUrls = [];
-        const mapMatch = playlistText.match(/#EXT-X-MAP:URI="([^"]+)"/i);
-        if (mapMatch?.[1]) {
-          candidateUrls.push(new URL(mapMatch[1], playlistBase).toString());
-        }
-        for (const rawLine of playlistText.split(/\r?\n/)) {
-          const trimmed = rawLine.trim();
-          if (!trimmed || trimmed.startsWith("#")) continue;
-          candidateUrls.push(new URL(trimmed, playlistBase).toString());
-        }
-        for (const segUrlStr of candidateUrls) {
-          const segCheck = await validateSafeOutboundUrl(segUrlStr);
-          if (!segCheck.safe) {
-            await cleanupCover();
-            res.status(segCheck.status).json({ success: false, error: "Forbidden HLS segment URL" });
-            return;
-          }
-          hlsSegmentUrls.push(segCheck.url.toString());
-        }
-        if (hlsSegmentUrls.length === 0) {
-          await cleanupCover();
-          res.status(502).json({ success: false, error: "Empty HLS playlist for MP3 export" });
-          return;
-        }
-      }
-      const ffBin = FFMPEG_BIN;
-      const ffArgs = ["-hide_banner", "-loglevel", "error"];
-      if (trimStart > 0 && !isHlsSource) {
-        ffArgs.push("-ss", trimStart.toFixed(2));
-      }
-      if (isHlsSource) {
-        ffArgs.push("-i", "pipe:0");
-      } else {
-        ffArgs.push("-user_agent", USER_AGENT, "-i", parsed.toString());
-      }
-      if (coverTmpPath) {
-        ffArgs.push("-i", coverTmpPath);
-      }
-      if (trimEnd > trimStart && trimEnd - trimStart > 2) {
-        ffArgs.push("-t", (trimEnd - trimStart).toFixed(2));
-      }
-      if (coverTmpPath) {
-        ffArgs.push("-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic");
-      } else {
-        ffArgs.push("-vn");
-      }
-      if (filters.length > 0) {
-        ffArgs.push("-af", filters.join(","));
-      }
-      ffArgs.push(
-        "-c:a",
-        "libmp3lame",
-        "-b:a",
-        bitrate,
-        "-ar",
-        "44100",
-        "-id3v2_version",
-        "3",
-        "-metadata",
-        `title=${title}${suffix}`,
-        "-metadata",
-        `artist=${artist}`,
-        "-metadata",
-        `album=${albumName}`
-      );
-      if (lyricsPayload?.plainLyrics) {
-        ffArgs.push("-metadata", `lyrics=${lyricsPayload.plainLyrics.slice(0, 6e3)}`);
-      }
-      ffArgs.push("-f", "mp3", "pipe:1");
-      activeFfmpegJobs++;
-      runtimeMetrics.recordMediaRequest("music");
-      runtimeMetrics.adjustActiveMediaStreams(1);
-      let exportedBytes = 0;
-      let slotReleased = false;
-      const releaseSlot = () => {
-        if (!slotReleased) {
-          slotReleased = true;
-          activeFfmpegJobs = Math.max(0, activeFfmpegJobs - 1);
-          runtimeMetrics.adjustActiveMediaStreams(-1);
-          if (exportedBytes > 0) {
-            runtimeMetrics.recordUpstreamTransport(false, exportedBytes);
-          }
-        }
-      };
-      const ff = spawn11(ffBin, ffArgs, {
-        stdio: [isHlsSource ? "pipe" : "ignore", "pipe", "pipe"]
-      });
-      let killed = false;
-      let startedStreaming = false;
-      const errChunks = [];
-      const jobTimeout = setTimeout(() => {
-        if (!killed) {
-          killed = true;
-          hlsController.abort();
-          try {
-            ff.kill("SIGKILL");
-          } catch {
-          }
-        }
-      }, 9e4);
-      ff.stderr?.on("data", (chunk) => {
-        if (errChunks.length < 8) errChunks.push(chunk);
-      });
-      if (isHlsSource && ff.stdin) {
-        ff.stdin.on("error", () => {
-        });
-        void (async () => {
-          try {
-            for (const segUrl of hlsSegmentUrls) {
-              if (killed || hlsController.signal.aborted || ff.stdin?.destroyed) break;
-              let segBuf = null;
-              for (let attempt = 0; attempt < 2; attempt++) {
-                try {
-                  const { response: segRes } = await safeFetchFollowingRedirects(segUrl, {
-                    headers: { "User-Agent": USER_AGENT },
-                    signal: AbortSignal.any([hlsController.signal, AbortSignal.timeout(1e4)])
-                  });
-                  if (segRes.ok) {
-                    segBuf = Buffer.from(await segRes.arrayBuffer());
-                    break;
-                  }
-                  void segRes.body?.cancel().catch(() => {
-                  });
-                } catch {
-                  if (killed || hlsController.signal.aborted) break;
-                }
-              }
-              if (!segBuf || segBuf.length === 0 || killed || ff.stdin?.destroyed) continue;
-              const ok = ff.stdin.write(segBuf);
-              if (!ok && !killed && !ff.stdin?.destroyed) {
-                await new Promise((resolve) => {
-                  ff.stdin?.once("drain", resolve);
-                  ff.once("close", resolve);
-                });
-              }
-            }
-          } finally {
-            try {
-              if (ff.stdin && !ff.stdin.destroyed && !ff.stdin.writableEnded) {
-                ff.stdin.end();
-              }
-            } catch {
-            }
-          }
-        })();
-      }
-      res.on("close", () => {
-        if (!res.writableEnded && !killed) {
-          killed = true;
-          hlsController.abort();
-          try {
-            ff.kill("SIGKILL");
-          } catch {
-          }
-        }
-      });
-      ff.stdout?.on("data", (chunk) => {
-        if (!startedStreaming) {
-          startedStreaming = true;
-          res.setHeader("Content-Type", "audio/mpeg");
-          res.setHeader(
-            "Content-Disposition",
-            `attachment; filename="${asciiFallback}.mp3"; filename*=UTF-8''${utf8Encoded}`
-          );
-          res.setHeader("Cache-Control", "no-store");
-          res.setHeader("X-Content-Type-Options", "nosniff");
-        }
-        if (!res.writableEnded) {
-          exportedBytes += chunk.byteLength;
-          res.write(chunk);
-        }
-      });
-      ff.stdout?.on("end", () => {
-        if (startedStreaming && !res.writableEnded) {
-          res.end();
-        }
-      });
-      ff.on("error", () => {
-        clearTimeout(jobTimeout);
-        releaseSlot();
-        hlsController.abort();
-        void cleanupCover();
-        if (!res.headersSent) {
-          res.status(502).json({ success: false, error: "MP3 encoder failed" });
-        } else if (!res.writableEnded) {
-          res.end();
-        }
-      });
-      ff.on("close", (code) => {
-        clearTimeout(jobTimeout);
-        releaseSlot();
-        hlsController.abort();
-        void cleanupCover();
-        if (!startedStreaming && !res.headersSent) {
-          const detail = Buffer.concat(errChunks).toString("utf8").trim();
-          res.status(502).json({
-            success: false,
-            error: detail || `MP3 transcode failed (${code ?? "signal"})`
-          });
-        } else if (!res.writableEnded) {
-          res.end();
-        }
-      });
-    } catch {
-      await cleanupCover();
-      if (!res.headersSent) {
-        res.status(500).json({ success: false, error: "MP3 download failed" });
-      }
-    }
-  });
-}
-var downloadRateMap, MAX_DOWNLOAD_PER_MIN, activeFfmpegJobs, MAX_CONCURRENT_FFMPEG, EQ_10_FREQS, USER_AGENT;
-var init_musicRoutes = __esm({
-  "server/routes/musicRoutes.ts"() {
-    init_riffanMusicService();
-    init_musicPlatformSync();
-    init_musicOAuthImporter();
-    init_ssrfGuard();
-    init_proxyUtils();
-    init_runtimeMetricsCollector();
-    downloadRateMap = /* @__PURE__ */ new Map();
-    MAX_DOWNLOAD_PER_MIN = 16;
-    activeFfmpegJobs = 0;
-    MAX_CONCURRENT_FFMPEG = 3;
-    EQ_10_FREQS = [31, 62, 125, 250, 500, 1e3, 2e3, 4e3, 8e3, 16e3];
-    USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
-  }
-});
-
 // server/routes/vpnGatewayRoutes.ts
 function registerVpnGatewayRoutes(app2) {
   app2.get("/api/vpn/overview", async (_req, res) => {
@@ -140771,7 +136517,7 @@ var init_vpnGatewayRoutes = __esm({
 });
 
 // server/routes/pushRoutes.ts
-import { z as z14 } from "zod";
+import { z as z15 } from "zod";
 function normalizePlatform(raw) {
   const val = String(raw || "").trim().toLowerCase();
   if (val === "android" || val === "ios" || val === "desktop") return val;
@@ -140845,20 +136591,20 @@ var init_pushRoutes = __esm({
   "server/routes/pushRoutes.ts"() {
     init_errorHandler();
     init_pushNotificationService();
-    pushPrefsSchema = z14.record(z14.string(), z14.unknown()).optional();
-    pushSubscribeSchema = z14.object({
-      subscription: z14.unknown(),
-      userId: z14.string().max(128).optional(),
-      friendCode: z14.string().max(32).optional(),
-      platform: z14.string().max(32).optional(),
-      standalone: z14.boolean().optional(),
-      lang: z14.string().max(10).optional(),
+    pushPrefsSchema = z15.record(z15.string(), z15.unknown()).optional();
+    pushSubscribeSchema = z15.object({
+      subscription: z15.unknown(),
+      userId: z15.string().max(128).optional(),
+      friendCode: z15.string().max(32).optional(),
+      platform: z15.string().max(32).optional(),
+      standalone: z15.boolean().optional(),
+      lang: z15.string().max(10).optional(),
       prefs: pushPrefsSchema
     });
-    pushEndpointSchema = z14.object({
-      endpoint: z14.string().trim().min(1).max(2048),
+    pushEndpointSchema = z15.object({
+      endpoint: z15.string().trim().min(1).max(2048),
       prefs: pushPrefsSchema,
-      lang: z14.string().max(10).optional()
+      lang: z15.string().max(10).optional()
     });
   }
 });
@@ -140991,12 +136737,12 @@ var init_cineStudioSourceResolver = __esm({
 });
 
 // server/services/movieRecapService.ts
-import crypto47 from "crypto";
+import crypto46 from "crypto";
 import { EventEmitter as EventEmitter2 } from "events";
 import { execFile as execFile5 } from "child_process";
-import fs43 from "fs";
+import fs42 from "fs";
 import os13 from "os";
-import path39 from "path";
+import path38 from "path";
 function emitJobUpdate(job) {
   jobEmitter.emit(`job:${job.id}`, { ...job, parts: job.parts.map((p) => ({ ...p })) });
 }
@@ -141093,17 +136839,17 @@ function normalizeAspectRatio(raw) {
 }
 function getJobDir(jobId) {
   if (!isValidMovieRecapJobId(jobId)) return null;
-  const resolved = path39.resolve(STORAGE_ROOT2, jobId);
-  if (!resolved.startsWith(STORAGE_ROOT2 + path39.sep)) return null;
+  const resolved = path38.resolve(STORAGE_ROOT2, jobId);
+  if (!resolved.startsWith(STORAGE_ROOT2 + path38.sep)) return null;
   return resolved;
 }
 async function ensureStorageReady3() {
   if (storageInitialized) return;
   storageInitialized = true;
   try {
-    await fs43.promises.mkdir(STORAGE_ROOT2, { recursive: true });
-    if (fs43.existsSync(INDEX_FILE4)) {
-      const raw = await fs43.promises.readFile(INDEX_FILE4, "utf8");
+    await fs42.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+    if (fs42.existsSync(INDEX_FILE4)) {
+      const raw = await fs42.promises.readFile(INDEX_FILE4, "utf8");
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const now = Date.now();
@@ -141128,7 +136874,7 @@ async function ensureStorageReady3() {
   }
 }
 async function persistJobsAndPrune() {
-  await fs43.promises.mkdir(STORAGE_ROOT2, { recursive: true });
+  await fs42.promises.mkdir(STORAGE_ROOT2, { recursive: true });
   const now = Date.now();
   const sorted = [...jobsCache].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -141144,13 +136890,13 @@ async function persistJobsAndPrune() {
   for (const old of evicted) {
     const dir = getJobDir(old.id);
     if (dir) {
-      await fs43.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+      await fs42.promises.rm(dir, { recursive: true, force: true }).catch(() => {
       });
     }
   }
   const tmpFile = `${INDEX_FILE4}.tmp`;
-  await fs43.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
-  await fs43.promises.rename(tmpFile, INDEX_FILE4);
+  await fs42.promises.writeFile(tmpFile, JSON.stringify(kept, null, 2), "utf8");
+  await fs42.promises.rename(tmpFile, INDEX_FILE4);
 }
 function getLocalOrigin() {
   const configured = String(process.env.CINESTUDIO_INTERNAL_WEB_ORIGIN || "").trim().replace(/\/+$/, "");
@@ -141955,8 +137701,8 @@ async function snapStartToKeyframeAndSceneCut(opts) {
 }
 async function synthesizeAndMixPartNarration(opts) {
   if (!opts.narrationText || opts.signal?.aborted) return;
-  const mp3Path = path39.join(opts.workDir, `nar_${opts.partKey}.mp3`);
-  const mixedPath = path39.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
+  const mp3Path = path38.join(opts.workDir, `nar_${opts.partKey}.mp3`);
+  const mixedPath = path38.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
   try {
     let audioInputPath = null;
     if (!audioInputPath) {
@@ -141979,7 +137725,7 @@ async function synthesizeAndMixPartNarration(opts) {
           new Promise((resolve) => setTimeout(() => resolve(null), 4500))
         ]);
         if (edgeBuf) {
-          await fs43.promises.writeFile(mp3Path, edgeBuf);
+          await fs42.promises.writeFile(mp3Path, edgeBuf);
           audioInputPath = mp3Path;
         }
       } catch {
@@ -142031,15 +137777,15 @@ async function synthesizeAndMixPartNarration(opts) {
       );
     }
     await runFfmpegClipRender(args, 45e3, { signal: opts.signal });
-    if (fs43.existsSync(mixedPath) && fs43.statSync(mixedPath).size > 16384) {
-      await fs43.promises.rename(mixedPath, opts.partPath);
+    if (fs42.existsSync(mixedPath) && fs42.statSync(mixedPath).size > 16384) {
+      await fs42.promises.rename(mixedPath, opts.partPath);
     }
   } catch (err) {
     logger.warn({ partKey: opts.partKey, err: err?.message }, "movie_recap_tts_mix_skipped");
   } finally {
-    await fs43.promises.rm(mp3Path, { force: true }).catch(() => {
+    await fs42.promises.rm(mp3Path, { force: true }).catch(() => {
     });
-    await fs43.promises.rm(mixedPath, { force: true }).catch(() => {
+    await fs42.promises.rm(mixedPath, { force: true }).catch(() => {
     });
   }
 }
@@ -142057,7 +137803,7 @@ async function runSceneTranscodeFfmpeg(opts) {
     signal
   } = opts;
   const safeBadge = sanitizeClipText(badgeText, 46);
-  const hasLogo = fs43.existsSync(LOGO_MARK_PATH);
+  const hasLogo = fs42.existsSync(LOGO_MARK_PATH);
   const isVertical = aspectRatio === "9:16";
   const args = [
     "-y",
@@ -142251,11 +137997,11 @@ async function renderSceneSegmentFast(opts) {
         if (bufs.length > 0) {
           const joined = Buffer.concat(bufs);
           const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
-          const rawPath = path39.join(
+          const rawPath = path38.join(
             workDir,
-            `hls_raw_${crypto47.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
+            `hls_raw_${crypto46.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
           );
-          await fs43.promises.writeFile(rawPath, joined);
+          await fs42.promises.writeFile(rawPath, joined);
           try {
             if (allowStreamCopy) {
               const muxArgs = [
@@ -142281,7 +138027,7 @@ async function renderSceneSegmentFast(opts) {
               ];
               await runFfmpegClipRender(muxArgs, 25e3, { signal });
               const spec = await probeClipVideoSpec(outputPath);
-              if (fs43.existsSync(outputPath) && fs43.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+              if (fs42.existsSync(outputPath) && fs42.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
                 return;
               }
             } else {
@@ -142298,12 +138044,12 @@ async function renderSceneSegmentFast(opts) {
                 outputPath,
                 signal
               });
-              if (fs43.existsSync(outputPath) && fs43.statSync(outputPath).size > 16384) {
+              if (fs42.existsSync(outputPath) && fs42.statSync(outputPath).size > 16384) {
                 return;
               }
             }
           } finally {
-            await fs43.promises.rm(rawPath, { force: true }).catch(() => {
+            await fs42.promises.rm(rawPath, { force: true }).catch(() => {
             });
           }
         }
@@ -142348,7 +138094,7 @@ async function renderSceneSegmentFast(opts) {
         { signal }
       );
       const spec = await probeClipVideoSpec(outputPath);
-      if (fs43.existsSync(outputPath) && fs43.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
+      if (fs42.existsSync(outputPath) && fs42.statSync(outputPath).size > 16384 && spec && spec.codec === "h264") {
         return;
       }
     } catch (err) {
@@ -142397,7 +138143,7 @@ async function renderSceneWithSourceFailover(opts) {
 }
 async function concatMp4FilesSafe(inputFiles, outputPath, workDir, fallbackTitle, opts) {
   if (inputFiles.length === 1) {
-    await fs43.promises.copyFile(inputFiles[0], outputPath);
+    await fs42.promises.copyFile(inputFiles[0], outputPath);
     return;
   }
   const fastCopy = Boolean(opts?.fastCopy);
@@ -142426,14 +138172,14 @@ async function processMovieRecapJob(jobId, params) {
     await persistJobsAndPrune().catch(() => {
     });
   };
-  const workDir = path39.join(os13.tmpdir(), `riffan-recap-${jobId}`);
+  const workDir = path38.join(os13.tmpdir(), `riffan-recap-${jobId}`);
   const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
   const aspectRatio = normalizeAspectRatio(params.aspectRatio);
   const spoilerFree = Boolean(params.spoilerFree);
   const narrationEnabled = Boolean(params.narrationEnabled);
   try {
-    await fs43.promises.mkdir(jobDir, { recursive: true });
-    await fs43.promises.mkdir(workDir, { recursive: true });
+    await fs42.promises.mkdir(jobDir, { recursive: true });
+    await fs42.promises.mkdir(workDir, { recursive: true });
     await updateJob2((j) => {
       j.status = "resolving";
       j.stageKey = "narrative_analysis";
@@ -142549,7 +138295,7 @@ async function processMovieRecapJob(jobId, params) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path39.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path38.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const cues = buildSceneSubtitleCues(
           partSubtitlePool,
           sIdx,
@@ -142577,8 +138323,8 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       if (ctrl.cancelled || ctrl.abortController.signal.aborted) return;
-      const partOutPath = path39.resolve(jobDir, `${partPlan.partKey}.mp4`);
-      if (!partOutPath.startsWith(jobDir + path39.sep)) {
+      const partOutPath = path38.resolve(jobDir, `${partPlan.partKey}.mp4`);
+      if (!partOutPath.startsWith(jobDir + path38.sep)) {
         throw new Error("Ruta de archivo inv\xE1lida");
       }
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
@@ -142590,7 +138336,7 @@ async function processMovieRecapJob(jobId, params) {
         signal: ctrl.abortController.signal
       });
       for (const sf of sceneFiles) {
-        await fs43.promises.rm(sf, { force: true }).catch(() => {
+        await fs42.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       if (narrationEnabled && narrationScripts[partPlan.partKey]) {
@@ -142603,15 +138349,15 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs43.promises.stat(partOutPath),
+        fs42.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       const plannedDur = partPlan.scenes.reduce((sum, sc) => sum + sc.durationSec, 0);
       partActualDurations[partPlan.partKey] = Math.round(partDur || plannedDur);
       let posterSaved = false;
       if (partPlan.partNumber === 1) {
-        const posterPath = path39.resolve(jobDir, "poster.jpg");
-        if (posterPath.startsWith(jobDir + path39.sep)) {
+        const posterPath = path38.resolve(jobDir, "poster.jpg");
+        if (posterPath.startsWith(jobDir + path38.sep)) {
           await runFfmpegClipRender(
             [
               "-y",
@@ -142631,7 +138377,7 @@ async function processMovieRecapJob(jobId, params) {
             { signal: ctrl.abortController.signal }
           ).catch(() => {
           });
-          posterSaved = fs43.existsSync(posterPath);
+          posterSaved = fs42.existsSync(posterPath);
         }
       }
       readyPartFiles.push(partOutPath);
@@ -142658,8 +138404,8 @@ async function processMovieRecapJob(jobId, params) {
       j.progressPct = 92;
       j.statusMessage = `4. Uniendo actos en Resumen Completo Guiado (${targetDurationMin} min)...`;
     });
-    const masterOutPath = path39.resolve(jobDir, "master.mp4");
-    if (masterOutPath.startsWith(jobDir + path39.sep) && readyPartFiles.length > 0) {
+    const masterOutPath = path38.resolve(jobDir, "master.mp4");
+    if (masterOutPath.startsWith(jobDir + path38.sep) && readyPartFiles.length > 0) {
       const useFastMasterCopy = aspectRatio === "16:9" && speedMode === "turbo";
       const cardDur = 1.5;
       const xfadeDur = 0.4;
@@ -142684,7 +138430,7 @@ async function processMovieRecapJob(jobId, params) {
         });
       }
       const [masterStat, masterDur] = await Promise.all([
-        fs43.promises.stat(masterOutPath),
+        fs42.promises.stat(masterOutPath),
         probeClipDurationSec(masterOutPath)
       ]);
       const chapters = [];
@@ -142740,7 +138486,7 @@ async function processMovieRecapJob(jobId, params) {
     });
   } finally {
     activeControllers.delete(jobId);
-    await fs43.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+    await fs42.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -142765,7 +138511,7 @@ async function startMovieRecapJob(params) {
       }
       if (j.status === "completed" && j.masterUrl) {
         const dir = getJobDir(j.id);
-        return Boolean(dir && fs43.existsSync(path39.join(dir, "master.mp4")));
+        return Boolean(dir && fs42.existsSync(path38.join(dir, "master.mp4")));
       }
       return false;
     });
@@ -142777,7 +138523,7 @@ async function startMovieRecapJob(params) {
   const totalTargetSec = targetDurationMin * 60;
   const partTargetSec = Math.round(totalTargetSec / labels.length);
   const safeBaseName = cleanTitle.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "pelicula";
-  const jobId = `mrecap_${Date.now()}_${crypto47.randomUUID().slice(0, 6)}`;
+  const jobId = `mrecap_${Date.now()}_${crypto46.randomUUID().slice(0, 6)}`;
   const parts = labels.map((actTitle, idx) => {
     const partNum = idx + 1;
     const partKey = `part-${partNum}`;
@@ -142884,12 +138630,12 @@ async function retryMovieRecapPart(jobId, partKey) {
     j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
   enqueueRecapTask(async () => {
-    const workDir = path39.join(os13.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const workDir = path38.join(os13.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
     try {
-      await fs43.promises.mkdir(jobDir, { recursive: true });
-      await fs43.promises.mkdir(workDir, { recursive: true });
+      await fs42.promises.mkdir(jobDir, { recursive: true });
+      await fs42.promises.mkdir(workDir, { recursive: true });
       const resolved = await resolveMovieStreamForRecap(
         {
           tmdbId: target.tmdbId,
@@ -142929,7 +138675,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       for (let sIdx = 0; sIdx < partPlan.scenes.length; sIdx += 1) {
         if (sig?.aborted) throw new Error("Operaci\xF3n cancelada");
         const sc = partPlan.scenes[sIdx];
-        const sceneOut = path39.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
+        const sceneOut = path38.join(workDir, `p${partPlan.partNumber}_s${sIdx + 1}.mp4`);
         const snappedStart = await snapStartToKeyframeAndSceneCut({
           targetStartSec: sc.startSec,
           hlsTimeline,
@@ -142962,7 +138708,7 @@ async function retryMovieRecapPart(jobId, partKey) {
         });
         sceneFiles.push(sceneOut);
       }
-      const partOutPath = path39.resolve(jobDir, `${partKey}.mp4`);
+      const partOutPath = path38.resolve(jobDir, `${partKey}.mp4`);
       await concatMp4FilesSafe(sceneFiles, partOutPath, workDir, badge, {
         aspectRatio,
         resolution: aspectRatio === "9:16" ? "576p" : "720p",
@@ -142972,11 +138718,11 @@ async function retryMovieRecapPart(jobId, partKey) {
         signal: sig
       });
       for (const sf of sceneFiles) {
-        await fs43.promises.rm(sf, { force: true }).catch(() => {
+        await fs42.promises.rm(sf, { force: true }).catch(() => {
         });
       }
       const [partStat, partDur] = await Promise.all([
-        fs43.promises.stat(partOutPath),
+        fs42.promises.stat(partOutPath),
         probeClipDurationSec(partOutPath)
       ]);
       await updateJob2((j) => {
@@ -142991,15 +138737,15 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
       const currentJob = jobsCache.find((x) => x.id === jobId);
       if (currentJob && currentJob.parts.every((p) => p.status === "ready")) {
-        const partPaths = currentJob.parts.map((p) => path39.resolve(jobDir, `${p.partKey}.mp4`));
-        if (partPaths.every((p) => fs43.existsSync(p))) {
+        const partPaths = currentJob.parts.map((p) => path38.resolve(jobDir, `${p.partKey}.mp4`));
+        if (partPaths.every((p) => fs42.existsSync(p))) {
           await updateJob2((j) => {
             j.status = "stitching";
             j.stageKey = "rendering_mp4";
             j.masterStatus = "rendering";
             j.statusMessage = "Uniendo todos los actos...";
           });
-          const masterOutPath = path39.resolve(jobDir, "master.mp4");
+          const masterOutPath = path38.resolve(jobDir, "master.mp4");
           const cardDur = 1.5;
           const xfadeDur = 0.4;
           await concatMp4FilesSafe(partPaths, masterOutPath, workDir, `Resumen ${currentJob.title}`, {
@@ -143015,7 +138761,7 @@ async function retryMovieRecapPart(jobId, partKey) {
             signal: sig
           });
           const [mStat, mDur] = await Promise.all([
-            fs43.promises.stat(masterOutPath),
+            fs42.promises.stat(masterOutPath),
             probeClipDurationSec(masterOutPath)
           ]);
           const chapters = [];
@@ -143065,7 +138811,7 @@ async function retryMovieRecapPart(jobId, partKey) {
       });
     } finally {
       activeControllers.delete(jobId);
-      await fs43.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
+      await fs42.promises.rm(workDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -143086,14 +138832,14 @@ async function getMovieRecapFile(jobId, fileKeyRaw) {
   const dir = getJobDir(jobId);
   if (!dir) return null;
   if (fileKeyRaw === "poster.jpg") {
-    const p = path39.resolve(dir, "poster.jpg");
-    if (!p.startsWith(dir + path39.sep) || !fs43.existsSync(p)) return null;
+    const p = path38.resolve(dir, "poster.jpg");
+    if (!p.startsWith(dir + path38.sep) || !fs42.existsSync(p)) return null;
     return { filePath: p, fileName: "poster.jpg" };
   }
   const fileKey = String(fileKeyRaw || "").replace(/\.mp4$/i, "");
   if (!isValidMovieRecapPartKey(fileKey)) return null;
-  const filePath = path39.resolve(dir, `${fileKey}.mp4`);
-  if (!filePath.startsWith(dir + path39.sep) || !fs43.existsSync(filePath)) return null;
+  const filePath = path38.resolve(dir, `${fileKey}.mp4`);
+  if (!filePath.startsWith(dir + path38.sep) || !fs42.existsSync(filePath)) return null;
   if (fileKey === "master") {
     return { filePath, fileName: job.masterFileName };
   }
@@ -143114,7 +138860,7 @@ async function deleteMovieRecapJob(jobId) {
   }
   const dir = getJobDir(jobId);
   if (dir) {
-    await fs43.promises.rm(dir, { recursive: true, force: true }).catch(() => {
+    await fs42.promises.rm(dir, { recursive: true, force: true }).catch(() => {
     });
   }
   await persistJobsAndPrune();
@@ -143134,8 +138880,8 @@ var init_movieRecapService = __esm({
     init_proxyUtils();
     init_playbackRequestTiming();
     init_cineStudioSourceResolver();
-    STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path39.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path39.join(os13.tmpdir(), "riffantv-movie-recaps");
-    INDEX_FILE4 = path39.resolve(STORAGE_ROOT2, "index.json");
+    STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path38.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path38.join(os13.tmpdir(), "riffantv-movie-recaps");
+    INDEX_FILE4 = path38.resolve(STORAGE_ROOT2, "index.json");
     JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
     PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
     MAX_STORED_JOBS = 12;
@@ -143233,10 +138979,10 @@ var init_movieRecapService = __esm({
 });
 
 // server/routes/clipsRoutes.ts
-import crypto48 from "crypto";
-import fs44 from "fs";
+import crypto47 from "crypto";
+import fs43 from "fs";
 import os14 from "os";
-import path40 from "path";
+import path39 from "path";
 import express4 from "express";
 function sanitizeDownloadFilename(raw) {
   const cleaned = String(raw || "riffantv_clip").replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
@@ -143245,7 +138991,7 @@ function sanitizeDownloadFilename(raw) {
 function streamMp4WithByteRanges(filePath, fileName, req, res) {
   let stat;
   try {
-    stat = fs44.statSync(filePath);
+    stat = fs43.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Video file not accessible" });
     return;
@@ -143287,7 +139033,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs44.createReadStream(filePath, { start, end });
+    const stream2 = fs43.createReadStream(filePath, { start, end });
     req.on("close", () => {
       try {
         stream2.destroy();
@@ -143301,7 +139047,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs44.createReadStream(filePath);
+  const stream = fs43.createReadStream(filePath);
   req.on("close", () => {
     try {
       stream.destroy();
@@ -143502,24 +139248,24 @@ function registerClipsRoutes(app2) {
       const clipTitle = sanitizeClipText(String(req.query.title || ""), 46);
       const scoreLabel = sanitizeClipText(String(req.query.scoreLabel || ""), 28);
       const downloadName = sanitizeDownloadFilename(String(req.query.filename || "riffantv_goal"));
-      const hasLogoMark = fs44.existsSync(LOGO_MARK_PATH);
+      const hasLogoMark = fs43.existsSync(LOGO_MARK_PATH);
       const contentType = String(req.headers["content-type"] || "").toLowerCase();
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path40.join(os14.tmpdir(), `riffan-clip-${crypto48.randomUUID()}`);
+      const jobDir = path39.join(os14.tmpdir(), `riffan-clip-${crypto47.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
-      const inputPath = path40.join(jobDir, `input.${ext}`);
-      const audioInputPath = audioBuffer ? path40.join(jobDir, `audio.${ext}`) : null;
-      const outputPath = path40.join(jobDir, "output.mp4");
-      const posterPath = path40.join(jobDir, "poster.jpg");
+      const inputPath = path39.join(jobDir, `input.${ext}`);
+      const audioInputPath = audioBuffer ? path39.join(jobDir, `audio.${ext}`) : null;
+      const outputPath = path39.join(jobDir, "output.mp4");
+      const posterPath = path39.join(jobDir, "poster.jpg");
       let detectedAudioPeakSec = null;
       try {
         await runWithClipRenderQueue(async () => {
-          await fs44.promises.mkdir(jobDir, { recursive: true });
-          await fs44.promises.writeFile(inputPath, videoBuffer);
+          await fs43.promises.mkdir(jobDir, { recursive: true });
+          await fs43.promises.writeFile(inputPath, videoBuffer);
           if (audioBuffer && audioInputPath) {
-            await fs44.promises.writeFile(audioInputPath, audioBuffer);
+            await fs43.promises.writeFile(audioInputPath, audioBuffer);
           }
           if (autoCenterAudio && startOffsetSec === null && trimLastSec === 0) {
             const audioEnvelope = await detectAudioPeakEnvelope(
@@ -143587,7 +139333,7 @@ function registerClipsRoutes(app2) {
           }
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs44.promises.readFile(outputPath),
+          fs43.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration, 18);
@@ -143613,7 +139359,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_render_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to render MP4 clip" });
       } finally {
-        await fs44.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs43.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -143635,20 +139381,20 @@ function registerClipsRoutes(app2) {
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ""), 28);
     const minuteLabel = sanitizeClipText(String(req.body?.minuteLabel || "EN VIVO"), 24);
-    const hasLogoMark = fs44.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs43.existsSync(LOGO_MARK_PATH);
     const tail = await downloadHlsTailBuffer(streamUrl, targetDuration + 10).catch(() => null);
     if (!tail || tail.buffer.length < 4096) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path40.join(os14.tmpdir(), `riffan-livecap-${crypto48.randomUUID()}`);
-    const inputPath = path40.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
-    const outputPath = path40.join(jobDir, "output.mp4");
-    const posterPath = path40.join(jobDir, "poster.jpg");
+    const jobDir = path39.join(os14.tmpdir(), `riffan-livecap-${crypto47.randomUUID()}`);
+    const inputPath = path39.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
+    const outputPath = path39.join(jobDir, "output.mp4");
+    const posterPath = path39.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs44.promises.mkdir(jobDir, { recursive: true });
-        await fs44.promises.writeFile(inputPath, tail.buffer);
+        await fs43.promises.mkdir(jobDir, { recursive: true });
+        await fs43.promises.writeFile(inputPath, tail.buffer);
         const audioEnv = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => null);
         let startOffsetSec = null;
         if (audioEnv?.peakSec !== null && audioEnv?.peakSec !== void 0 && audioEnv.durationSec > targetDuration + 2) {
@@ -143675,7 +139421,7 @@ function registerClipsRoutes(app2) {
         await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs44.promises.readFile(outputPath),
+        fs43.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -143710,7 +139456,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_capture_live_failed");
       res.status(500).json({ ok: false, error: "Error capturando se\xF1al en vivo desde servidor" });
     } finally {
-      await fs44.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs43.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -143724,12 +139470,12 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path40.join(os14.tmpdir(), `riffan-pub-${crypto48.randomUUID()}`);
-      const mp4Temp = path40.join(jobDir, "clip.mp4");
-      const posterTemp = path40.join(jobDir, "poster.jpg");
+      const jobDir = path39.join(os14.tmpdir(), `riffan-pub-${crypto47.randomUUID()}`);
+      const mp4Temp = path39.join(jobDir, "clip.mp4");
+      const posterTemp = path39.join(jobDir, "poster.jpg");
       try {
-        await fs44.promises.mkdir(jobDir, { recursive: true });
-        await fs44.promises.writeFile(mp4Temp, mp4Buffer);
+        await fs43.promises.mkdir(jobDir, { recursive: true });
+        await fs43.promises.writeFile(mp4Temp, mp4Buffer);
         const dur = await probeClipDurationSec(mp4Temp);
         const posterBuf = await extractClipPosterBuffer(mp4Temp, posterTemp, dur);
         const rec = await publishSharedGoalClip({
@@ -143756,7 +139502,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_publish_failed");
         res.status(500).json({ ok: false, error: "Failed to publish shared goal clip" });
       } finally {
-        await fs44.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs43.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -143767,9 +139513,9 @@ function registerClipsRoutes(app2) {
     express4.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path40.join(os14.tmpdir(), `riffan-thumbs-${crypto48.randomUUID()}`);
+      const jobDir = path39.join(os14.tmpdir(), `riffan-thumbs-${crypto47.randomUUID()}`);
       try {
-        await fs44.promises.mkdir(jobDir, { recursive: true });
+        await fs43.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -143777,8 +139523,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip source missing" });
             return;
           }
-          inputPath = path40.join(jobDir, "clip.mp4");
-          await fs44.promises.writeFile(inputPath, rawBuf);
+          inputPath = path39.join(jobDir, "clip.mp4");
+          await fs43.promises.writeFile(inputPath, rawBuf);
         }
         const analysis = await extractClipFilmstripAndPeaks(inputPath, jobDir, 7);
         res.setHeader("Cache-Control", "no-store");
@@ -143787,7 +139533,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_thumbnails_failed");
         res.status(500).json({ ok: false, error: "Unable to extract timeline thumbnails" });
       } finally {
-        await fs44.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs43.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -143801,11 +139547,11 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path40.join(os14.tmpdir(), `riffan-trim-${crypto48.randomUUID()}`);
-      const outputPath = path40.join(jobDir, "trimmed.mp4");
-      const posterPath = path40.join(jobDir, "poster.jpg");
+      const jobDir = path39.join(os14.tmpdir(), `riffan-trim-${crypto47.randomUUID()}`);
+      const outputPath = path39.join(jobDir, "trimmed.mp4");
+      const posterPath = path39.join(jobDir, "poster.jpg");
       try {
-        await fs44.promises.mkdir(jobDir, { recursive: true });
+        await fs43.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -143813,8 +139559,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip buffer missing" });
             return;
           }
-          inputPath = path40.join(jobDir, "input.mp4");
-          await fs44.promises.writeFile(inputPath, rawBuf);
+          inputPath = path39.join(jobDir, "input.mp4");
+          await fs43.promises.writeFile(inputPath, rawBuf);
         }
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRender(
@@ -143848,7 +139594,7 @@ function registerClipsRoutes(app2) {
           );
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs44.promises.readFile(outputPath),
+          fs43.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
@@ -143865,7 +139611,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_trim_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to trim MP4 clip" });
       } finally {
-        await fs44.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs43.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -143900,12 +139646,12 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path40.join(os14.tmpdir(), `riffan-reel-${crypto48.randomUUID()}`);
-    const outputPath = path40.join(jobDir, "highlights.mp4");
-    const posterPath = path40.join(jobDir, "poster.jpg");
+    const jobDir = path39.join(os14.tmpdir(), `riffan-reel-${crypto47.randomUUID()}`);
+    const outputPath = path39.join(jobDir, "highlights.mp4");
+    const posterPath = path39.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs44.promises.mkdir(jobDir, { recursive: true });
+        await fs43.promises.mkdir(jobDir, { recursive: true });
         if (resolvedFiles.length >= 2) {
           await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
             aspectRatio,
@@ -143962,7 +139708,7 @@ function registerClipsRoutes(app2) {
         }
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs44.promises.readFile(outputPath),
+        fs43.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -143999,7 +139745,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_compile_highlights_failed");
       res.status(500).json({ ok: false, error: "Unable to compile highlights MP4" });
     } finally {
-      await fs44.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs43.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -144384,7 +140130,7 @@ var init_clipsRoutes = __esm({
 
 // server/routes/goalVaultRoutes.ts
 import express5 from "express";
-import fs45 from "fs";
+import fs44 from "fs";
 function enrichClipRecord(c) {
   return {
     ...c,
@@ -144513,7 +140259,7 @@ function registerGoalVaultRoutes(app2) {
       res.status(404).json({ ok: false, error: "Clip no encontrado" });
       return;
     }
-    const stat = fs45.statSync(filePath);
+    const stat = fs44.statSync(filePath);
     const fileSize = stat.size;
     const range = req.headers.range;
     res.setHeader("Accept-Ranges", "bytes");
@@ -144534,11 +140280,11 @@ function registerGoalVaultRoutes(app2) {
       res.status(206);
       res.setHeader("Content-Range", `bytes ${start}-${end}/${fileSize}`);
       res.setHeader("Content-Length", String(end - start + 1));
-      fs45.createReadStream(filePath, { start, end }).pipe(res);
+      fs44.createReadStream(filePath, { start, end }).pipe(res);
       return;
     }
     res.setHeader("Content-Length", String(fileSize));
-    fs45.createReadStream(filePath).pipe(res);
+    fs44.createReadStream(filePath).pipe(res);
   });
   app2.get("/api/goal-vault/clips/:clipId/poster.jpg", async (req, res) => {
     const clipId = String(req.params.clipId || "");
@@ -144553,7 +140299,7 @@ function registerGoalVaultRoutes(app2) {
     }
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("Content-Type", "image/jpeg");
-    fs45.createReadStream(filePath).pipe(res);
+    fs44.createReadStream(filePath).pipe(res);
   });
   app2.delete("/api/goal-vault/clips/:clipId", async (req, res) => {
     const clipId = String(req.params.clipId || "");
@@ -144574,6 +140320,21 @@ var init_goalVaultRoutes = __esm({
 
 // server/routes/aiHubRoutes.ts
 function registerAiHubRoutes(app2) {
+  const aiChatLimiter = createSlidingWindowRateLimiter({
+    maxRequests: 30,
+    windowMs: 6e4,
+    keyPrefix: "ai-hub-chat"
+  });
+  const aiUtilityLimiter = createSlidingWindowRateLimiter({
+    maxRequests: 60,
+    windowMs: 6e4,
+    keyPrefix: "ai-hub-utility"
+  });
+  const aiGenerativeLimiter = createSlidingWindowRateLimiter({
+    maxRequests: 10,
+    windowMs: 6e4,
+    keyPrefix: "ai-hub-generative"
+  });
   app2.get("/api/ai-hub/health", async (_req, res) => {
     try {
       const data = await getAiHubHealth();
@@ -144590,7 +140351,7 @@ function registerAiHubRoutes(app2) {
       res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app2.post("/api/ai-hub/chat", async (req, res) => {
+  app2.post("/api/ai-hub/chat", aiChatLimiter, async (req, res) => {
     try {
       const body = req.body || {};
       const rawTask = String(body.task || "fast").toLowerCase();
@@ -144608,7 +140369,7 @@ function registerAiHubRoutes(app2) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app2.post("/api/ai-hub/rerank", async (req, res) => {
+  app2.post("/api/ai-hub/rerank", aiUtilityLimiter, async (req, res) => {
     try {
       const { query, passages } = req.body || {};
       if (!query || !Array.isArray(passages) || passages.length === 0) {
@@ -144621,7 +140382,7 @@ function registerAiHubRoutes(app2) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app2.post("/api/ai-hub/safety", async (req, res) => {
+  app2.post("/api/ai-hub/safety", aiUtilityLimiter, async (req, res) => {
     try {
       const { state: state2, questions } = req.body || {};
       if (!state2) {
@@ -144634,7 +140395,7 @@ function registerAiHubRoutes(app2) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app2.post("/api/ai-hub/image", async (req, res) => {
+  app2.post("/api/ai-hub/image", aiGenerativeLimiter, async (req, res) => {
     try {
       const { prompt, width, height, steps } = req.body || {};
       if (!prompt) {
@@ -144647,7 +140408,7 @@ function registerAiHubRoutes(app2) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app2.post("/api/ai-hub/3d", async (req, res) => {
+  app2.post("/api/ai-hub/3d", aiGenerativeLimiter, async (req, res) => {
     try {
       const { image } = req.body || {};
       if (!image) {
@@ -144660,7 +140421,7 @@ function registerAiHubRoutes(app2) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   });
-  app2.post("/api/ai-hub/cosmos", async (req, res) => {
+  app2.post("/api/ai-hub/cosmos", aiGenerativeLimiter, async (req, res) => {
     try {
       const { prompt } = req.body || {};
       if (!prompt) {
@@ -144677,6 +140438,7 @@ function registerAiHubRoutes(app2) {
 var VALID_CHAT_TASKS;
 var init_aiHubRoutes = __esm({
   "server/routes/aiHubRoutes.ts"() {
+    init_errorHandler();
     init_riffanAiHubService();
     VALID_CHAT_TASKS = /* @__PURE__ */ new Set(["fast", "code", "orchestrator", "vision"]);
   }
@@ -144684,9 +140446,9 @@ var init_aiHubRoutes = __esm({
 
 // server/services/whisperHttpService.ts
 import { execFile as execFile6 } from "child_process";
-import crypto49 from "crypto";
-import fs46 from "fs";
-import path41 from "path";
+import crypto48 from "crypto";
+import fs45 from "fs";
+import path40 from "path";
 function parseBooleanEnv(raw, fallback) {
   if (raw === void 0 || raw.trim() === "") return fallback;
   return ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase());
@@ -145138,17 +140900,17 @@ async function probeWhisperHttpAvailability(opts) {
   return failed;
 }
 function buildWhisperCacheKey(audioSha256, language, model) {
-  return crypto49.createHash("sha256").update(`${audioSha256}|${language.toLowerCase()}|${model.toLowerCase()}`).digest("hex");
+  return crypto48.createHash("sha256").update(`${audioSha256}|${language.toLowerCase()}|${model.toLowerCase()}`).digest("hex");
 }
 function getCacheDir() {
   const custom = String(process.env.WHISPER_CACHE_DIR || "").trim();
-  return custom ? path41.resolve(custom) : path41.join(ENV.dataDir, "whisper-cache");
+  return custom ? path40.resolve(custom) : path40.join(ENV.dataDir, "whisper-cache");
 }
 function resolveSafeCachePath(cacheKey) {
   if (!/^[a-f0-9]{64}$/.test(cacheKey)) return null;
-  const dir = path41.resolve(getCacheDir());
-  const filePath = path41.resolve(dir, `${cacheKey}.json`);
-  if (!filePath.startsWith(dir + path41.sep)) return null;
+  const dir = path40.resolve(getCacheDir());
+  const filePath = path40.resolve(dir, `${cacheKey}.json`);
+  if (!filePath.startsWith(dir + path40.sep)) return null;
   return filePath;
 }
 async function readWhisperCache(cacheKey) {
@@ -145160,8 +140922,8 @@ async function readWhisperCache(cacheKey) {
   const filePath = resolveSafeCachePath(cacheKey);
   if (!filePath) return null;
   try {
-    if (!fs46.existsSync(filePath)) return null;
-    const raw = await fs46.promises.readFile(filePath, "utf8");
+    if (!fs45.existsSync(filePath)) return null;
+    const raw = await fs45.promises.readFile(filePath, "utf8");
     const parsed = JSON.parse(raw);
     if (parsed && parsed.parsed && Array.isArray(parsed.parsed.words)) {
       memoryTranscriptionCache.set(cacheKey, parsed);
@@ -145181,8 +140943,8 @@ async function writeWhisperCache(entry, cacheKey) {
   const filePath = resolveSafeCachePath(cacheKey);
   if (!filePath) return;
   try {
-    await fs46.promises.mkdir(path41.dirname(filePath), { recursive: true });
-    await fs46.promises.writeFile(filePath, JSON.stringify(entry), "utf8");
+    await fs45.promises.mkdir(path40.dirname(filePath), { recursive: true });
+    await fs45.promises.writeFile(filePath, JSON.stringify(entry), "utf8");
   } catch {
   }
 }
@@ -145262,7 +141024,7 @@ async function extractWavPcm16kMonoForWhisper(opts) {
         return;
       }
       try {
-        resolve(fs46.existsSync(opts.wavOutPath) && fs46.statSync(opts.wavOutPath).size > 2048);
+        resolve(fs45.existsSync(opts.wavOutPath) && fs45.statSync(opts.wavOutPath).size > 2048);
       } catch {
         resolve(false);
       }
@@ -145278,11 +141040,11 @@ async function extractWavPcm16kMonoForWhisper(opts) {
 }
 async function transcribeWavViaWhisperHttp(opts) {
   const cfg = getWhisperHttpConfig();
-  const jobId = `wh_${Date.now().toString(36)}_${crypto49.randomBytes(3).toString("hex")}`;
+  const jobId = `wh_${Date.now().toString(36)}_${crypto48.randomBytes(3).toString("hex")}`;
   const reqLang = normalizeWhisperLanguageCode(opts.language || cfg.language);
   const job = {
     id: jobId,
-    label: opts.label || path41.basename(opts.wavPath),
+    label: opts.label || path40.basename(opts.wavPath),
     status: "queued",
     language: reqLang,
     model: cfg.model,
@@ -145317,19 +141079,19 @@ async function transcribeWavViaWhisperHttp(opts) {
   if (cfg.configError || !cfg.baseUrl) {
     return fail(cfg.configError || "WHISPER_BASE_URL no configurada.");
   }
-  if (!fs46.existsSync(opts.wavPath)) {
+  if (!fs45.existsSync(opts.wavPath)) {
     return fail("Archivo WAV no encontrado para transcribir.");
   }
   let wavBuffer;
   try {
-    wavBuffer = await fs46.promises.readFile(opts.wavPath);
+    wavBuffer = await fs45.promises.readFile(opts.wavPath);
   } catch (err) {
     return fail(`No se pudo leer el WAV: ${err?.message || "error"}`);
   }
   if (wavBuffer.length < 1024) {
     return fail("Archivo WAV demasiado corto o vac\xEDo.");
   }
-  const audioSha256 = crypto49.createHash("sha256").update(wavBuffer).digest("hex");
+  const audioSha256 = crypto48.createHash("sha256").update(wavBuffer).digest("hex");
   const cacheKey = buildWhisperCacheKey(audioSha256, reqLang, cfg.model);
   if (!opts.skipCache) {
     const cached = await readWhisperCache(cacheKey);
@@ -145545,7 +141307,7 @@ __export(cineStudioFreeStt_exports, {
   transcribeWithFreeCloudStt: () => transcribeWithFreeCloudStt,
   wordsToSrt: () => wordsToSrt
 });
-import fs47 from "node:fs";
+import fs46 from "node:fs";
 function env6(name) {
   return process.env[name]?.trim() || "";
 }
@@ -145600,7 +141362,7 @@ async function transcribeDeepgram(wavPath, language, signal) {
   const response = await fetch("https://api.deepgram.com/v1/listen?" + qs.toString(), {
     method: "POST",
     headers: { Authorization: "Token " + key, "Content-Type": "audio/wav" },
-    body: fs47.readFileSync(wavPath),
+    body: fs46.readFileSync(wavPath),
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(6e4)]) : AbortSignal.timeout(6e4)
   });
   if (!response.ok) {
@@ -145616,7 +141378,7 @@ async function transcribeDeepgram(wavPath, language, signal) {
 async function transcribeGroq(wavPath, language, signal) {
   const key = env6("GROQ_API_KEY");
   const form = new FormData();
-  form.set("file", new Blob([fs47.readFileSync(wavPath)], { type: "audio/wav" }), "speech.wav");
+  form.set("file", new Blob([fs46.readFileSync(wavPath)], { type: "audio/wav" }), "speech.wav");
   form.set("model", "whisper-large-v3-turbo");
   form.set("language", language.startsWith("en") ? "en" : "es");
   form.set("response_format", "verbose_json");
@@ -145685,7 +141447,7 @@ function parseCloudflareWhisperJson(json) {
 async function transcribeCloudflare(wavPath, language, signal) {
   const account = env6("CLOUDFLARE_ACCOUNT_ID");
   const token2 = env6("CLOUDFLARE_API_TOKEN");
-  const audioBuf = fs47.readFileSync(wavPath);
+  const audioBuf = fs46.readFileSync(wavPath);
   const lang = language.startsWith("en") ? "en" : "es";
   try {
     const turboRes = await fetch(
@@ -145763,11 +141525,11 @@ var init_cineStudioFreeStt = __esm({
 
 // server/services/cineStudioWhisperService.ts
 import { execFile as execFile7 } from "child_process";
-import fs48 from "fs";
+import fs47 from "fs";
 import os15 from "os";
-import path42 from "path";
+import path41 from "path";
 function getWhisperModelsDir() {
-  return path42.join(ENV.dataDir, "whisper");
+  return path41.join(ENV.dataDir, "whisper");
 }
 function escapeFfmpegFilterGraphValue(rawPath) {
   return rawPath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'").replace(/,/g, "\\,").replace(/;/g, "\\;").replace(/\[/g, "\\[").replace(/\]/g, "\\]").replace(/\s/g, "\\ ");
@@ -145818,8 +141580,8 @@ function findWhisperCppBinary() {
   ].filter(Boolean);
   for (const candidate of candidates) {
     try {
-      if (fs48.existsSync(candidate) && fs48.statSync(candidate).isFile()) {
-        fs48.accessSync(candidate, fs48.constants.X_OK);
+      if (fs47.existsSync(candidate) && fs47.statSync(candidate).isFile()) {
+        fs47.accessSync(candidate, fs47.constants.X_OK);
         return candidate;
       }
     } catch {
@@ -145831,20 +141593,20 @@ function findInstalledWhisperModel() {
   const envModel = String(process.env.WHISPER_MODEL_PATH || "").trim();
   if (envModel) {
     try {
-      if (fs48.existsSync(envModel) && fs48.statSync(envModel).size > 1e7) {
-        return { modelPath: envModel, modelName: path42.basename(envModel) };
+      if (fs47.existsSync(envModel) && fs47.statSync(envModel).size > 1e7) {
+        return { modelPath: envModel, modelName: path41.basename(envModel) };
       }
     } catch {
     }
   }
   const dir = getWhisperModelsDir();
   try {
-    if (!fs48.existsSync(dir)) return null;
-    const files = fs48.readdirSync(dir);
+    if (!fs47.existsSync(dir)) return null;
+    const files = fs47.readdirSync(dir);
     const best = selectBestWhisperModelFile(files);
     if (!best) return null;
-    const fullPath = path42.join(dir, best);
-    if (fs48.statSync(fullPath).size > 1e7) {
+    const fullPath = path41.join(dir, best);
+    if (fs47.statSync(fullPath).size > 1e7) {
       return { modelPath: fullPath, modelName: best };
     }
   } catch {
@@ -145948,9 +141710,9 @@ async function getTranscriberStatus(opts) {
 async function transcribeNarrationAudioWithWhisper(opts) {
   const httpCfg = getWhisperHttpConfig();
   const safeStem = opts.fileStem.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const wavPath = opts.audioAlreadyPreparedForWhisper ? opts.audioPath : path42.join(opts.workDir, `${safeStem}_nar_16k.wav`);
+  const wavPath = opts.audioAlreadyPreparedForWhisper ? opts.audioPath : path41.join(opts.workDir, `${safeStem}_nar_16k.wav`);
   try {
-    const wavOk = opts.audioAlreadyPreparedForWhisper ? await fs48.promises.stat(wavPath).then(
+    const wavOk = opts.audioAlreadyPreparedForWhisper ? await fs47.promises.stat(wavPath).then(
       (st) => !opts.signal?.aborted && st.isFile() && st.size > 2048,
       () => false
     ) : await extractWavPcm16kMonoForWhisper({
@@ -146027,7 +141789,7 @@ async function transcribeNarrationAudioWithWhisper(opts) {
     };
   } finally {
     if (!opts.audioAlreadyPreparedForWhisper) {
-      await fs48.promises.rm(wavPath, { force: true }).catch(() => {
+      await fs47.promises.rm(wavPath, { force: true }).catch(() => {
       });
     }
   }
@@ -146119,26 +141881,26 @@ __export(reelsStudioService_exports, {
   saveReelsStyleGuide: () => saveReelsStyleGuide,
   startReelRenderJob: () => startReelRenderJob
 });
-import fs49 from "node:fs";
+import fs48 from "node:fs";
 import fsp2 from "node:fs/promises";
-import path43 from "node:path";
+import path42 from "node:path";
 import os16 from "node:os";
-import crypto50 from "node:crypto";
-import { execFile as execFile8, spawn as spawn12 } from "node:child_process";
+import crypto49 from "node:crypto";
+import { execFile as execFile8, spawn as spawn11 } from "node:child_process";
 import { promisify as promisify6 } from "node:util";
 function getReelsStudioRootDir() {
   const custom = String(process.env.REELS_STUDIO_DIR || "").trim();
-  if (custom) return path43.resolve(custom);
-  return path43.resolve(ROOT_DIR, "reels-studio");
+  if (custom) return path42.resolve(custom);
+  return path42.resolve(ROOT_DIR, "reels-studio");
 }
 function getReelsFolderPath(folder) {
-  return path43.join(getReelsStudioRootDir(), folder);
+  return path42.join(getReelsStudioRootDir(), folder);
 }
 function getReelsStyleGuidePath() {
-  return path43.join(getReelsStudioRootDir(), "reglas", "estilo.md");
+  return path42.join(getReelsStudioRootDir(), "reglas", "estilo.md");
 }
 function sanitizeReelsFilename(rawName) {
-  const base2 = path43.basename(String(rawName || "").trim());
+  const base2 = path42.basename(String(rawName || "").trim());
   const cleaned = base2.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+/, "").slice(0, 120);
   return cleaned || `asset_${Date.now()}.bin`;
 }
@@ -146148,10 +141910,10 @@ function resolveSafeFileInFolder(folder, rawName) {
   if (!trimmed || trimmed === "." || trimmed === ".." || trimmed.includes("/") || trimmed.includes("\\") || trimmed.includes("..") || trimmed.includes("\0")) {
     throw new Error("Nombre de archivo no v\xE1lido.");
   }
-  const safeName = path43.basename(trimmed);
-  const full = path43.resolve(dir, safeName);
-  const rel = path43.relative(dir, full);
-  if (rel.startsWith("..") || path43.isAbsolute(rel)) {
+  const safeName = path42.basename(trimmed);
+  const full = path42.resolve(dir, safeName);
+  const rel = path42.relative(dir, full);
+  if (rel.startsWith("..") || path42.isAbsolute(rel)) {
     throw new Error("Ruta fuera del workspace de ReelsStudio.");
   }
   return full;
@@ -146160,28 +141922,28 @@ async function ensureReelsWorkspace() {
   const root = getReelsStudioRootDir();
   const dirs = [
     root,
-    path43.join(root, "Videos"),
-    path43.join(root, "Referencias"),
-    path43.join(root, "Exportar"),
-    path43.join(root, "reglas")
+    path42.join(root, "Videos"),
+    path42.join(root, "Referencias"),
+    path42.join(root, "Exportar"),
+    path42.join(root, "reglas")
   ];
   for (const dir of dirs) {
     await fsp2.mkdir(dir, { recursive: true });
   }
   const stylePath = getReelsStyleGuidePath();
-  if (!fs49.existsSync(stylePath)) {
+  if (!fs48.existsSync(stylePath)) {
     await fsp2.writeFile(stylePath, DEFAULT_STYLE_GUIDE_MD, "utf8");
   }
   return getReelsWorkspaceSnapshot();
 }
 async function listFolderFiles(folder) {
   const dir = getReelsFolderPath(folder);
-  if (!fs49.existsSync(dir)) return [];
+  if (!fs48.existsSync(dir)) return [];
   const entries = await fsp2.readdir(dir, { withFileTypes: true }).catch(() => []);
   const files = [];
   for (const entry of entries) {
     if (!entry.isFile() || entry.name.startsWith(".")) continue;
-    const fullPath = path43.join(dir, entry.name);
+    const fullPath = path42.join(dir, entry.name);
     const stat = await fsp2.stat(fullPath).catch(() => null);
     if (!stat) continue;
     files.push({
@@ -146190,7 +141952,7 @@ async function listFolderFiles(folder) {
       sizeBytes: stat.size,
       modifiedAt: stat.mtime.toISOString(),
       url: `/api/reelsstudio/files/${folder}/${encodeURIComponent(entry.name)}`,
-      ext: path43.extname(entry.name).toLowerCase()
+      ext: path42.extname(entry.name).toLowerCase()
     });
   }
   return files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
@@ -146198,8 +141960,8 @@ async function listFolderFiles(folder) {
 async function getReelsWorkspaceSnapshot() {
   const root = getReelsStudioRootDir();
   const stylePath = getReelsStyleGuidePath();
-  const initialized = fs49.existsSync(path43.join(root, "Videos")) && fs49.existsSync(path43.join(root, "Referencias")) && fs49.existsSync(path43.join(root, "Exportar")) && fs49.existsSync(path43.join(root, "reglas"));
-  const styleGuideExists = fs49.existsSync(stylePath);
+  const initialized = fs48.existsSync(path42.join(root, "Videos")) && fs48.existsSync(path42.join(root, "Referencias")) && fs48.existsSync(path42.join(root, "Exportar")) && fs48.existsSync(path42.join(root, "reglas"));
+  const styleGuideExists = fs48.existsSync(stylePath);
   const styleGuideContent = styleGuideExists ? await fsp2.readFile(stylePath, "utf8").catch(() => DEFAULT_STYLE_GUIDE_MD) : DEFAULT_STYLE_GUIDE_MD;
   const [videos, referencias, exportar] = await Promise.all([
     listFolderFiles("Videos"),
@@ -146301,8 +142063,8 @@ async function getReelsEngineDependencies() {
   let hfInstalled = false;
   let hfVersion;
   try {
-    const pkgPath = path43.resolve(ROOT_DIR, "node_modules", "hyperframes", "package.json");
-    if (fs49.existsSync(pkgPath)) {
+    const pkgPath = path42.resolve(ROOT_DIR, "node_modules", "hyperframes", "package.json");
+    if (fs48.existsSync(pkgPath)) {
       const pkg = JSON.parse(await fsp2.readFile(pkgPath, "utf8"));
       hfInstalled = true;
       hfVersion = String(pkg.version || "installed");
@@ -146339,8 +142101,8 @@ async function getReelsEngineDependencies() {
   let edgeTtsVersion;
   let edgeTtsSource;
   try {
-    const edgePkgPath = path43.resolve(ROOT_DIR, "node_modules", "edge-tts-universal", "package.json");
-    if (fs49.existsSync(edgePkgPath)) {
+    const edgePkgPath = path42.resolve(ROOT_DIR, "node_modules", "edge-tts-universal", "package.json");
+    if (fs48.existsSync(edgePkgPath)) {
       const pkg = JSON.parse(await fsp2.readFile(edgePkgPath, "utf8"));
       edgeTtsInstalled = true;
       edgeTtsVersion = String(pkg.version || "installed");
@@ -146565,7 +142327,7 @@ async function nextExportFilename() {
 }
 function runFfmpeg(ffmpegBin, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn12(ffmpegBin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn11(ffmpegBin, args, { stdio: ["ignore", "ignore", "pipe"] });
     let stderrTail = "";
     child.stderr?.on("data", (chunk) => {
       stderrTail = (stderrTail + chunk.toString("utf8")).slice(-2e3);
@@ -146614,7 +142376,7 @@ function pruneOldJobs() {
 function createReelsStudioJob(init = {}) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const job = {
-    id: init.id || `reel_${crypto50.randomBytes(6).toString("hex")}`,
+    id: init.id || `reel_${crypto49.randomBytes(6).toString("hex")}`,
     status: init.status || "queued",
     progress: init.progress ?? 0,
     stage: init.stage || "En cola",
@@ -146654,7 +142416,7 @@ async function startReelRenderJob(input) {
   if (!scriptText && !audioFileName) {
     throw new Error("Debes indicar un guion de texto (para Edge TTS) o seleccionar un archivo de audio.");
   }
-  const jobId = `reel_${crypto50.randomBytes(6).toString("hex")}`;
+  const jobId = `reel_${crypto49.randomBytes(6).toString("hex")}`;
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const job = {
     id: jobId,
@@ -146672,14 +142434,14 @@ async function startReelRenderJob(input) {
     if (logLine) job.logs.push(logLine);
   };
   void (async () => {
-    const workDir = await fsp2.mkdtemp(path43.join(os16.tmpdir(), "reels-studio-"));
+    const workDir = await fsp2.mkdtemp(path42.join(os16.tmpdir(), "reels-studio-"));
     try {
       const ffmpegProbe = await resolveFfmpegBin2();
       if (!ffmpegProbe) {
         throw new Error("FFmpeg no est\xE1 instalado en el servidor.");
       }
       updateJob2({ status: "running", progress: 8, stage: "1/4 \xB7 Cargando reglas de estilo (estilo.md)\u2026" });
-      const styleMd = input.useStyleGuide !== false && fs49.existsSync(getReelsStyleGuidePath()) ? await fsp2.readFile(getReelsStyleGuidePath(), "utf8") : DEFAULT_STYLE_GUIDE_MD;
+      const styleMd = input.useStyleGuide !== false && fs48.existsSync(getReelsStyleGuidePath()) ? await fsp2.readFile(getReelsStyleGuidePath(), "utf8") : DEFAULT_STYLE_GUIDE_MD;
       const styleRules = parseStyleGuideRules(styleMd);
       if (typeof input.enableWhoosh === "boolean") {
         styleRules.enableWhoosh = input.enableWhoosh;
@@ -146688,7 +142450,7 @@ async function startReelRenderJob(input) {
       let ttsWordBoundaries = [];
       if (audioFileName) {
         audioPath = resolveSafeFileInFolder("Videos", audioFileName);
-        if (!fs49.existsSync(audioPath)) {
+        if (!fs48.existsSync(audioPath)) {
           throw new Error(`No se encontr\xF3 el archivo de audio en Videos/: ${audioFileName}`);
         }
         updateJob2({ progress: 25, stage: "1/4 \xB7 Audio cargado correctamente" }, `Audio seleccionado: ${audioFileName}`);
@@ -146698,7 +142460,7 @@ async function startReelRenderJob(input) {
           { progress: 14, stage: `1/4 \xB7 Generando voz con Edge TTS (${voice})\u2026` },
           `Sintetizando guion (${scriptText.length} caracteres) con ${voice}.`
         );
-        audioPath = path43.join(workDir, "voice.mp3");
+        audioPath = path42.join(workDir, "voice.mp3");
         const ttsRes = await synthesizeEdgeTtsAudio({ text: scriptText, voice, outMp3Path: audioPath });
         ttsWordBoundaries = ttsRes.wordBoundaries;
         updateJob2({ progress: 28, stage: "1/4 \xB7 Voz generada con Edge TTS" }, "Voz sintetizada correctamente.");
@@ -146738,7 +142500,7 @@ async function startReelRenderJob(input) {
         cues = buildFallbackCuesFromScript(scriptText, totalDurationSec);
         updateJob2({ progress: 52 }, `Subt\xEDtulos temporales generados desde el guion (${cues.length} bloques).`);
       }
-      const assPath = path43.join(workDir, "subtitles.ass");
+      const assPath = path42.join(workDir, "subtitles.ass");
       await fsp2.writeFile(assPath, buildStyledAssSubtitles(cues, styleRules.enableBounce), "utf8");
       updateJob2(
         { progress: 60, stage: "3/4 \xB7 Aplicando animaciones y transiciones de estilo.md (HyperFrames)\u2026" },
@@ -146751,15 +142513,15 @@ async function startReelRenderJob(input) {
         styleRules,
         cues
       });
-      await fsp2.writeFile(path43.join(workDir, "index.html"), hfHtml, "utf8");
+      await fsp2.writeFile(path42.join(workDir, "index.html"), hfHtml, "utf8");
       const videoExts = /* @__PURE__ */ new Set([".mp4", ".mov", ".mkv", ".webm", ".m4v"]);
       const requestedVideos = Array.isArray(input.videoFileNames) ? input.videoFileNames : [];
       const validVideoPaths = [];
       for (const name of requestedVideos) {
-        const ext = path43.extname(name).toLowerCase();
+        const ext = path42.extname(name).toLowerCase();
         if (!videoExts.has(ext)) continue;
         const full = resolveSafeFileInFolder("Videos", name);
-        if (fs49.existsSync(full)) validVideoPaths.push(full);
+        if (fs48.existsSync(full)) validVideoPaths.push(full);
       }
       if (validVideoPaths.length === 0) {
         const allVideos = (await listFolderFiles("Videos")).filter((f) => videoExts.has(f.ext));
@@ -146771,7 +142533,7 @@ async function startReelRenderJob(input) {
       const outputFullPath = resolveSafeFileInFolder("Exportar", outputFileName);
       updateJob2(
         { progress: 76, stage: `4/4 \xB7 Renderizando ${outputFileName} con FFmpeg (1080x1920)\u2026` },
-        validVideoPaths.length > 0 ? `Usando v\xEDdeo base: ${path43.basename(validVideoPaths[0])}` : "Sin v\xEDdeo en Videos/: generando fondo vertical cinem\xE1tico oscuro 1080x1920."
+        validVideoPaths.length > 0 ? `Usando v\xEDdeo base: ${path42.basename(validVideoPaths[0])}` : "Sin v\xEDdeo en Videos/: generando fondo vertical cinem\xE1tico oscuro 1080x1920."
       );
       const escapedAss = escapeFfmpegFilterGraphValue(assPath);
       const ffmpegArgs = ["-y", "-threads", String(process.env.CINE_FFMPEG_THREADS || "2")];
@@ -146889,25 +142651,25 @@ var init_reelsStudioService = __esm({
 });
 
 // server/services/cineStudioFreeTts.ts
-import { createHash as createHash9 } from "node:crypto";
-import fs50 from "node:fs";
-import path44 from "node:path";
+import { createHash as createHash10 } from "node:crypto";
+import fs49 from "node:fs";
+import path43 from "node:path";
 function env7(name) {
   return process.env[name]?.trim() || "";
 }
 function freeTtsCacheKey(text3, voice, speed, provider) {
-  return createHash9("sha256").update([text3, voice, String(speed), provider].join("\0")).digest("hex");
+  return createHash10("sha256").update([text3, voice, String(speed), provider].join("\0")).digest("hex");
 }
 function cacheDir() {
-  return path44.join(ROOT_DIR, "data", "cinestudio", "tts-cache");
+  return path43.join(ROOT_DIR, "data", "cinestudio", "tts-cache");
 }
 function readCachedAudio(key) {
   const cached = memoryCache2.get(key);
   if (cached?.length) return cached;
   try {
-    const file = path44.join(cacheDir(), key + ".mp3");
-    if (!fs50.existsSync(file)) return null;
-    const buf = fs50.readFileSync(file);
+    const file = path43.join(cacheDir(), key + ".mp3");
+    if (!fs49.existsSync(file)) return null;
+    const buf = fs49.readFileSync(file);
     if (buf.length > 256) {
       memoryCache2.set(key, buf);
       return buf;
@@ -146920,8 +142682,8 @@ function readCachedAudio(key) {
 function writeCachedAudio(key, audio) {
   memoryCache2.set(key, audio);
   try {
-    fs50.mkdirSync(cacheDir(), { recursive: true });
-    fs50.writeFileSync(path44.join(cacheDir(), key + ".mp3"), audio);
+    fs49.mkdirSync(cacheDir(), { recursive: true });
+    fs49.writeFileSync(path43.join(cacheDir(), key + ".mp3"), audio);
   } catch {
   }
 }
@@ -147080,8 +142842,8 @@ var init_cineStudioFreeTts = __esm({
 });
 
 // server/services/cineStudioFreeMedia.ts
-import fs51 from "node:fs";
-import path45 from "node:path";
+import fs50 from "node:fs";
+import path44 from "node:path";
 function env8(name) {
   return process.env[name]?.trim() || "";
 }
@@ -147143,8 +142905,8 @@ async function downloadFreesoundEffect(opts) {
   }
   const buf = Buffer.from(await audio.arrayBuffer());
   if (buf.length < 1024) return false;
-  fs51.mkdirSync(path45.dirname(opts.outputPath), { recursive: true });
-  fs51.writeFileSync(opts.outputPath, buf);
+  fs50.mkdirSync(path44.dirname(opts.outputPath), { recursive: true });
+  fs50.writeFileSync(opts.outputPath, buf);
   return true;
 }
 var init_cineStudioFreeMedia = __esm({
@@ -147559,11 +143321,11 @@ var init_reelsStudioAi = __esm({
 });
 
 // server/services/reelsStudioAiCreate.ts
-import fs52 from "node:fs";
+import fs51 from "node:fs";
 import fsp3 from "node:fs/promises";
-import path46 from "node:path";
+import path45 from "node:path";
 import os17 from "node:os";
-import { execFile as execFile9, spawn as spawn13 } from "node:child_process";
+import { execFile as execFile9, spawn as spawn12 } from "node:child_process";
 import { promisify as promisify7 } from "node:util";
 function env9(name) {
   return process.env[name]?.trim() || "";
@@ -147599,7 +143361,7 @@ async function resolveAiReelFfprobeBin() {
 }
 function runFfmpeg2(ffmpegBin, args, timeoutMs = 18e4) {
   return new Promise((resolve, reject) => {
-    const child = spawn13(ffmpegBin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn12(ffmpegBin, args, { stdio: ["ignore", "ignore", "pipe"] });
     let stderrTail = "";
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
@@ -147652,7 +143414,7 @@ async function probeAiReelMedia(filePath) {
 async function fetchBuffer(url, timeoutMs = 12e3) {
   try {
     const response = await fetch(url, {
-      headers: { "User-Agent": USER_AGENT2, Accept: "image/*,*/*" },
+      headers: { "User-Agent": USER_AGENT, Accept: "image/*,*/*" },
       redirect: "follow",
       signal: AbortSignal.timeout(timeoutMs)
     });
@@ -147741,7 +143503,7 @@ async function searchWikimediaImage(query) {
       origin: "*"
     });
     const response = await fetch(`https://commons.wikimedia.org/w/api.php?${qs.toString()}`, {
-      headers: { "User-Agent": USER_AGENT2 },
+      headers: { "User-Agent": USER_AGENT },
       signal: AbortSignal.timeout(1e4)
     });
     if (!response.ok) return null;
@@ -147763,7 +143525,7 @@ async function searchOpenverseImage(query) {
   try {
     const qs = new URLSearchParams({ q: query, page_size: "6", license_type: "commercial" });
     const response = await fetch(`https://api.openverse.org/v1/images/?${qs.toString()}`, {
-      headers: { "User-Agent": USER_AGENT2, Accept: "application/json" },
+      headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
       signal: AbortSignal.timeout(1e4)
     });
     if (!response.ok) return null;
@@ -147796,7 +143558,7 @@ async function downloadStockSceneImage(query, outPath) {
 async function renderProceduralSceneImage(opts) {
   const [c0, c1] = SCENE_PALETTES[opts.sceneIndex % SCENE_PALETTES.length];
   const safeTitle = opts.title.replace(/[:\\']/g, " ").slice(0, 28);
-  const font = fs52.existsSync("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf") ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf";
+  const font = fs51.existsSync("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf") ? "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" : "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf";
   await runFfmpeg2(opts.ffmpegBin, [
     "-y",
     "-f",
@@ -147898,7 +143660,7 @@ async function synthesizeEdgeTts(text3, voice, outPath) {
 async function synthesizeFliteTts(text3, outPath, workDir) {
   const ffmpegBin = await resolveAiReelFfmpegBin();
   if (!ffmpegBin) throw new Error("FFmpeg no est\xE1 instalado para el TTS local de respaldo.");
-  const textPath = path46.join(workDir, "flite_script.txt");
+  const textPath = path45.join(workDir, "flite_script.txt");
   const clean = text3.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w\s.,!?;:'-]/g, " ").replace(/\s+/g, " ").trim();
   await fsp3.writeFile(textPath, clean || "Reel generado con inteligencia artificial gratuita.", "utf8");
   await runFfmpeg2(ffmpegBin, ["-y", "-f", "lavfi", "-i", `flite=textfile=${textPath}:voice=slt`, outPath], 3e4);
@@ -147927,7 +143689,7 @@ async function synthesizeVoiceover(opts) {
   return { provider: "flite_local", words: [] };
 }
 async function transcribeVoiceover(opts) {
-  const wavPath = path46.join(opts.workDir, "voice_16k.wav");
+  const wavPath = path45.join(opts.workDir, "voice_16k.wav");
   try {
     await runFfmpeg2(opts.ffmpegBin, ["-y", "-i", opts.audioPath, "-ac", "1", "-ar", "16000", wavPath], 3e4);
     const cloud = await transcribeWithFreeCloudStt({ wavPath, language: opts.language }).catch(() => null);
@@ -147949,11 +143711,11 @@ async function transcribeVoiceover(opts) {
 }
 async function maybeDownloadAmbience(workDir) {
   if (process.env.VITEST) return void 0;
-  const outPath = path46.join(workDir, "ambience.mp3");
+  const outPath = path45.join(workDir, "ambience.mp3");
   const queries = ["soft cinematic ambience", "subtle whoosh", "calm background pad"];
   for (const query of queries) {
     const ok = await downloadFreesoundEffect({ query, outputPath: outPath }).catch(() => false);
-    if (ok && fs52.existsSync(outPath)) return outPath;
+    if (ok && fs51.existsSync(outPath)) return outPath;
   }
   return void 0;
 }
@@ -147963,7 +143725,7 @@ async function composeAiReelMp4(input) {
   const fps = input.fps || FPS;
   const clipPaths = [];
   for (let i = 0; i < input.sceneImagePaths.length; i++) {
-    const clipPath = path46.join(input.workDir, `scene_${String(i + 1).padStart(2, "0")}.mp4`);
+    const clipPath = path45.join(input.workDir, `scene_${String(i + 1).padStart(2, "0")}.mp4`);
     await renderKenBurnsClip({
       ffmpegBin,
       imagePath: input.sceneImagePaths[i],
@@ -147973,18 +143735,18 @@ async function composeAiReelMp4(input) {
     });
     clipPaths.push(clipPath);
   }
-  const concatList = path46.join(input.workDir, "concat.txt");
+  const concatList = path45.join(input.workDir, "concat.txt");
   await fsp3.writeFile(
     concatList,
     clipPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n") + "\n",
     "utf8"
   );
-  const silentVideo = path46.join(input.workDir, "video_silent.mp4");
+  const silentVideo = path45.join(input.workDir, "video_silent.mp4");
   await runFfmpeg2(ffmpegBin, ["-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", silentVideo]);
   const voiceMeta = await probeAiReelMedia(input.voicePath);
   const durationSec = Math.max(2, voiceMeta?.durationSec || input.sceneDurationsSec.reduce((a, b) => a + b, 0));
   const videoMeta = await probeAiReelMedia(silentVideo);
-  const paddedVideo = path46.join(input.workDir, "video_padded.mp4");
+  const paddedVideo = path45.join(input.workDir, "video_padded.mp4");
   if (!videoMeta || Math.abs((videoMeta.durationSec || 0) - durationSec) > 0.18) {
     await runFfmpeg2(ffmpegBin, [
       "-y",
@@ -148006,9 +143768,9 @@ async function composeAiReelMp4(input) {
   } else {
     await fsp3.copyFile(silentVideo, paddedVideo);
   }
-  const mixedAudio = path46.join(input.workDir, "mix.m4a");
+  const mixedAudio = path45.join(input.workDir, "mix.m4a");
   const fadeOutStart = Math.max(0.2, durationSec - 0.18);
-  if (input.sfxPath && fs52.existsSync(input.sfxPath)) {
+  if (input.sfxPath && fs51.existsSync(input.sfxPath)) {
     await runFfmpeg2(ffmpegBin, [
       "-y",
       "-i",
@@ -148046,7 +143808,7 @@ async function composeAiReelMp4(input) {
     ]);
   }
   const escapedAss = escapeFfmpegFilterGraphValue(input.assPath);
-  const fontsDir = fs52.existsSync("/usr/share/fonts/truetype/dejavu") ? "/usr/share/fonts/truetype/dejavu" : "/usr/share/fonts/truetype/liberation";
+  const fontsDir = fs51.existsSync("/usr/share/fonts/truetype/dejavu") ? "/usr/share/fonts/truetype/dejavu" : "/usr/share/fonts/truetype/liberation";
   await runFfmpeg2(ffmpegBin, [
     "-y",
     "-i",
@@ -148158,8 +143920,8 @@ async function materializeSceneImages(opts) {
   const paths = [];
   const sources = [];
   for (const scene of opts.script.scenes) {
-    const rawPath = path46.join(opts.workDir, `scene_${scene.id}_raw`);
-    const normPath = path46.join(opts.workDir, `scene_${scene.id}.png`);
+    const rawPath = path45.join(opts.workDir, `scene_${scene.id}_raw`);
+    const normPath = path45.join(opts.workDir, `scene_${scene.id}.png`);
     let source = "procedural";
     let wrote = false;
     const cfPath = `${rawPath}.png`;
@@ -148172,7 +143934,7 @@ async function materializeSceneImages(opts) {
     }
     try {
       if (wrote) {
-        const input = fs52.existsSync(cfPath) ? cfPath : `${rawPath}.jpg`;
+        const input = fs51.existsSync(cfPath) ? cfPath : `${rawPath}.jpg`;
         await normalizeSceneImage(opts.ffmpegBin, input, normPath);
       } else {
         await renderProceduralSceneImage({
@@ -148220,7 +143982,7 @@ async function startAiReelCreateJob(input) {
     patchReelsStudioJob(job.id, patch || {}, line);
   };
   void (async () => {
-    const workDir = await fsp3.mkdtemp(path46.join(os17.tmpdir(), "reels-ai-"));
+    const workDir = await fsp3.mkdtemp(path45.join(os17.tmpdir(), "reels-ai-"));
     try {
       const ffmpegBin = await resolveAiReelFfmpegBin();
       if (!ffmpegBin) throw new Error("FFmpeg no est\xE1 instalado en el servidor.");
@@ -148251,7 +144013,7 @@ async function startAiReelCreateJob(input) {
         log: (line) => log(line)
       });
       log("3/7 \xB7 Sintetizando la voz en off\u2026", { progress: 46, stage: "3/7 \xB7 Voz en off" });
-      const voicePath = path46.join(workDir, "voice.mp3");
+      const voicePath = path45.join(workDir, "voice.mp3");
       const tts = await synthesizeVoiceover({ text: script.narration, voice, outPath: voicePath, workDir });
       log(`Voz lista (${tts.provider}).`);
       const voiceMeta = await probeAiReelMedia(voicePath);
@@ -148267,7 +144029,7 @@ async function startAiReelCreateJob(input) {
         scriptText: script.narration,
         durationSec: audioDurationSec
       });
-      const assPath = path46.join(workDir, "captions.ass");
+      const assPath = path45.join(workDir, "captions.ass");
       await fsp3.writeFile(assPath, buildTikTokAssSubtitles(captions.cues), "utf8");
       log(`Subt\xEDtulos: ${captions.cues.length} bloques (${captions.source}).`);
       log("5/7 \xB7 Buscando ambiente / SFX gratuitos\u2026", { progress: 70, stage: "5/7 \xB7 Audio de ambiente" });
@@ -148328,7 +144090,7 @@ async function startAiReelCreateJob(input) {
   })();
   return job;
 }
-var execFileAsync3, FPS, WIDTH, HEIGHT, USER_AGENT2, SCENE_PALETTES;
+var execFileAsync3, FPS, WIDTH, HEIGHT, USER_AGENT, SCENE_PALETTES;
 var init_reelsStudioAiCreate = __esm({
   "server/services/reelsStudioAiCreate.ts"() {
     init_logger();
@@ -148343,7 +144105,7 @@ var init_reelsStudioAiCreate = __esm({
     FPS = 30;
     WIDTH = 1080;
     HEIGHT = 1920;
-    USER_AGENT2 = "RiffanTV-ReelsStudio/1.0 (free educational media; +https://riffantv.duckdns.org)";
+    USER_AGENT = "RiffanTV-ReelsStudio/1.0 (free educational media; +https://riffantv.duckdns.org)";
     SCENE_PALETTES = [
       ["0x140c24", "0xff4d6d"],
       ["0x071824", "0x3dd6c6"],
@@ -148359,7 +144121,7 @@ var init_reelsStudioAiCreate = __esm({
 
 // server/routes/reelsStudioRoutes.ts
 import express6 from "express";
-import fs53 from "node:fs";
+import fs52 from "node:fs";
 import fsp4 from "node:fs/promises";
 function registerReelsStudioRoutes(app2) {
   app2.get("/api/reelsstudio/workspace", async (_req, res) => {
@@ -148471,7 +144233,7 @@ function registerReelsStudioRoutes(app2) {
       const { folder, filename } = req.params;
       const safeFolder = folder;
       const filePath = resolveSafeFileInFolder(safeFolder, filename);
-      if (!fs53.existsSync(filePath)) {
+      if (!fs52.existsSync(filePath)) {
         res.status(404).json({ ok: false, error: "Archivo no encontrado" });
         return;
       }
@@ -148794,21 +144556,21 @@ var init_marketingShotcraftEngine = __esm({
 
 // server/services/marketingTrailerRenderer.ts
 import { execFile as execFile10 } from "child_process";
-import crypto51 from "crypto";
-import fs54 from "fs";
+import crypto50 from "crypto";
+import fs53 from "fs";
 import os18 from "os";
-import path47 from "path";
+import path46 from "path";
 function ensureOutputDir() {
-  fs54.mkdirSync(MARKETING_OUT_DIR, { recursive: true });
+  fs53.mkdirSync(MARKETING_OUT_DIR, { recursive: true });
 }
 function isValidMarketingJobId(id) {
   return /^mkt_[a-f0-9]{16}$/.test(id);
 }
 function resolveSafeMarketingVideoPath(jobId) {
   if (!isValidMarketingJobId(jobId)) return null;
-  const resolved = path47.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
-  if (!resolved.startsWith(MARKETING_OUT_DIR + path47.sep)) return null;
-  return fs54.existsSync(resolved) ? resolved : null;
+  const resolved = path46.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
+  if (!resolved.startsWith(MARKETING_OUT_DIR + path46.sep)) return null;
+  return fs53.existsSync(resolved) ? resolved : null;
 }
 function listMarketingTrailerJobs() {
   return Array.from(renderedJobs.values()).sort((a, b) => b.createdAt - a.createdAt);
@@ -148941,7 +144703,7 @@ function pruneOldTrailerFiles() {
     const filePath = resolveSafeMarketingVideoPath(job.jobId);
     if (filePath) {
       try {
-        fs54.unlinkSync(filePath);
+        fs53.unlinkSync(filePath);
       } catch {
       }
     }
@@ -148956,10 +144718,10 @@ async function renderMarketingTrailerMp4(input) {
     shots: input.shots
   });
   const { width, height } = resolveTrailerDimensions(plan.aspectRatio);
-  const jobId = `mkt_${crypto51.randomBytes(8).toString("hex")}`;
+  const jobId = `mkt_${crypto50.randomBytes(8).toString("hex")}`;
   ensureOutputDir();
-  const outputPath = path47.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
-  const tempDir = fs54.mkdtempSync(path47.join(os18.tmpdir(), "riffan-mkt-"));
+  const outputPath = path46.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
+  const tempDir = fs53.mkdtempSync(path46.join(os18.tmpdir(), "riffan-mkt-"));
   return runWithClipRenderQueue(async () => {
     try {
       const ffmpegInputArgs = [];
@@ -148969,8 +144731,8 @@ async function renderMarketingTrailerMp4(input) {
         const decoded = decodeValidatedImageDataUrl(shot.captureDataUrl);
         if (decoded) {
           usedRealCapturesCount += 1;
-          const imgPath = path47.join(tempDir, `shot_${idx}.${decoded.ext}`);
-          fs54.writeFileSync(imgPath, decoded.buf);
+          const imgPath = path46.join(tempDir, `shot_${idx}.${decoded.ext}`);
+          fs53.writeFileSync(imgPath, decoded.buf);
           ffmpegInputArgs.push("-i", imgPath);
           filterSegments.push(buildShotFilterChain(idx, shot, width, height, plan.fps, true));
         } else {
@@ -149036,7 +144798,7 @@ async function renderMarketingTrailerMp4(input) {
         outputPath
       ];
       await runFfmpegArgs(args, 55e3);
-      const stat = fs54.statSync(outputPath);
+      const stat = fs53.statSync(outputPath);
       const safeTitle = plan.title.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").slice(0, 32) || "trailer";
       const job = {
         jobId,
@@ -149059,14 +144821,14 @@ async function renderMarketingTrailerMp4(input) {
       return job;
     } catch (err) {
       try {
-        fs54.rmSync(outputPath, { force: true });
+        fs53.rmSync(outputPath, { force: true });
       } catch {
       }
       logger.warn({ err: err?.message, jobId }, "marketing_trailer_render_failed");
       throw err;
     } finally {
       try {
-        fs54.rmSync(tempDir, { recursive: true, force: true });
+        fs53.rmSync(tempDir, { recursive: true, force: true });
       } catch {
       }
     }
@@ -149081,7 +144843,7 @@ var init_marketingTrailerRenderer = __esm({
     init_logger();
     init_marketingShotcraftEngine();
     init_motionGraphicsEngine();
-    MARKETING_OUT_DIR = path47.resolve(ROOT_DIR, "data", "marketing-trailers");
+    MARKETING_OUT_DIR = path46.resolve(ROOT_DIR, "data", "marketing-trailers");
     MAX_CAPTURE_BYTES = 2.5 * 1024 * 1024;
     MAX_RETAINED_JOBS = 16;
     renderedJobs = /* @__PURE__ */ new Map();
@@ -149089,7 +144851,7 @@ var init_marketingTrailerRenderer = __esm({
 });
 
 // server/routes/marketingRoutes.ts
-import fs55 from "fs";
+import fs54 from "fs";
 function registerMarketingRoutes(app2) {
   app2.get(
     "/api/marketing/templates",
@@ -149146,7 +144908,7 @@ function registerMarketingRoutes(app2) {
         res.status(404).json({ ok: false, error: "Tr\xE1iler no encontrado o expirado" });
         return;
       }
-      const stat = fs55.statSync(filePath);
+      const stat = fs54.statSync(filePath);
       const totalSize = stat.size;
       const forceDownload = req.query.download === "1" || req.query.dl === "1";
       res.setHeader("Content-Type", "video/mp4");
@@ -149175,7 +144937,7 @@ function registerMarketingRoutes(app2) {
         res.status(206);
         res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
         res.setHeader("Content-Length", String(end - start + 1));
-        const stream2 = fs55.createReadStream(filePath, { start, end });
+        const stream2 = fs54.createReadStream(filePath, { start, end });
         req.on("close", () => {
           stream2.destroy();
         });
@@ -149183,7 +144945,7 @@ function registerMarketingRoutes(app2) {
         return;
       }
       res.setHeader("Content-Length", String(totalSize));
-      const stream = fs55.createReadStream(filePath);
+      const stream = fs54.createReadStream(filePath);
       req.on("close", () => {
         stream.destroy();
       });
@@ -149218,8 +144980,8 @@ var init_marketingRoutes = __esm({
 });
 
 // server/routes/driveStreamRoutes.ts
-import crypto52 from "crypto";
-import { Readable as Readable7 } from "stream";
+import crypto51 from "crypto";
+import { Readable as Readable6 } from "stream";
 import express7 from "express";
 function pruneExpiredTickets() {
   const now = Date.now();
@@ -149260,7 +145022,7 @@ function registerDriveStreamRoutes(app2) {
     const rawMime = String(req.body?.mimeType || "video/mp4").trim();
     const mimeType = /^video\/[a-zA-Z0-9.+-]+$/i.test(rawMime) ? rawMime : "video/mp4";
     pruneExpiredTickets();
-    const ticket = crypto52.randomUUID();
+    const ticket = crypto51.randomUUID();
     ticketStore.set(ticket, {
       fileId,
       token: token2,
@@ -149338,7 +145100,7 @@ function registerDriveStreamRoutes(app2) {
         res.end();
         return;
       }
-      const nodeStream = Readable7.fromWeb(upstream.body);
+      const nodeStream = Readable6.fromWeb(upstream.body);
       nodeStream.on("error", () => {
         if (!res.headersSent) {
           res.status(424).end();
@@ -150407,6 +146169,713 @@ var init_geminiPlanner = __esm({
     init_parsers();
     init_fallbackPlanner();
     init_cineStudioFallbackAi();
+  }
+});
+
+// server/utils/desEcb.ts
+var init_desEcb = __esm({
+  "server/utils/desEcb.ts"() {
+  }
+});
+
+// server/services/musicPlatformSync.ts
+function collectRenderers(root, key, out = [], depth = 0) {
+  if (!root || typeof root !== "object" || depth > 24) return out;
+  const obj2 = root;
+  if (obj2[key] && typeof obj2[key] === "object") {
+    out.push(obj2[key]);
+  }
+  if (Array.isArray(root)) {
+    for (const item of root) collectRenderers(item, key, out, depth + 1);
+  } else {
+    for (const val of Object.values(obj2)) {
+      if (val && typeof val === "object") collectRenderers(val, key, out, depth + 1);
+    }
+  }
+  return out;
+}
+function parseRunsText(node) {
+  if (!node) return "";
+  if (typeof node.simpleText === "string") return node.simpleText;
+  if (Array.isArray(node.runs)) {
+    return node.runs.map((r) => String(r?.text || "")).join("");
+  }
+  return "";
+}
+function pickBestThumb(thumbs) {
+  if (!Array.isArray(thumbs) || thumbs.length === 0) return "";
+  const sorted = [...thumbs].sort((a, b) => Number(b?.width || 0) - Number(a?.width || 0));
+  return String(sorted[0]?.url || thumbs[thumbs.length - 1]?.url || "");
+}
+function parseDurationLabel(label) {
+  const m = String(label || "").match(/(\d+):(\d{2})(?::(\d{2}))?/);
+  if (!m) return 0;
+  if (m[3]) return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+function splitCombinedArtistTitle(rawTitle, rawArtist) {
+  const t = String(rawTitle || "").trim();
+  const a = String(rawArtist || "").trim();
+  if (a && a !== "YouTube Music" && a !== "Artista" && a.toLowerCase() !== t.toLowerCase()) {
+    return { title: t, artist: a };
+  }
+  const sep = t.match(/^(.{2,48}?)\s+[-–—]\s+(.{2,})$/);
+  if (sep && !/^(official|video|audio|lyric|live|remix)\b/i.test(sep[1])) {
+    return { artist: sep[1].trim(), title: sep[2].trim() };
+  }
+  return { title: t, artist: a || "YouTube Music" };
+}
+function getYtmContextForQuery(query) {
+  if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(query)) {
+    return {
+      client: {
+        ...YTM_CONTEXT.client,
+        hl: "zh-CN",
+        gl: "TW"
+      }
+    };
+  }
+  if (/[\u0600-\u06ff]/.test(query)) {
+    return {
+      client: {
+        ...YTM_CONTEXT.client,
+        hl: "ar",
+        gl: "EG"
+      }
+    };
+  }
+  if (/[\u0400-\u04ff]/.test(query)) {
+    return {
+      client: {
+        ...YTM_CONTEXT.client,
+        hl: "ru",
+        gl: "RU"
+      }
+    };
+  }
+  return YTM_CONTEXT;
+}
+function parseYtmTrackFromResponsive(item) {
+  const flexCols = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
+  const titleRun = flexCols[0]?.musicResponsiveListItemFlexColumnRenderer?.text;
+  const subRun = flexCols[1]?.musicResponsiveListItemFlexColumnRenderer?.text;
+  const thirdRun = flexCols[2]?.musicResponsiveListItemFlexColumnRenderer?.text;
+  const title = parseRunsText(titleRun).trim();
+  const videoId = item?.playlistItemData?.videoId || item?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId || titleRun?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId || "";
+  if (!title || !videoId || typeof videoId !== "string" || videoId.length !== 11) return null;
+  const rawParts = [parseRunsText(subRun), parseRunsText(thirdRun)].filter(Boolean).join("\u2022").split("\u2022").map((s) => s.trim()).filter(Boolean);
+  const durPart = rawParts.find((p) => YTM_DURATION_RE.test(p)) || "";
+  const subParts = rawParts.filter(
+    (s) => !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s) && !YTM_VIEWS_RE.test(s)
+  );
+  const resolved = splitCombinedArtistTitle(title, subParts[0] || "YouTube Music");
+  const artistName = resolved.artist;
+  const cleanTitle = resolved.title;
+  const albumTitle = subParts[1] || "YouTube Music";
+  const thumbs = item?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails;
+  const cover = pickBestThumb(thumbs) || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  return {
+    id: `ytm-${videoId}`,
+    title: cleanTitle,
+    artist: {
+      id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
+      name: artistName,
+      picture: cover
+    },
+    album: {
+      id: `ytm-alb-trk-${videoId}`,
+      title: albumTitle,
+      cover,
+      coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
+    },
+    durationSec: parseDurationLabel(durPart),
+    source: "youtube_music",
+    youtubeVideoId: videoId
+  };
+}
+function parseYtmItemFromTwoRow(item) {
+  const title = parseRunsText(item?.title).trim();
+  const subtitle = parseRunsText(item?.subtitle).trim();
+  const thumbs = item?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails;
+  const cover = pickBestThumb(thumbs);
+  if (!title || !cover) return {};
+  const browseId = item?.navigationEndpoint?.browseEndpoint?.browseId;
+  const videoId = item?.navigationEndpoint?.watchEndpoint?.videoId || item?.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId;
+  const parts = subtitle.split("\u2022").map((s) => s.trim()).filter(Boolean);
+  const cleanedParts = parts.filter(
+    (p) => !YTM_TYPE_OR_NOISE_RE.test(p) && !YTM_DURATION_RE.test(p) && !YTM_VIEWS_RE.test(p)
+  );
+  const artistName = cleanedParts[0] || "YouTube Music";
+  if (typeof browseId === "string" && browseId.startsWith("MPREb_")) {
+    return {
+      album: {
+        id: `ytm-${browseId}`,
+        title,
+        cover,
+        coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : cover,
+        artist: {
+          id: `ytm-art-${encodeURIComponent(artistName.toLowerCase())}`,
+          name: artistName
+        },
+        genres: parts[0] && /^(album|álbum|single|ep|专辑|單曲)$/i.test(parts[0]) ? [parts[0]] : ["\xC1lbum"]
+      }
+    };
+  }
+  if (typeof videoId === "string" && videoId.length === 11) {
+    const resolved = splitCombinedArtistTitle(title, artistName);
+    return {
+      track: {
+        id: `ytm-${videoId}`,
+        title: resolved.title,
+        artist: {
+          id: `ytm-art-${encodeURIComponent(resolved.artist.toLowerCase())}`,
+          name: resolved.artist,
+          picture: cover
+        },
+        album: {
+          id: `ytm-alb-trk-${videoId}`,
+          title: "YouTube Music",
+          cover,
+          coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
+        },
+        durationSec: 0,
+        source: "youtube_music",
+        youtubeVideoId: videoId
+      }
+    };
+  }
+  return {};
+}
+async function searchYouTubeMusic(query) {
+  try {
+    const res = await fetch("https://music.youtube.com/youtubei/v1/search?alt=json", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": CHROME_UA7,
+        Origin: "https://music.youtube.com"
+      },
+      body: JSON.stringify({ context: getYtmContextForQuery(query), query }),
+      signal: AbortSignal.timeout(8500)
+    });
+    if (!res.ok) return { tracks: [], albums: [] };
+    const doc = await res.json();
+    const tracks = [];
+    const albums = [];
+    const seenT = /* @__PURE__ */ new Set();
+    const seenA = /* @__PURE__ */ new Set();
+    for (const card of collectRenderers(doc, "musicCardShelfRenderer")) {
+      const title = parseRunsText(card?.title).trim();
+      const videoId = card?.title?.runs?.[0]?.navigationEndpoint?.watchEndpoint?.videoId || card?.onTap?.watchEndpoint?.videoId || "";
+      const cover = pickBestThumb(card?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
+      if (title && typeof videoId === "string" && videoId.length === 11 && !seenT.has(`ytm-${videoId}`)) {
+        const rawSubParts = parseRunsText(card?.subtitle).split("\u2022").map((s) => s.trim()).filter(Boolean);
+        const durPart = rawSubParts.find((p) => YTM_DURATION_RE.test(p)) || "";
+        const subParts = rawSubParts.filter(
+          (s) => !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s) && !YTM_VIEWS_RE.test(s)
+        );
+        const resolved = splitCombinedArtistTitle(title, subParts[0] || "YouTube Music");
+        seenT.add(`ytm-${videoId}`);
+        tracks.push({
+          id: `ytm-${videoId}`,
+          title: resolved.title,
+          artist: {
+            id: `ytm-art-${encodeURIComponent(resolved.artist.toLowerCase())}`,
+            name: resolved.artist,
+            picture: cover
+          },
+          album: {
+            id: `ytm-alb-trk-${videoId}`,
+            title: subParts[1] || "YouTube Music",
+            cover: cover || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            coverXl: cover ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : `https://i.ytimg.com/vi/${videoId}/hq720.jpg`
+          },
+          durationSec: parseDurationLabel(durPart),
+          source: "youtube_music",
+          youtubeVideoId: videoId
+        });
+      }
+    }
+    for (const item of collectRenderers(doc, "musicResponsiveListItemRenderer")) {
+      const t = parseYtmTrackFromResponsive(item);
+      if (t && !seenT.has(t.id)) {
+        seenT.add(t.id);
+        tracks.push(t);
+      }
+      const browseId = item?.navigationEndpoint?.browseEndpoint?.browseId;
+      if (typeof browseId === "string" && browseId.startsWith("MPREb_") && !seenA.has(`ytm-${browseId}`)) {
+        const flex = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
+        const title = parseRunsText(flex[0]?.musicResponsiveListItemFlexColumnRenderer?.text).trim();
+        const sub = parseRunsText(flex[1]?.musicResponsiveListItemFlexColumnRenderer?.text).split("\u2022").map((s) => s.trim()).filter((s) => s && !YTM_TYPE_OR_NOISE_RE.test(s) && !YTM_DURATION_RE.test(s));
+        const cover = pickBestThumb(item?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails);
+        if (title && cover) {
+          seenA.add(`ytm-${browseId}`);
+          albums.push({
+            id: `ytm-${browseId}`,
+            title,
+            cover,
+            coverXl: cover.includes("=w") ? cover.replace(/=w\d+-h\d+/, "=w720-h720") : cover,
+            artist: { id: `ytm-art-${encodeURIComponent(sub[0] || "artist")}`, name: sub[0] || "YouTube Music" }
+          });
+        }
+      }
+    }
+    for (const item of collectRenderers(doc, "musicTwoRowItemRenderer")) {
+      const parsed = parseYtmItemFromTwoRow(item);
+      if (parsed.track && !seenT.has(parsed.track.id)) {
+        seenT.add(parsed.track.id);
+        tracks.push(parsed.track);
+      }
+      if (parsed.album && !seenA.has(parsed.album.id)) {
+        seenA.add(parsed.album.id);
+        albums.push(parsed.album);
+      }
+    }
+    return { tracks: tracks.slice(0, 20), albums: albums.slice(0, 12) };
+  } catch {
+    return { tracks: [], albums: [] };
+  }
+}
+async function searchItunesMusic(term, entity = "song", limit = 16, country = "ES") {
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=${entity}&limit=${limit}&country=${country}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.results) ? data.results : [];
+  } catch {
+    return [];
+  }
+}
+function mapItunesSongToTrack(r, source = "deezer") {
+  const art100 = String(r?.artworkUrl100 || r?.artworkUrl60 || "");
+  const cover = art100.replace(/100x100bb/, "400x400bb");
+  const coverXl = art100.replace(/100x100bb/, "800x800bb");
+  return {
+    id: `it-${r?.trackId || Math.random().toString(36).slice(2)}`,
+    title: String(r?.trackName || r?.collectionName || "Track"),
+    artist: {
+      id: `it-art-${r?.artistId || encodeURIComponent(String(r?.artistName || "artist"))}`,
+      name: String(r?.artistName || "Artista"),
+      picture: cover
+    },
+    album: {
+      id: `it-alb-${r?.collectionId || r?.trackId || "0"}`,
+      title: String(r?.collectionName || "\xC1lbum"),
+      cover,
+      coverXl
+    },
+    durationSec: Math.round(Number(r?.trackTimeMillis || 195e3) / 1e3),
+    explicit: r?.trackExplicitness === "explicit",
+    previewUrl: r?.previewUrl ? String(r.previewUrl) : void 0,
+    source
+  };
+}
+function mapItunesAlbumRef(r) {
+  const art100 = String(r?.artworkUrl100 || r?.artworkUrl60 || "");
+  const cover = art100.replace(/100x100bb/, "500x500bb");
+  const coverXl = art100.replace(/100x100bb/, "800x800bb");
+  return {
+    id: `it-alb-${r?.collectionId}`,
+    title: String(r?.collectionName || "\xC1lbum"),
+    cover,
+    coverXl,
+    artist: {
+      id: `it-art-${r?.artistId || "0"}`,
+      name: String(r?.artistName || "Artista"),
+      picture: cover
+    },
+    releaseDate: r?.releaseDate ? String(r.releaseDate) : void 0,
+    nbTracks: typeof r?.trackCount === "number" ? r.trackCount : void 0,
+    genres: r?.primaryGenreName ? [String(r.primaryGenreName)] : void 0
+  };
+}
+var YTM_CONTEXT, CHROME_UA7, YTM_TYPE_OR_NOISE_RE, YTM_DURATION_RE, YTM_VIEWS_RE;
+var init_musicPlatformSync = __esm({
+  "server/services/musicPlatformSync.ts"() {
+    YTM_CONTEXT = {
+      client: {
+        clientName: "WEB_REMIX",
+        clientVersion: "1.20241120.01.00",
+        hl: "es",
+        gl: "ES"
+      }
+    };
+    CHROME_UA7 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+    YTM_TYPE_OR_NOISE_RE = /^(song|canción|cancion|video|vídeo|single|ep|album|álbum|podcast|episode|episodio|explicit|e|lyrics|letra|hd|4k|歌曲|专辑|專輯|单曲|單曲|视频|影片|chanson|titre|cançó|àlbum|трек|песня|(?:19|20)\d{2})$/i;
+    YTM_DURATION_RE = /^\d+:\d{2}(?::\d{2})?$/;
+    YTM_VIEWS_RE = /(\b(views?|plays?|reproducciones|visualizaciones|vues|listeners?|subscribers?|oyentes)\b|\d+(?:[.,]\d+)?\s*(?:[kmb]\s+de\s+|m\s+de\s+|mil(?:lones)?\s+de\s+)?(?:visualizaciones|reproducciones|views?|plays?|vues)|次播放|次观看|次觀看|萬|万)/i;
+  }
+});
+
+// server/services/riffanMusicService.ts
+async function fetchJsonSafe3(url, timeoutMs = 6500, headers = {}) {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "RiffanMusic/1.0",
+        Accept: "application/json",
+        ...headers
+      },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+function mapDeezerArtist(raw) {
+  return {
+    id: String(raw?.id || ""),
+    name: String(raw?.name || "Artista"),
+    picture: raw?.picture_xl || raw?.picture_big || raw?.picture_medium || raw?.picture || "",
+    nbFan: typeof raw?.nb_fan === "number" ? raw.nb_fan : void 0,
+    nbAlbum: typeof raw?.nb_album === "number" ? raw.nb_album : void 0
+  };
+}
+function mapDeezerAlbum(raw) {
+  return {
+    id: String(raw?.id || ""),
+    title: String(raw?.title || "\xC1lbum"),
+    cover: raw?.cover_big || raw?.cover_medium || raw?.cover || "",
+    coverXl: raw?.cover_xl || raw?.cover_big || raw?.cover_medium || "",
+    artist: raw?.artist ? mapDeezerArtist(raw.artist) : void 0,
+    releaseDate: raw?.release_date ? String(raw.release_date) : void 0,
+    nbTracks: typeof raw?.nb_tracks === "number" ? raw.nb_tracks : void 0,
+    label: raw?.label ? String(raw.label) : void 0,
+    genres: Array.isArray(raw?.genres?.data) ? raw.genres.data.map((g) => String(g?.name || "")).filter(Boolean) : void 0
+  };
+}
+function mapDeezerTrack(raw, fallbackAlbum) {
+  const alb = raw?.album || fallbackAlbum || {};
+  return {
+    id: `dz-${raw?.id}`,
+    title: String(raw?.title_short || raw?.title || "Canci\xF3n"),
+    artist: raw?.artist ? mapDeezerArtist(raw.artist) : { id: "0", name: "Artista" },
+    album: {
+      id: String(alb?.id || ""),
+      title: String(alb?.title || ""),
+      cover: String(alb?.cover_medium || alb?.cover_big || alb?.cover || fallbackAlbum?.cover || ""),
+      coverXl: String(alb?.cover_xl || alb?.cover_big || alb?.cover || fallbackAlbum?.coverXl || "")
+    },
+    durationSec: Number(raw?.duration || 0),
+    explicit: Boolean(raw?.explicit_lyrics),
+    previewUrl: raw?.preview ? String(raw.preview) : void 0,
+    isrc: raw?.isrc ? String(raw.isrc) : void 0,
+    rank: typeof raw?.rank === "number" ? raw.rank : void 0,
+    source: "deezer"
+  };
+}
+function mapDeezerPlaylist(raw) {
+  return {
+    id: String(raw?.id || ""),
+    title: String(raw?.title || "Playlist"),
+    description: raw?.description ? String(raw.description) : void 0,
+    cover: String(raw?.picture_xl || raw?.picture_big || raw?.picture_medium || raw?.picture || ""),
+    nbTracks: typeof raw?.nb_tracks === "number" ? raw.nb_tracks : void 0,
+    creator: raw?.user?.name ? String(raw.user.name) : raw?.creator?.name ? String(raw.creator.name) : "Riffan Music"
+  };
+}
+function mapAudiusTrack(t) {
+  return {
+    id: `au-${t.id}`,
+    title: String(t.title || "Track"),
+    artist: {
+      id: `au-art-${t.user?.id || "0"}`,
+      name: String(t.user?.name || "Audius Artist"),
+      picture: String(t.user?.profile_picture?.["480x480"] || t.user?.profile_picture?.["150x150"] || "")
+    },
+    album: {
+      id: `au-alb-${t.id}`,
+      title: String(t.genre || "Audius Hi-Fi"),
+      cover: String(t.artwork?.["480x480"] || t.artwork?.["150x150"] || ""),
+      coverXl: String(t.artwork?.["1000x1000"] || t.artwork?.["480x480"] || "")
+    },
+    durationSec: Number(t.duration || 0),
+    source: "audius",
+    audiusId: String(t.id)
+  };
+}
+function interleaveUniqueTracks(lists, maxTotal = 32) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  const maxLen = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < maxLen && out.length < maxTotal; i++) {
+    for (const list of lists) {
+      const t = list[i];
+      if (!t || !t.id || seen.has(t.id)) continue;
+      seen.add(t.id);
+      out.push(t);
+      if (out.length >= maxTotal) break;
+    }
+  }
+  return out;
+}
+function normalizeStr(s) {
+  return String(s || "").normalize("NFKC").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|【[^】]*】/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+}
+function tokenizeForMatch(s) {
+  const norm2 = normalizeStr(s);
+  const tokens = /* @__PURE__ */ new Set();
+  for (const w of norm2.split(" ")) {
+    if (!w) continue;
+    if (CJK_CHAR_RE.test(w)) {
+      const chars = Array.from(w);
+      for (let i = 0; i < chars.length; i++) {
+        if (CJK_CHAR_RE.test(chars[i])) {
+          tokens.add(chars[i]);
+          if (i + 1 < chars.length && CJK_CHAR_RE.test(chars[i + 1])) {
+            tokens.add(chars[i] + chars[i + 1]);
+          }
+        }
+      }
+    } else if (w.length >= 2 || /^\d+$/.test(w)) {
+      tokens.add(w);
+    }
+  }
+  return tokens;
+}
+function tokenMatchMetrics(expected, candidate) {
+  const ta = tokenizeForMatch(expected);
+  const tb = tokenizeForMatch(candidate);
+  if (ta.size === 0 || tb.size === 0) return { recall: 0, precision: 0, f1: 0, hits: 0 };
+  let hits = 0;
+  for (const w of ta) {
+    if (tb.has(w)) hits++;
+  }
+  const recall = hits / ta.size;
+  const precision = hits / tb.size;
+  const f1 = hits > 0 ? 2 * recall * precision / (recall + precision) : 0;
+  return { recall, precision, f1, hits };
+}
+function tokenOverlapScore(a, b) {
+  return tokenMatchMetrics(a, b).recall;
+}
+async function searchYouTubeHtmlFallback(query, durationSec = 0, allow8d = false) {
+  try {
+    const res = await fetch(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+      {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+          "Accept-Language": CJK_CHAR_RE.test(query) ? "zh-CN,zh;q=0.9,en;q=0.8" : "es-ES,es;q=0.9,en;q=0.8"
+        },
+        signal: AbortSignal.timeout(3200)
+      }
+    );
+    if (!res.ok) return [];
+    const html = await res.text();
+    const jsonMatch = html.match(/var ytInitialData = (\{.*?\});<\/script>/);
+    const items = [];
+    if (jsonMatch?.[1]) {
+      try {
+        const parsed = JSON.parse(jsonMatch[1]);
+        const sections = parsed?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+        for (const sec of sections) {
+          for (const entry of sec?.itemSectionRenderer?.contents || []) {
+            if (entry?.videoRenderer?.videoId) items.push(entry.videoRenderer);
+          }
+        }
+      } catch {
+      }
+    }
+    const candidates = [];
+    for (const vr of items.slice(0, 12)) {
+      const id = String(vr.videoId || "");
+      const vTitle = String(vr.title?.runs?.[0]?.text || "");
+      const lenStr = String(vr.lengthText?.simpleText || "");
+      if (!id || !vTitle || !lenStr) continue;
+      const lenParts = lenStr.split(":").map(Number);
+      const sec = lenParts.length === 3 ? lenParts[0] * 3600 + lenParts[1] * 60 + lenParts[2] : lenParts.length === 2 ? lenParts[0] * 60 + lenParts[1] : 0;
+      if (!sec || sec < 45 || sec > 900) continue;
+      const lower = vTitle.toLowerCase();
+      if (!allow8d && /\b(1 hour|10 hours|slowed|reverb|nightcore|8d audio|cover|karaoke|reaction)\b/i.test(lower) && !/remix|instrumental/i.test(query)) {
+        continue;
+      }
+      if (allow8d && !/\b8d\b/i.test(lower)) {
+        continue;
+      }
+      const durDiff = durationSec > 20 ? Math.abs(sec - durationSec) : 0;
+      const overlap = tokenOverlapScore(query, vTitle);
+      let score = overlap * 100 - durDiff * 1.1;
+      if (allow8d && /\b8d\b/i.test(lower)) score += 30;
+      if (/\b(official audio|audio oficial|topic|auto-generated)\b/i.test(lower)) score += 18;
+      if (/\b(lyric|letra)\b/i.test(lower)) score += 6;
+      const isVideo = /\b(official video|video oficial|music video|videoclip|official mv)\b/i.test(lower);
+      if (isVideo) score += 8;
+      candidates.push({ id, title: vTitle, sec, score, isVideo });
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    return candidates;
+  } catch {
+    return [];
+  }
+}
+function mapRadioStations(rawList, maxTotal = 72) {
+  const seen = /* @__PURE__ */ new Set();
+  const stations = [];
+  for (const st of rawList) {
+    const streamUrl = String(st?.url_resolved || st?.url || "").trim();
+    const name = String(st?.name || "").trim();
+    if (!streamUrl || !name || seen.has(name.toLowerCase())) continue;
+    if (/\b(am|cope\b|ser\b|ondacero|esradio|rne radio nacional|radio 5|catalunya informacio|noticias)\b/i.test(name) && !/rock|mega|los40|cadena 100|europa|kiss|hit|music|flaix|radiolé|dial|mars|hitradio/i.test(name)) {
+      continue;
+    }
+    seen.add(name.toLowerCase());
+    const tags = String(st?.tags || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3);
+    stations.push({
+      id: `radio-${st?.stationuuid || stations.length}`,
+      name,
+      country: String(st?.countrycode || st?.country || "INTL"),
+      tags: tags.length > 0 ? tags : ["Music 24/7"],
+      favicon: String(st?.favicon || ""),
+      streamUrl,
+      bitrate: Number(st?.bitrate || 128),
+      codec: String(st?.codec || "MP3"),
+      votes: Number(st?.votes || 0)
+    });
+    if (stations.length >= maxTotal) break;
+  }
+  return stations;
+}
+async function searchMusicCatalog(query, type = "all") {
+  const clean = String(query || "").trim();
+  if (!clean) {
+    return { tracks: [], albums: [], artists: [], playlists: [], radios: [] };
+  }
+  const key = `v3:${type}:${clean.toLowerCase()}`;
+  const cached = searchCache2.get(key);
+  if (cached) return cached;
+  const qEnc = encodeURIComponent(clean);
+  const hasCjk = CJK_CHAR_RE.test(clean);
+  const wantTracks = type === "all" || type === "track";
+  const wantAlbums = type === "all" || type === "album";
+  const [
+    dzTracks,
+    dzAlbums,
+    dzArtists,
+    dzPlaylists,
+    audiusRes,
+    ytmRes,
+    itSongsPrimary,
+    itSongsExtra,
+    itAlbumsCjk,
+    rbByName
+  ] = await Promise.all([
+    wantTracks ? fetchJsonSafe3(`https://api.deezer.com/search/track?q=${qEnc}&limit=20`, 4500) : Promise.resolve(null),
+    wantAlbums ? fetchJsonSafe3(`https://api.deezer.com/search/album?q=${qEnc}&limit=14`, 4500) : Promise.resolve(null),
+    type === "all" || type === "artist" ? fetchJsonSafe3(`https://api.deezer.com/search/artist?q=${qEnc}&limit=12`, 4500) : Promise.resolve(null),
+    type === "all" || type === "playlist" ? fetchJsonSafe3(`https://api.deezer.com/search/playlist?q=${qEnc}&limit=12`, 4500) : Promise.resolve(null),
+    wantTracks && !hasCjk ? fetchJsonSafe3(`https://discoveryprovider.audius.co/v1/tracks/search?query=${qEnc}&app_name=RIFFAN`, 3200) : Promise.resolve(null),
+    wantTracks || wantAlbums ? searchYouTubeMusic(clean) : Promise.resolve({ tracks: [], albums: [] }),
+    wantTracks ? searchItunesMusic(clean, "song", hasCjk ? 12 : 8, hasCjk ? "TW" : "US") : Promise.resolve([]),
+    wantTracks && hasCjk ? searchItunesMusic(clean, "song", 10, "US") : Promise.resolve([]),
+    wantAlbums && hasCjk ? searchItunesMusic(clean, "album", 8, "TW") : Promise.resolve([]),
+    fetchJsonSafe3(
+      `https://de1.api.radio-browser.info/json/stations/byname/${qEnc}?limit=12&order=clickcount&reverse=true&hidebroken=true`,
+      3800
+    )
+  ]);
+  const dzMappedTracks = Array.isArray(dzTracks?.data) ? dzTracks.data.map((t) => mapDeezerTrack(t)) : [];
+  const audiusTracks = Array.isArray(audiusRes?.data) ? audiusRes.data.slice(0, 5).map((t) => mapAudiusTrack(t)) : [];
+  const itCombined = [...Array.isArray(itSongsPrimary) ? itSongsPrimary : [], ...Array.isArray(itSongsExtra) ? itSongsExtra : []];
+  const seenItTrack = /* @__PURE__ */ new Set();
+  const itTracks = [];
+  for (const x of itCombined) {
+    const mapped = mapItunesSongToTrack(x, "spotify");
+    const dedupeKey = `${mapped.title.toLowerCase()}|${mapped.artist.name.toLowerCase()}`;
+    if (!seenItTrack.has(dedupeKey)) {
+      seenItTrack.add(dedupeKey);
+      itTracks.push(mapped);
+    }
+    if (itTracks.length >= 12) break;
+  }
+  let ytFallbackTracks = [];
+  if (wantTracks && ytmRes.tracks.length === 0 && dzMappedTracks.length === 0 && itTracks.length === 0) {
+    const ytHtml = await searchYouTubeHtmlFallback(clean);
+    ytFallbackTracks = ytHtml.slice(0, 12).map((v) => {
+      const sepMatch = v.title.match(/^(.{2,45}?)\s+[-–—]\s+(.{2,})$/);
+      const parsedArtist = sepMatch ? sepMatch[1].trim() : "Artista";
+      const parsedTitle = sepMatch ? sepMatch[2].replace(/\([^)]*official[^)]*\)/gi, "").trim() : v.title;
+      return {
+        id: `ytm-${v.id}`,
+        title: parsedTitle || v.title,
+        artist: {
+          id: `ytm-art-${encodeURIComponent(parsedArtist.toLowerCase())}`,
+          name: parsedArtist,
+          picture: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`
+        },
+        album: {
+          id: `ytm-alb-trk-${v.id}`,
+          title: "YouTube Music",
+          cover: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+          coverXl: `https://i.ytimg.com/vi/${v.id}/hq720.jpg`
+        },
+        durationSec: v.sec,
+        source: "youtube_music",
+        youtubeVideoId: v.id
+      };
+    });
+  }
+  const rawMerged = interleaveUniqueTracks(
+    hasCjk ? [ytmRes.tracks, itTracks, dzMappedTracks, ytFallbackTracks] : [dzMappedTracks, ytmRes.tracks, itTracks, audiusTracks, ytFallbackTracks],
+    48
+  );
+  const alteredQueryRe = /\b(slowed|reverb|nightcore|8d|sped\s*up|karaoke|cover|remix|live|instrumental)\b/i;
+  const userWantedAltered = alteredQueryRe.test(clean);
+  const alteredTrackRe = /\b(slowed|reverb|nightcore|8d\s*audio|sped\s*up|chipmunk|karaoke|tribute\s*to)\b/i;
+  const mergedTracks = (userWantedAltered ? rawMerged : [...rawMerged].sort((a, b) => {
+    const aAlt = alteredTrackRe.test(`${a.title} ${a.album?.title || ""}`) ? 1 : 0;
+    const bAlt = alteredTrackRe.test(`${b.title} ${b.album?.title || ""}`) ? 1 : 0;
+    return aAlt - bAlt;
+  })).slice(0, 42);
+  const dzMappedAlbums = Array.isArray(dzAlbums?.data) ? dzAlbums.data.map((a) => mapDeezerAlbum(a)) : [];
+  const itMappedAlbums = Array.isArray(itAlbumsCjk) ? itAlbumsCjk.filter((a) => a?.collectionId).map((a) => mapItunesAlbumRef(a)) : [];
+  const albumMap = /* @__PURE__ */ new Map();
+  for (const alb of [...ytmRes.albums, ...itMappedAlbums, ...dzMappedAlbums]) {
+    if (alb.id && !albumMap.has(alb.id)) albumMap.set(alb.id, alb);
+  }
+  const mergedAlbums = Array.from(albumMap.values()).slice(0, 20);
+  const matchingRadios = Array.isArray(rbByName) ? mapRadioStations(rbByName, 16) : [];
+  const directArtists = Array.isArray(dzArtists?.data) ? dzArtists.data.map((a) => mapDeezerArtist(a)) : [];
+  const derivedArtistMap = /* @__PURE__ */ new Map();
+  for (const a of directArtists) {
+    if (a.id) derivedArtistMap.set(a.id, a);
+  }
+  for (const t of [...dzMappedTracks, ...ytmRes.tracks, ...itTracks]) {
+    const artName = t.artist.name;
+    if (t.artist.id && artName && artName !== "YouTube Music" && artName !== "Artista" && !/^\d+:\d{2}$/.test(artName) && !derivedArtistMap.has(t.artist.id)) {
+      derivedArtistMap.set(t.artist.id, t.artist);
+    }
+  }
+  const payload = {
+    tracks: mergedTracks,
+    albums: mergedAlbums,
+    artists: Array.from(derivedArtistMap.values()).slice(0, 14),
+    playlists: Array.isArray(dzPlaylists?.data) ? dzPlaylists.data.map((p) => mapDeezerPlaylist(p)) : [],
+    radios: matchingRadios
+  };
+  if (payload.tracks.length > 0 || payload.albums.length > 0 || payload.artists.length > 0 || payload.playlists.length > 0 || payload.radios.length > 0) {
+    searchCache2.set(key, payload);
+  }
+  return payload;
+}
+var homeCache3, searchCache2, entityCache, lyricsCache, playbackCache, radioCache, CJK_CHAR_RE;
+var init_riffanMusicService = __esm({
+  "server/services/riffanMusicService.ts"() {
+    init_lruCache2();
+    init_logger();
+    init_desEcb();
+    init_cineStudioFallbackAi();
+    init_musicPlatformSync();
+    homeCache3 = new LruTtlCache(8, 12 * 60 * 1e3);
+    searchCache2 = new LruTtlCache(120, 8 * 60 * 1e3);
+    entityCache = new LruTtlCache(160, 15 * 60 * 1e3);
+    lyricsCache = new LruTtlCache(250, 60 * 60 * 1e3);
+    playbackCache = new LruTtlCache(300, 12 * 60 * 1e3);
+    radioCache = new LruTtlCache(12, 20 * 60 * 1e3);
+    CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
   }
 });
 
@@ -152290,11 +148759,6 @@ function registerMediaRoutes(app2, deps2) {
     windowMs: 6e4,
     keyPrefix: "hls-proxy"
   });
-  const musicMatchRateLimit = createSlidingWindowRateLimiter({
-    maxRequests: 20,
-    windowMs: 6e4,
-    keyPrefix: "music-match"
-  });
   const embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
     maxRequests: 180,
     windowMs: 6e4,
@@ -152302,7 +148766,6 @@ function registerMediaRoutes(app2, deps2) {
   });
   app2.use("/api/extract/stream", extractStreamRateLimit);
   app2.use("/api/hls-proxy", hlsProxyRateLimit);
-  app2.use("/api/music/match-tracks", musicMatchRateLimit);
   app2.use(
     ["/api/img-proxy", "/api/embed-proxy", "/api/embed-script", "/api/embed-fetch"],
     embedAndImgProxyRateLimit
@@ -152339,7 +148802,6 @@ function registerMediaRoutes(app2, deps2) {
   registerProvidersRoutes(app2, { getPublicOrigin: getPublicOrigin2 });
   registerAtresplayerRoutes(app2);
   registerMovistarDaznRoutes(app2);
-  registerMusicRoutes(app2);
   registerVpnGatewayRoutes(app2);
   registerPushRoutes(app2);
   registerClipsRoutes(app2);
@@ -152381,7 +148843,6 @@ var init_mediaRoutes = __esm({
     init_providersRoutes();
     init_atresplayerRoutes();
     init_movistarDaznRoutes();
-    init_musicRoutes();
     init_vpnGatewayRoutes();
     init_pushRoutes();
     init_clipsRoutes();
@@ -152403,8 +148864,8 @@ __export(spaFrontendMount_exports, {
   mountSpaFrontend: () => mountSpaFrontend,
   sendExternalReservedNotFoundIfMatched: () => sendExternalReservedNotFoundIfMatched
 });
-import fs56 from "fs";
-import path48 from "path";
+import fs55 from "fs";
+import path47 from "path";
 import express8 from "express";
 function sendExternalReservedNotFoundIfMatched(req, res) {
   if (!isExternalReservedPath(req.path)) return false;
@@ -152419,9 +148880,9 @@ function sendExternalReservedNotFoundIfMatched(req, res) {
 }
 function mountSpaFrontend(app2, deps2) {
   const { rootDir, isProd, httpServer: httpServer2, getPublicOrigin: getPublicOrigin2, sendSmartTvReceiverHtml: sendSmartTvReceiverHtml2 } = deps2;
-  const distDir = path48.resolve(rootDir, "dist");
-  const distIndex = path48.join(distDir, "index.html");
-  const serveBuiltDist = isProd || process.env.DISABLE_HMR === "true" && process.env.FORCE_VITE_DEV !== "1" && fs56.existsSync(distIndex);
+  const distDir = path47.resolve(rootDir, "dist");
+  const distIndex = path47.join(distDir, "index.html");
+  const serveBuiltDist = isProd || process.env.DISABLE_HMR === "true" && process.env.FORCE_VITE_DEV !== "1" && fs55.existsSync(distIndex);
   if (!serveBuiltDist) {
     let viteMiddleware = null;
     let viteInstance = null;
@@ -152462,9 +148923,9 @@ function mountSpaFrontend(app2, deps2) {
       const isMusicReq = isMusicAppPath(req.path);
       if (req.method === "GET" && viteInstance && (isMusicReq || shouldInjectDeepLinkOg(req.path))) {
         try {
-          const indexHtmlPath = path48.resolve(rootDir, "index.html");
+          const indexHtmlPath = path47.resolve(rootDir, "index.html");
           const [rawHtml, ogMeta] = await Promise.all([
-            fs56.promises.readFile(indexHtmlPath, "utf8"),
+            fs55.promises.readFile(indexHtmlPath, "utf8"),
             shouldInjectDeepLinkOg(req.path) ? resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : Promise.resolve(null)
           ]);
           const transformed = await viteInstance.transformIndexHtml(req.originalUrl, rawHtml);
@@ -152481,7 +148942,7 @@ function mountSpaFrontend(app2, deps2) {
         } catch {
         }
       }
-      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path48.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
+      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path47.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
       if (isHtmlNav) {
         const noStoreValue = "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
         const origSetHeader = res.setHeader.bind(res);
@@ -152505,12 +148966,12 @@ function mountSpaFrontend(app2, deps2) {
   let cachedAssetsMap = null;
   let cachedAssetsMapAt = 0;
   const ASSETS_MAP_TTL_MS = 3e4;
-  const publicDir = path48.resolve(rootDir, "public");
+  const publicDir = path47.resolve(rootDir, "public");
   const getDistIndexHtml = async () => {
     try {
-      const st = await fs56.promises.stat(distIndex);
+      const st = await fs55.promises.stat(distIndex);
       if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
-        cachedDistIndexHtml = await fs56.promises.readFile(distIndex, "utf8");
+        cachedDistIndexHtml = await fs55.promises.readFile(distIndex, "utf8");
         cachedDistIndexMtimeMs = st.mtimeMs;
         cachedDistIndexEtag = `W/"${st.size}-${Math.floor(st.mtimeMs)}"`;
       }
@@ -152520,16 +148981,16 @@ function mountSpaFrontend(app2, deps2) {
     }
   };
   const resolveHashedAssetCandidate = async (stem, ext) => {
-    const assetsDir = path48.join(distDir, "assets");
+    const assetsDir = path47.join(distDir, "assets");
     const now = Date.now();
     if (!cachedAssetsMap || now - cachedAssetsMapAt > ASSETS_MAP_TTL_MS) {
       try {
-        const files = await fs56.promises.readdir(assetsDir);
+        const files = await fs55.promises.readdir(assetsDir);
         const nextMap = /* @__PURE__ */ new Map();
         for (const f of files) {
           const m = f.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
           if (m) {
-            nextMap.set(`${m[1]}.${m[2]}`, path48.join(assetsDir, f));
+            nextMap.set(`${m[1]}.${m[2]}`, path47.join(assetsDir, f));
           }
         }
         cachedAssetsMap = nextMap;
@@ -152545,34 +149006,34 @@ function mountSpaFrontend(app2, deps2) {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
-      if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest") || filePath.includes(`${path48.sep}tv${path48.sep}`)) {
+      if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest") || filePath.includes(`${path47.sep}tv${path47.sep}`)) {
         res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
         return;
       }
-      if (filePath.includes(`${path48.sep}games${path48.sep}`)) {
+      if (filePath.includes(`${path47.sep}games${path47.sep}`)) {
         res.setHeader("Cache-Control", "no-cache, must-revalidate");
       }
       if (/\.(?:js|css|svg|json|html)$/i.test(filePath)) {
         res.setHeader("Vary", "Accept-Encoding");
       }
-      if (filePath.includes(`${path48.sep}assets${path48.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath) || filePath.includes(`${path48.sep}draco${path48.sep}`)) {
+      if (filePath.includes(`${path47.sep}assets${path47.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath) || filePath.includes(`${path47.sep}draco${path47.sep}`)) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         return;
       }
-      if (filePath.includes(`${path48.sep}assets${path48.sep}games${path48.sep}`)) {
+      if (filePath.includes(`${path47.sep}assets${path47.sep}games${path47.sep}`)) {
         res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=86400");
       }
     }
   };
-  if (!isProd && fs56.existsSync(publicDir)) {
+  if (!isProd && fs55.existsSync(publicDir)) {
     app2.use(express8.static(publicDir, staticCacheOptions));
   }
-  if (fs56.existsSync(distDir)) {
+  if (fs55.existsSync(distDir)) {
     app2.use(express8.static(distDir, staticCacheOptions));
   } else {
     logger.warn({ distDir }, "production_dist_directory_missing");
   }
-  if (isProd && fs56.existsSync(publicDir)) {
+  if (isProd && fs55.existsSync(publicDir)) {
     app2.use(express8.static(publicDir, staticCacheOptions));
   }
   app2.use((req, res, next) => {
@@ -152589,7 +149050,7 @@ function mountSpaFrontend(app2, deps2) {
       return sendSmartTvReceiverHtml2(res);
     }
     if (req.path.startsWith("/assets/")) {
-      const requestedBase = path48.basename(req.path);
+      const requestedBase = path47.basename(req.path);
       const hashMatch = requestedBase.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
       if (hashMatch) {
         const [, stem, ext] = hashMatch;
@@ -152647,14 +149108,14 @@ init_vodConstants();
 init_roomHubHelpers();
 init_runtimeMetricsCollector();
 init_tmdbService();
-import crypto53 from "crypto";
+import crypto52 from "crypto";
 import dns5 from "dns";
-import fs57 from "fs";
+import fs56 from "fs";
 import express9 from "express";
 import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
-import path49 from "path";
+import path48 from "path";
 import { fileURLToPath as fileURLToPath3 } from "url";
 
 // server/services/aiMovieRequestService.ts
@@ -153322,6 +149783,26 @@ init_tmdbCatalogHelpers();
 init_vodAudioLanguage();
 init_vodHostCircuitBreaker();
 init_signalLearningEngine();
+function normalizeTrackLangCode(raw) {
+  const clean = String(raw || "").trim().toUpperCase();
+  if (!clean) return "";
+  if (clean === "ES" || clean === "CAST" || clean === "ESP" || clean === "SPA" || clean === "CASTELLANO" || clean === "ES-ES") {
+    return "ES";
+  }
+  if (clean === "CA" || clean === "CAT" || clean === "CATALAN" || clean === "CATAL\xC0") {
+    return "CAT";
+  }
+  if (clean === "LAT" || clean === "LATINO" || clean === "ES-419" || clean === "ES-MX") {
+    return "LAT";
+  }
+  if (clean === "EN" || clean === "ENG" || clean === "ENGLISH") {
+    return "EN";
+  }
+  if (clean === "VOSE" || clean === "SUB") {
+    return "VOSE";
+  }
+  return clean;
+}
 function isXtreamProviderVodTrack(tr) {
   if (!tr) return false;
   const id = String(tr.id || "").toLowerCase();
@@ -153366,7 +149847,7 @@ function rankCandidateTracks({
   healthMap
 }) {
   const getLangScore = (trackLang) => {
-    const tl = String(trackLang || "").toUpperCase();
+    const tl = normalizeTrackLangCode(trackLang);
     const isUnknownForeign = tl === "OTHER" || tl !== "EN" && tl !== "ES" && tl !== "LAT" && tl !== "VOSE";
     if (isUnknownForeign) return 6;
     if (preferLang === "EN") {
@@ -156805,9 +153286,9 @@ function registerDetailsAndSubtitlesRoutes(app2, deps2) {
           }
           return { entries: list, totalPages: Number(primary?.total_pages || 1) };
         }
-        const path50 = mediaFilter === "movie" ? "/trending/movie/week" : mediaFilter === "tv" ? "/trending/tv/week" : "/trending/all/week";
+        const path49 = mediaFilter === "movie" ? "/trending/movie/week" : mediaFilter === "tv" ? "/trending/tv/week" : "/trending/all/week";
         const data = await fetchTmdbJson(
-          path50,
+          path49,
           { language: tmdbLang, page: String(page) },
           15 * 60 * 1e3
         ).catch(() => null);
@@ -158098,10 +154579,10 @@ async function resolveOrderedCandidateTracks(opts) {
 }
 async function buildResolvedCatalogStreamResult(opts) {
   const { primaryStreamUrl, primaryMode, resolvedTrack, validTracks } = opts.resolvedSelection;
-  const resolvedLang = String(resolvedTrack?.lang || opts.preferLang).toUpperCase();
+  const resolvedLang = normalizeTrackLangCode(String(resolvedTrack?.lang || opts.preferLang));
   const resolvedLabel = resolvedTrack?.label || opts.preferLang;
   const availableLanguages = Array.from(
-    new Set(validTracks.map((t) => String(t.lang || "").toUpperCase()).filter(Boolean))
+    new Set(validTracks.map((t) => normalizeTrackLangCode(String(t.lang || ""))).filter(Boolean))
   );
   const languageFallbackUsed = opts.preferLang === "ES" && resolvedLang !== "ES" || opts.preferLang === "LAT" && resolvedLang !== "LAT" || opts.preferLang === "VOSE" && resolvedLang !== "VOSE" || opts.preferLang === "EN" && resolvedLang !== "EN";
   const baseCleanTitle = opts.extractedMovidyCleanTitle || opts.extractedGnulaCleanTitle || opts.tmdbResolvedTitle;
@@ -158246,7 +154727,7 @@ async function handleCatalogMediaExtract(params) {
     shouldQueryVest
   } = await resolveCatalogMediaMetadata({
     readySource: !forceExtract && earlyMap ? earlyMap.then((tracks) => tracks.some(
-      (tr) => tr.lang === preferLang && Boolean(tr.resolvedStreamUrl) && (tr.resolverType === "direct_hls" || tr.resolverType === "direct_mp4")
+      (tr) => getSeriesProviderPriority(tr) < 3 && tr.lang === preferLang && Boolean(tr.resolvedStreamUrl) && (tr.resolverType === "direct_hls" || tr.resolverType === "direct_mp4")
     )) : void 0,
     rawInput,
     movidyUrlParam,
@@ -158771,8 +155252,8 @@ async function handleCatalogMediaExtract(params) {
     allDiscoverySettled = true;
   });
   if (params.moreSources) {
-    const remaining = extractStartedAt + 6500 - Date.now();
-    if (remaining > 0) await withExtractTimeout2(fullDiscoveryPromise, remaining, void 0);
+    const remaining = extractStartedAt + 9500 - Date.now();
+    if (remaining > 0) await withExtractTimeout2(Promise.allSettled([movidyP, gnulaExplicitP, seriesMetroP]).then(() => void 0), remaining, void 0);
   }
   const deadUrls = new Set(excludedUrlSet);
   let orderedTracks = [];
@@ -159070,6 +155551,7 @@ async function handleCatalogMediaExtract(params) {
     );
   }
   if (resolvedSelection) {
+    resolvedSelection = attachReadyBackups(resolvedSelection);
     if (resolvedSelection.primaryMode === "hls" && resolvedSelection.primaryStreamUrl) {
       void prewarmVodHlsProxyUrl(resolvedSelection.primaryStreamUrl).catch(() => {
       });
@@ -159479,7 +155961,7 @@ function registerStreamExtractRoute(app2, deps2) {
       });
     }
     const vodConfig = crypto26.createHash("sha256").update([process.env.AUTHORIZED_VOD_FEED_URL || "", process.env.AUTHORIZED_VOD_MEDIA_HOSTS || "", process.env.AUTHORIZED_VOD_FEED_TOKEN || ""].join("\0")).digest("hex").slice(0, 16);
-    const vodAudioCacheVersion = "vod-audio-v2|";
+    const vodAudioCacheVersion = "vod-audio-v3|";
     const cacheKey = `${vodAudioCacheVersion}v8|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ""}|${episodeParam || ""}|${resolverType}|${preferLang}|${sourceLangParam}|${isSandboxedFrame ? "sb1" : "sb0"}|${directOnly ? "do1" : "do0"}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}|${origTitleHint}`;
     const canonicalTmdbCacheKey = tmdbIdParam && !rawInput && (mediaTypeParam === "movie" || mediaTypeParam === "tv") ? `${vodAudioCacheVersion}v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ""}|${episodeParam || ""}|${preferLang}|${isSandboxedFrame ? "sb1" : "sb0"}|${directOnly ? "do1" : "do0"}` : "";
     if (req.query.pollId) res.set("Cache-Control", "no-store");
@@ -161392,10 +157874,7 @@ app.use("/api", (req, res, next) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD");
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-Api-Key, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control"
-  );
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Api-Key, Range, X-Riffan-User-Id, X-Requested-With, X-Admin-Request, Accept, Cache-Control");
   res.setHeader(
     "Access-Control-Expose-Headers",
     "Content-Range, Content-Length, Accept-Ranges, Content-Disposition, X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Audio-Peak-Sec, X-Clip-Shared-Id"
@@ -161430,7 +157909,7 @@ app.use((err, req, res, next) => {
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   const existingId = String(req.headers["x-request-id"] || "").trim();
-  const reqId = existingId && existingId.length <= 64 ? existingId : crypto53.randomBytes(6).toString("hex");
+  const reqId = existingId && existingId.length <= 64 ? existingId : crypto52.randomBytes(6).toString("hex");
   req.headers["x-request-id"] = reqId;
   res.setHeader("X-Request-Id", reqId);
   const t0 = Date.now();
@@ -161480,9 +157959,9 @@ var cachedTvHtmlBody = "";
 var cachedTvHtmlPath = "";
 function resolveSmartTvHtmlPath() {
   if (ENV.isProd && cachedTvHtmlPath) return cachedTvHtmlPath;
-  const publicPath = path49.resolve(__dirname3, "public", "tv-receiver.html");
-  const distPath = path49.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs57.existsSync(publicPath) ? publicPath : fs57.existsSync(distPath) ? distPath : null;
+  const publicPath = path48.resolve(__dirname3, "public", "tv-receiver.html");
+  const distPath = path48.resolve(__dirname3, "dist", "tv-receiver.html");
+  const target = fs56.existsSync(publicPath) ? publicPath : fs56.existsSync(distPath) ? distPath : null;
   if (target && ENV.isProd) {
     cachedTvHtmlPath = target;
   }
@@ -161511,7 +157990,7 @@ function sendSmartTvReceiverHtml(res) {
   try {
     const sig = getTvBuildSignature(__dirname3);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
-      const raw = fs57.readFileSync(target, "utf8");
+      const raw = fs56.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw.replace("<head>", `<head>
     ${buildMetaTag}`).replace(
@@ -161570,11 +158049,11 @@ function registerTvAndCatalogRoutes(app2) {
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
     const target = [
-      path49.resolve(__dirname3, "public", "vidaa", "index.html"),
-      path49.resolve(__dirname3, "dist", "vidaa", "index.html"),
-      path49.resolve(process.cwd(), "public", "vidaa", "index.html"),
-      path49.resolve(process.cwd(), "dist", "vidaa", "index.html")
-    ].find((candidate) => fs57.existsSync(candidate));
+      path48.resolve(__dirname3, "public", "vidaa", "index.html"),
+      path48.resolve(__dirname3, "dist", "vidaa", "index.html"),
+      path48.resolve(process.cwd(), "public", "vidaa", "index.html"),
+      path48.resolve(process.cwd(), "dist", "vidaa", "index.html")
+    ].find((candidate) => fs56.existsSync(candidate));
     if (!target) return res.status(404).type("text/plain").send("VIDAA installation guide not found");
     return res.status(200).type("html").sendFile(target);
   });

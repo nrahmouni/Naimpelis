@@ -1,5 +1,5 @@
 /** Keep the browser deadline outside the server's provider resolution window. */
-export const liveBudgetsMs = { probe: 3800, automatic: 6500, manual: 7500 } as const;
+export const liveBudgetsMs = { probe: 4500, automatic: 10500, manual: 11500 } as const;
 /** Extra client headroom for TLS, reverse-proxy, and mobile RTT over server resolution budgets. */
 export const liveProviderClientHeadroomMs = 3500;
 /** Upper safety margin above server budget before hard-aborting an in-flight manifest resolve. */

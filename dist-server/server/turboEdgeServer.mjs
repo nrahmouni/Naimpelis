@@ -1854,7 +1854,7 @@ var ENV = {
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
   appVersionName: process.env.NAIM_APP_VERSION || PACKAGE_APP_VERSION,
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 100,
+  appVersionCodeMobile: Math.max(101, Number(process.env.NAIM_MOBILE_VERSION_CODE) || 101),
   appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 100,
   appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 100,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
@@ -1930,6 +1930,42 @@ var ENV = {
     return raw;
   })()
 };
+(() => {
+  const env = process.env;
+  const isProd = env.NODE_ENV === "production";
+  const isTest = env.NODE_ENV === "test" || Boolean(env.VITEST);
+  const hasPg = Boolean(String(env.DATABASE_URL || "").trim()) || Boolean(String(env.PGHOST || "").trim()) && Boolean(String(env.PGDATABASE || "").trim()) && Boolean(String(env.PGUSER || "").trim());
+  const missingCritical = [];
+  if (!hasPg) missingCritical.push("DATABASE_URL (o PGHOST+PGDATABASE+PGUSER)");
+  const warnOptional = [];
+  if (!String(env.TMDB_API_KEY || "").trim()) warnOptional.push("TMDB_API_KEY");
+  const warnSecrets = [];
+  if (!String(env.JWT_SECRET || "").trim()) warnSecrets.push("JWT_SECRET");
+  if (!String(env.ADMIN_SESSION_SECRET || "").trim()) warnSecrets.push("ADMIN_SESSION_SECRET");
+  if (missingCritical.length > 0) {
+    const lines = missingCritical.map((name) => `  - ${name}`).join("\n");
+    if (isProd && !isTest) {
+      console.error(
+        `\u274C ENV fail-fast: faltan variables cr\xEDticas de entorno en producci\xF3n:
+${lines}
+Corrige la configuraci\xF3n (Dokploy/env) y reinicia. No se imprimir\xE1n valores.`
+      );
+      process.exit(1);
+    }
+    console.warn(`\u26A0\uFE0F Faltan variables de entorno cr\xEDticas:
+${lines}`);
+  }
+  if (warnOptional.length > 0) {
+    console.warn(
+      `\u26A0\uFE0F Variables opcionales sin configurar (features degradadas, no bloqueante): ${warnOptional.join(", ")}`
+    );
+  }
+  if (warnSecrets.length > 0) {
+    console.warn(
+      `\u26A0\uFE0F Secrets con fallback autogenerado (considera fijarlos en producci\xF3n): ${warnSecrets.join(", ")}`
+    );
+  }
+})();
 
 // server/utils/logger.ts
 import pino from "pino";

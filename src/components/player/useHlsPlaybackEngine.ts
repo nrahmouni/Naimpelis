@@ -861,7 +861,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             ? Infinity
             : useLowLatency
             ? 5
-            : 12,
+            : 14,
         maxLiveSyncPlaybackRate: 1,
         backBufferLength: videoState.isLive && liveDvrNow
           ? (isTvClient ? 180 : 600)
@@ -879,7 +879,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           : !videoState.isLive
           ? { maxBufferSize: vodBudget.maxBufferSize }
           : {}),
-        maxBufferHole: !videoState.isLive ? 0.75 : 0.5,
+        maxBufferHole: 0.75,
         maxFragLookUpTolerance: 0.25,
         highBufferWatchdogPeriod: 2,
         nudgeOffset: 0.1,
@@ -895,10 +895,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         abrBandWidthUpFactor: fastAbr.abrBandWidthUpFactor,
         manifestLoadPolicy: requestPolicy(manifestMs, manifestMaxRetries, manifestRetryDelayMs),
         playlistLoadPolicy: videoState.isLive
-          ? requestPolicy(10000, 3, 500)
+          ? requestPolicy(15000, 4, 700, 12000)
           : requestPolicy(16000, 4, 400, 12000),
         fragLoadPolicy: videoState.isLive
-          ? requestPolicy(14000, 4, 500, 9000)
+          ? requestPolicy(22000, 4, 600, 15000)
           : requestPolicy(35000, 4, 300, 12000),
       });
       hlsRef.current = hls;

@@ -386,6 +386,8 @@ interface PrefetchedProviderSegmentEntry {
 const opaqueSubPlaylistCache = new LruTtlCache<string, OpaqueProxyEntry>(1200, 10 * 60 * 1000);
 const opaqueSegmentCache = new LruTtlCache<string, OpaqueProxyEntry>(3500, 5 * 60 * 1000);
 const liveManifestResponseCache = new LruTtlCache<string, string>(400, 5_500);
+/** Last-known-good live manifests kept 35s to absorb single-poll Xtream refresh hiccups without triggering HTTP 424 stalls. */
+const staleLiveManifestCache = new LruTtlCache<string, string>(400, 35_000);
 const inFlightLiveManifestMap = new Map<string, Promise<string | null>>();
 const providerLiveProtoPreference = new Map<string, 'm3u8' | 'ts'>();
 const prefetchedProviderSegmentCache = new LruTtlCache<string, PrefetchedProviderSegmentEntry>(
@@ -4552,6 +4554,7 @@ export async function resolveProviderLiveManifest(
     );
 
     const recordSuccess = (manifest: string, resolvedProviderId: string) => {
+      staleLiveManifestCache.set(cacheKey, manifest);
       brokenLiveStreamCache.delete(streamKey);
       probeSkippedActiveViewerSet.delete(streamKey);
       if (liveHealthProbeCache.get(streamKey)?.ok === false) liveHealthProbeCache.delete(streamKey);
@@ -4761,7 +4764,7 @@ export async function resolveProviderLiveManifest(
             : 250;
       const hedgeDeadline = resolveDeadline - hedgeReserveMs;
       const hedgeTotalTimeoutMs = remainingManifestBudgetMs(hedgeDeadline, Date.now(), 900);
-      const perAttemptCapMs = Math.min(3_900, hedgeTotalTimeoutMs);
+      const perAttemptCapMs = Math.min(6_500, hedgeTotalTimeoutMs);
       const promoManifestRe =
         /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
 
@@ -5363,6 +5366,24 @@ export async function resolveProviderLiveManifest(
       !sawGlobalProvider512 &&
       lastHttpStatus === 0 &&
       (lastFailureReason === 'timeout' || lastFailureReason === 'budget_timeout');
+    if (
+      !isTestEnv &&
+      allowDvbTranscode &&
+      !isBackgroundProbe &&
+      !manualSelection &&
+      !sawConfirmedOfflineStatus &&
+      !sawGlobalProvider512 &&
+      isTransientTimeoutOnly
+    ) {
+      const staleManifest = staleLiveManifestCache.get(cacheKey);
+      if (staleManifest) {
+        logger.warn(
+          { providerId: provider.id, streamId: cleanId, reason: lastFailureReason, elapsedMs: Math.max(1, Date.now() - startedAt) },
+          'provider_live_serving_stale_manifest'
+        );
+        return staleManifest;
+      }
+    }
     const shouldQuarantineBrokenStream = (() => {
       if (sawConfirmedOfflineStatus || sawGlobalProvider512) return true;
       if (lastHttpStatus >= 400) return true;
@@ -5661,7 +5682,7 @@ async function serveProviderSegment(
         const oldTail = entry.rawUrl.split('/').pop() || '';
         await resolveProviderLiveManifest(entry.providerId, entry.streamId, '', {
           allowDvbTranscode: true,
-          maxBudgetMs: 3_800,
+          maxBudgetMs: 6_500,
         }).catch(() => null);
         const refreshedSegs =
           latestProviderStreamSegmentsMap.get(`${entry.providerId}:${entry.streamId}`) || [];

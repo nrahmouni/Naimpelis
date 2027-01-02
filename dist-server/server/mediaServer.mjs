@@ -120,7 +120,7 @@ var init_env = __esm({
       spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || "").trim(),
       spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || "").trim(),
       appVersionName: process.env.NAIM_APP_VERSION || PACKAGE_APP_VERSION,
-      appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 100,
+      appVersionCodeMobile: Math.max(101, Number(process.env.NAIM_MOBILE_VERSION_CODE) || 101),
       appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 100,
       appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 100,
       androidMobilePkg: process.env.ANDROID_MOBILE_PKG || "com.naimcine.mobile",
@@ -196,6 +196,42 @@ var init_env = __esm({
         return raw;
       })()
     };
+    (() => {
+      const env = process.env;
+      const isProd = env.NODE_ENV === "production";
+      const isTest = env.NODE_ENV === "test" || Boolean(env.VITEST);
+      const hasPg = Boolean(String(env.DATABASE_URL || "").trim()) || Boolean(String(env.PGHOST || "").trim()) && Boolean(String(env.PGDATABASE || "").trim()) && Boolean(String(env.PGUSER || "").trim());
+      const missingCritical = [];
+      if (!hasPg) missingCritical.push("DATABASE_URL (o PGHOST+PGDATABASE+PGUSER)");
+      const warnOptional = [];
+      if (!String(env.TMDB_API_KEY || "").trim()) warnOptional.push("TMDB_API_KEY");
+      const warnSecrets = [];
+      if (!String(env.JWT_SECRET || "").trim()) warnSecrets.push("JWT_SECRET");
+      if (!String(env.ADMIN_SESSION_SECRET || "").trim()) warnSecrets.push("ADMIN_SESSION_SECRET");
+      if (missingCritical.length > 0) {
+        const lines = missingCritical.map((name) => `  - ${name}`).join("\n");
+        if (isProd && !isTest) {
+          console.error(
+            `\u274C ENV fail-fast: faltan variables cr\xEDticas de entorno en producci\xF3n:
+${lines}
+Corrige la configuraci\xF3n (Dokploy/env) y reinicia. No se imprimir\xE1n valores.`
+          );
+          process.exit(1);
+        }
+        console.warn(`\u26A0\uFE0F Faltan variables de entorno cr\xEDticas:
+${lines}`);
+      }
+      if (warnOptional.length > 0) {
+        console.warn(
+          `\u26A0\uFE0F Variables opcionales sin configurar (features degradadas, no bloqueante): ${warnOptional.join(", ")}`
+        );
+      }
+      if (warnSecrets.length > 0) {
+        console.warn(
+          `\u26A0\uFE0F Secrets con fallback autogenerado (considera fijarlos en producci\xF3n): ${warnSecrets.join(", ")}`
+        );
+      }
+    })();
   }
 });
 
@@ -10348,6 +10384,204 @@ var init_dvbLiveHandler = __esm({
   }
 });
 
+// server/services/hlsHealthWatchdog.ts
+var DEFAULT_STALL_THRESHOLD_MS, DEFAULT_MAX_TRACKED_SESSIONS, DEFAULT_SWEEP_INTERVAL_MS, HlsHealthWatchdog, hlsHealthWatchdog;
+var init_hlsHealthWatchdog = __esm({
+  "server/services/hlsHealthWatchdog.ts"() {
+    init_logger();
+    DEFAULT_STALL_THRESHOLD_MS = 9e4;
+    DEFAULT_MAX_TRACKED_SESSIONS = 2e3;
+    DEFAULT_SWEEP_INTERVAL_MS = 15e3;
+    HlsHealthWatchdog = class {
+      sessions = /* @__PURE__ */ new Map();
+      stallThresholdMs;
+      maxTrackedSessions;
+      onStalled;
+      timer = null;
+      constructor(options = {}) {
+        const threshold = Number(options.stallThresholdMs);
+        this.stallThresholdMs = Number.isFinite(threshold) && threshold > 0 ? threshold : DEFAULT_STALL_THRESHOLD_MS;
+        const maxSessions = Number(options.maxTrackedSessions);
+        this.maxTrackedSessions = Number.isFinite(maxSessions) && maxSessions > 0 ? maxSessions : DEFAULT_MAX_TRACKED_SESSIONS;
+        this.onStalled = options.onStalled;
+      }
+      /** Start (or restart) tracking a session; also marks it active now. */
+      track(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const now = Date.now();
+          const existing = this.sessions.get(clean);
+          if (existing) {
+            existing.lastActivityAt = now;
+            return;
+          }
+          if (this.sessions.size >= this.maxTrackedSessions) {
+            let oldestKey = null;
+            let oldestTs = Number.POSITIVE_INFINITY;
+            for (const [key, state2] of this.sessions) {
+              if (state2.lastActivityAt < oldestTs) {
+                oldestTs = state2.lastActivityAt;
+                oldestKey = key;
+              }
+            }
+            if (oldestKey !== null) this.sessions.delete(oldestKey);
+          }
+          this.sessions.set(clean, {
+            url: clean,
+            lastActivityAt: now,
+            failureCount: 0,
+            lastReconnectAt: 0
+          });
+        } catch {
+        }
+      }
+      /** Mark activity for a session (resets the stall clock, keeps counters). */
+      touch(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) existing.lastActivityAt = Date.now();
+        } catch {
+        }
+      }
+      /** Record a failure for a session and stamp it as the last activity. */
+      recordFailure(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) {
+            existing.failureCount += 1;
+            existing.lastActivityAt = Date.now();
+            return;
+          }
+          this.track(clean);
+          const created = this.sessions.get(clean);
+          if (created) created.failureCount = 1;
+        } catch {
+        }
+      }
+      /** Mark that the caller is about to reconnect this session. */
+      markReconnectAttempt(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) existing.lastReconnectAt = Date.now();
+        } catch {
+        }
+      }
+      /** Reset a session's failure counter (e.g. after a successful reconnect). */
+      resetFailures(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          const existing = this.sessions.get(clean);
+          if (existing) existing.failureCount = 0;
+        } catch {
+        }
+      }
+      /** Stop tracking a session entirely. */
+      untrack(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return;
+          this.sessions.delete(clean);
+        } catch {
+        }
+      }
+      /** Read a snapshot of a tracked session (or null). */
+      getSession(url) {
+        try {
+          const clean = String(url || "").trim();
+          if (!clean) return null;
+          const existing = this.sessions.get(clean);
+          return existing ? { ...existing } : null;
+        } catch {
+          return null;
+        }
+      }
+      /** Number of currently tracked sessions. */
+      get trackedCount() {
+        return this.sessions.size;
+      }
+      /**
+       * Run one sweep: fires `onStalled` for every session silent longer than the
+       * threshold. Safe to call from a timer or manually; never throws.
+       */
+      sweep() {
+        try {
+          const now = Date.now();
+          const stalled = [];
+          for (const state2 of this.sessions.values()) {
+            const stalledMs = now - state2.lastActivityAt;
+            if (stalledMs > this.stallThresholdMs) {
+              stalled.push({
+                url: state2.url,
+                lastActivityAt: state2.lastActivityAt,
+                failureCount: state2.failureCount,
+                lastReconnectAt: state2.lastReconnectAt,
+                stalledMs
+              });
+            }
+          }
+          if (stalled.length === 0) return;
+          logger.debug({ count: stalled.length }, "hls_watchdog_stalled_streams");
+          for (const report of stalled) {
+            try {
+              this.onStalled?.(report);
+            } catch {
+            }
+          }
+        } catch {
+        }
+      }
+      /** Start an internal periodic sweep. Idempotent; restarts if already running. */
+      start(intervalMs = DEFAULT_SWEEP_INTERVAL_MS) {
+        try {
+          this.stop();
+          const interval = Number.isFinite(Number(intervalMs)) && Number(intervalMs) > 0 ? Number(intervalMs) : DEFAULT_SWEEP_INTERVAL_MS;
+          this.timer = setInterval(() => this.sweep(), interval);
+          this.timer.unref?.();
+        } catch {
+        }
+      }
+      /** Stop the internal timer and release resources. Idempotent. */
+      stop() {
+        try {
+          if (this.timer) {
+            clearInterval(this.timer);
+            this.timer = null;
+          }
+        } catch {
+        }
+      }
+      /** Full reset (sessions + timer). Handy for tests. */
+      reset() {
+        try {
+          this.stop();
+          this.sessions.clear();
+        } catch {
+        }
+      }
+    };
+    hlsHealthWatchdog = new HlsHealthWatchdog({
+      onStalled: (report) => {
+        logger.warn(
+          {
+            url: report.url,
+            stalledMs: report.stalledMs,
+            failureCount: report.failureCount
+          },
+          "hls_stream_stalled"
+        );
+      }
+    });
+  }
+});
+
 // server/services/streamStabilityTracker.ts
 function normalizeSessionKey(rawKey) {
   return String(rawKey || "").trim().slice(0, 220);
@@ -10670,6 +10904,7 @@ function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
 async function ensureLiveDvbCleanHlsSession(rawUpstreamUrl, profile = "hd", referer = "", attempt = 0, maxStartupMs) {
   ensureDvbLiveRootReady();
   startDvbSessionReaper();
+  hlsHealthWatchdog.start();
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
   const prevMeta = dvbSessionUpstreamMeta.get(sessionKey);
@@ -11094,6 +11329,7 @@ var init_dvbTranscoder = __esm({
     init_dvbUpstreamHelpers();
     init_dvbLiveHandler();
     init_videoTranscodeGuard();
+    init_hlsHealthWatchdog();
     init_hostTrafficController();
     init_streamStabilityTracker();
     init_dvbLiveSessionStore();
@@ -12275,152 +12511,6 @@ var init_belixProxyHelpers = __esm({
   }
 });
 
-// shared/liveManifestTiming.ts
-function remainingManifestBudgetMs(deadlineMs, now = Date.now(), minUsableMs = 1e3, capMs) {
-  const remaining = deadlineMs - now;
-  if (!Number.isFinite(remaining) || remaining < minUsableMs) return 0;
-  return typeof capMs === "number" && capMs > 0 ? Math.min(capMs, remaining) : remaining;
-}
-var liveBudgetsMs, liveServerHardDeadlineGraceMs;
-var init_liveManifestTiming = __esm({
-  "shared/liveManifestTiming.ts"() {
-    liveBudgetsMs = { probe: 3800, automatic: 6500, manual: 7500 };
-    liveServerHardDeadlineGraceMs = 450;
-  }
-});
-
-// server/services/providers/providerSessionMemo.ts
-function createProviderSingleFlight() {
-  const flights = /* @__PURE__ */ new Map();
-  return {
-    run(key, load) {
-      const existing = flights.get(key);
-      if (existing) return existing;
-      const flight = Promise.resolve().then(load).finally(() => {
-        if (flights.get(key) === flight) flights.delete(key);
-      });
-      flights.set(key, flight);
-      return flight;
-    },
-    clear() {
-      flights.clear();
-    }
-  };
-}
-function createProviderSessionMemo(capacity, ttlMs) {
-  const cache = new LruTtlCache(capacity, ttlMs);
-  const flights = /* @__PURE__ */ new Map();
-  return {
-    get(key, load, cacheable) {
-      const hit = cache.get(key);
-      if (hit !== void 0) return Promise.resolve(hit);
-      const existing = flights.get(key);
-      if (existing) return existing;
-      const flight = Promise.resolve().then(load).then((value) => {
-        if (flights.get(key) === flight && cacheable(value)) cache.set(key, value);
-        return value;
-      }).finally(() => {
-        if (flights.get(key) === flight) flights.delete(key);
-      });
-      flights.set(key, flight);
-      return flight;
-    },
-    invalidate(key) {
-      cache.delete(key);
-      flights.delete(key);
-    },
-    clear() {
-      cache.clear();
-      flights.clear();
-    }
-  };
-}
-var init_providerSessionMemo = __esm({
-  "server/services/providers/providerSessionMemo.ts"() {
-    init_lruCache2();
-  }
-});
-
-// server/services/providers/segmentWindow.ts
-var SegmentWindow, SegmentCollector;
-var init_segmentWindow = __esm({
-  "server/services/providers/segmentWindow.ts"() {
-    SegmentWindow = class {
-      pending = /* @__PURE__ */ new Map();
-      async run(key, serve, waitMs = 1800) {
-        const active2 = this.pending.get(key);
-        if (active2) {
-          let timer;
-          try {
-            await Promise.race([active2, new Promise((resolve) => {
-              timer = setTimeout(resolve, waitMs);
-            })]);
-          } finally {
-            clearTimeout(timer);
-          }
-          return serve();
-        }
-        let release;
-        this.pending.set(key, new Promise((resolve) => {
-          release = resolve;
-        }));
-        try {
-          return await serve();
-        } finally {
-          this.pending.delete(key);
-          release();
-        }
-      }
-    };
-    SegmentCollector = class {
-      constructor(limit) {
-        this.limit = limit;
-      }
-      limit;
-      chunks = [];
-      size = 0;
-      append(chunk) {
-        if (!this.chunks) return;
-        this.size += chunk.length;
-        if (this.size > this.limit) this.chunks = null;
-        else this.chunks.push(chunk);
-      }
-      finish(expectedBytes) {
-        if (!this.chunks || !this.size || expectedBytes !== null && expectedBytes !== this.size) return null;
-        return this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks, this.size);
-      }
-    };
-  }
-});
-
-// server/services/providers/playlistWindow.ts
-function playlistTtlMs(text2) {
-  if (/^#EXT-X-ENDLIST\s*$/m.test(text2)) return 5500;
-  const part = /^#EXT-X-PART-INF:.*?PART-TARGET=([\d.]+)/m.exec(text2);
-  const target = /^#EXT-X-TARGETDURATION:\s*(\d+)/m.exec(text2);
-  const seconds = Number(part?.[1] ?? target?.[1]);
-  return seconds > 0 ? Math.max(1, Math.min(2500, Math.floor(seconds * 500))) : 5500;
-}
-var ProviderPlaylistWindow;
-var init_playlistWindow = __esm({
-  "server/services/providers/playlistWindow.ts"() {
-    init_lruCache2();
-    ProviderPlaylistWindow = class {
-      cache = new LruTtlCache(256, 5500);
-      pending = new SingleFlightRegistry();
-      read(key, loadValidated) {
-        const cached = this.cache.get(key);
-        if (cached) return Promise.resolve(cached);
-        return this.pending.run(key, async () => {
-          const result = await loadValidated();
-          if (result && result.length <= 128 * 1024) this.cache.set(key, result, playlistTtlMs(result));
-          return result;
-        });
-      }
-    };
-  }
-});
-
 // server/services/providerCircuitBreaker.ts
 function getOrCreateBucket(bucketName) {
   const norm = String(bucketName || "default").trim().toLowerCase();
@@ -12559,6 +12649,152 @@ var init_providerCircuitBreaker = __esm({
     FAILURE_THRESHOLD2 = 3;
     EWMA_ALPHA = 0.25;
     circuitStore = /* @__PURE__ */ new Map();
+  }
+});
+
+// shared/liveManifestTiming.ts
+function remainingManifestBudgetMs(deadlineMs, now = Date.now(), minUsableMs = 1e3, capMs) {
+  const remaining = deadlineMs - now;
+  if (!Number.isFinite(remaining) || remaining < minUsableMs) return 0;
+  return typeof capMs === "number" && capMs > 0 ? Math.min(capMs, remaining) : remaining;
+}
+var liveBudgetsMs, liveServerHardDeadlineGraceMs;
+var init_liveManifestTiming = __esm({
+  "shared/liveManifestTiming.ts"() {
+    liveBudgetsMs = { probe: 4500, automatic: 10500, manual: 11500 };
+    liveServerHardDeadlineGraceMs = 450;
+  }
+});
+
+// server/services/providers/providerSessionMemo.ts
+function createProviderSingleFlight() {
+  const flights = /* @__PURE__ */ new Map();
+  return {
+    run(key, load) {
+      const existing = flights.get(key);
+      if (existing) return existing;
+      const flight = Promise.resolve().then(load).finally(() => {
+        if (flights.get(key) === flight) flights.delete(key);
+      });
+      flights.set(key, flight);
+      return flight;
+    },
+    clear() {
+      flights.clear();
+    }
+  };
+}
+function createProviderSessionMemo(capacity, ttlMs) {
+  const cache = new LruTtlCache(capacity, ttlMs);
+  const flights = /* @__PURE__ */ new Map();
+  return {
+    get(key, load, cacheable) {
+      const hit = cache.get(key);
+      if (hit !== void 0) return Promise.resolve(hit);
+      const existing = flights.get(key);
+      if (existing) return existing;
+      const flight = Promise.resolve().then(load).then((value) => {
+        if (flights.get(key) === flight && cacheable(value)) cache.set(key, value);
+        return value;
+      }).finally(() => {
+        if (flights.get(key) === flight) flights.delete(key);
+      });
+      flights.set(key, flight);
+      return flight;
+    },
+    invalidate(key) {
+      cache.delete(key);
+      flights.delete(key);
+    },
+    clear() {
+      cache.clear();
+      flights.clear();
+    }
+  };
+}
+var init_providerSessionMemo = __esm({
+  "server/services/providers/providerSessionMemo.ts"() {
+    init_lruCache2();
+  }
+});
+
+// server/services/providers/segmentWindow.ts
+var SegmentWindow, SegmentCollector;
+var init_segmentWindow = __esm({
+  "server/services/providers/segmentWindow.ts"() {
+    SegmentWindow = class {
+      pending = /* @__PURE__ */ new Map();
+      async run(key, serve, waitMs = 1800) {
+        const active2 = this.pending.get(key);
+        if (active2) {
+          let timer;
+          try {
+            await Promise.race([active2, new Promise((resolve) => {
+              timer = setTimeout(resolve, waitMs);
+            })]);
+          } finally {
+            clearTimeout(timer);
+          }
+          return serve();
+        }
+        let release;
+        this.pending.set(key, new Promise((resolve) => {
+          release = resolve;
+        }));
+        try {
+          return await serve();
+        } finally {
+          this.pending.delete(key);
+          release();
+        }
+      }
+    };
+    SegmentCollector = class {
+      constructor(limit) {
+        this.limit = limit;
+      }
+      limit;
+      chunks = [];
+      size = 0;
+      append(chunk) {
+        if (!this.chunks) return;
+        this.size += chunk.length;
+        if (this.size > this.limit) this.chunks = null;
+        else this.chunks.push(chunk);
+      }
+      finish(expectedBytes) {
+        if (!this.chunks || !this.size || expectedBytes !== null && expectedBytes !== this.size) return null;
+        return this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks, this.size);
+      }
+    };
+  }
+});
+
+// server/services/providers/playlistWindow.ts
+function playlistTtlMs(text2) {
+  if (/^#EXT-X-ENDLIST\s*$/m.test(text2)) return 5500;
+  const part = /^#EXT-X-PART-INF:.*?PART-TARGET=([\d.]+)/m.exec(text2);
+  const target = /^#EXT-X-TARGETDURATION:\s*(\d+)/m.exec(text2);
+  const seconds = Number(part?.[1] ?? target?.[1]);
+  return seconds > 0 ? Math.max(1, Math.min(2500, Math.floor(seconds * 500))) : 5500;
+}
+var ProviderPlaylistWindow;
+var init_playlistWindow = __esm({
+  "server/services/providers/playlistWindow.ts"() {
+    init_lruCache2();
+    ProviderPlaylistWindow = class {
+      cache = new LruTtlCache(256, 5500);
+      pending = new SingleFlightRegistry();
+      read(key, loadValidated) {
+        const cached = this.cache.get(key);
+        if (cached) return Promise.resolve(cached);
+        return this.pending.run(key, async () => {
+          const result = await loadValidated();
+          if (result && result.length <= 128 * 1024) this.cache.set(key, result, playlistTtlMs(result));
+          return result;
+        });
+      }
+    };
   }
 });
 
@@ -14397,6 +14633,8 @@ function clearProviderRuntimeStateForTest() {
   providerCooldownMap.clear();
   serverCatalogCache.clear();
   inFlightSyncMap.clear();
+  inFlightLiveSyncMap.clear();
+  warmLiveSportsIndexCache = null;
   seriesInfoCache.clear();
   vodCodecProbeCache.clear();
   opaqueSubPlaylistCache2.clear();
@@ -17438,6 +17676,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       cachedCodecProbe ? isCodecProbeMseIncompatible(cachedCodecProbe) : cachedHealthProbe?.mseIncompatible
     );
     const recordSuccess = (manifest, resolvedProviderId) => {
+      staleLiveManifestCache.set(cacheKey, manifest);
       brokenLiveStreamCache.delete(streamKey);
       probeSkippedActiveViewerSet.delete(streamKey);
       if (liveHealthProbeCache.get(streamKey)?.ok === false) liveHealthProbeCache.delete(streamKey);
@@ -17604,7 +17843,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       const hedgeReserveMs = reserveForCrossProviderFallback && totalBudgetSpanMs >= 1e4 ? 4500 : reserveForCrossProviderFallback && totalBudgetSpanMs >= 5e3 ? Math.min(2300, Math.floor(totalBudgetSpanMs * 0.35)) : 250;
       const hedgeDeadline = resolveDeadline - hedgeReserveMs;
       const hedgeTotalTimeoutMs = remainingManifestBudgetMs(hedgeDeadline, Date.now(), 900);
-      const perAttemptCapMs = Math.min(3900, hedgeTotalTimeoutMs);
+      const perAttemptCapMs = Math.min(6500, hedgeTotalTimeoutMs);
       const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
       const raceResult = hedgeTotalTimeoutMs > 0 ? await raceHedgedCandidates(
         distinctHedgeCandidates.length,
@@ -18109,6 +18348,16 @@ ${loaded.text}`)) {
       }
     }
     const isTransientTimeoutOnly = !sawConfirmedOfflineStatus && !sawGlobalProvider512 && lastHttpStatus === 0 && (lastFailureReason === "timeout" || lastFailureReason === "budget_timeout");
+    if (!isTestEnv2 && allowDvbTranscode && !isBackgroundProbe && !manualSelection && !sawConfirmedOfflineStatus && !sawGlobalProvider512 && isTransientTimeoutOnly) {
+      const staleManifest = staleLiveManifestCache.get(cacheKey);
+      if (staleManifest) {
+        logger.warn(
+          { providerId: provider.id, streamId: cleanId, reason: lastFailureReason, elapsedMs: Math.max(1, Date.now() - startedAt) },
+          "provider_live_serving_stale_manifest"
+        );
+        return staleManifest;
+      }
+    }
     const shouldQuarantineBrokenStream = (() => {
       if (sawConfirmedOfflineStatus || sawGlobalProvider512) return true;
       if (lastHttpStatus >= 400) return true;
@@ -18361,7 +18610,7 @@ async function serveProviderSegment(req, res, tokenWithExt, reqId, options) {
         const oldTail = entry.rawUrl.split("/").pop() || "";
         await resolveProviderLiveManifest(entry.providerId, entry.streamId, "", {
           allowDvbTranscode: true,
-          maxBudgetMs: 3800
+          maxBudgetMs: 6500
         }).catch(() => null);
         const refreshedSegs = latestProviderStreamSegmentsMap.get(`${entry.providerId}:${entry.streamId}`) || [];
         const matchedFresh = oldTail && refreshedSegs.find((s) => s.rawUrl.endsWith(`/${oldTail}`)) || refreshedSegs[refreshedSegs.length - 1];
@@ -19679,7 +19928,7 @@ async function probeProviderLiveHealthOnce(providerId, streamId, foreground = fa
     };
   }
 }
-var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, providerAccountInfo, providerHealthFlights, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, transientLiveTimeoutCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, warmCatalogTitleIndexMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, subPlaylistWindow, segmentWindow, activeVodFfmpegKills;
+var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, providerAccountInfo, providerHealthFlights, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, transientLiveTimeoutCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, staleLiveManifestCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, warmCatalogTitleIndexMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, subPlaylistWindow, segmentWindow, activeVodFfmpegKills;
 var init_xtreamMultiProviderService = __esm({
   "server/services/providers/xtreamMultiProviderService.ts"() {
     init_providerSessionMemo();
@@ -19852,6 +20101,7 @@ var init_xtreamMultiProviderService = __esm({
     opaqueSubPlaylistCache2 = new LruTtlCache(1200, 10 * 60 * 1e3);
     opaqueSegmentCache2 = new LruTtlCache(3500, 5 * 60 * 1e3);
     liveManifestResponseCache = new LruTtlCache(400, 5500);
+    staleLiveManifestCache = new LruTtlCache(400, 35e3);
     inFlightLiveManifestMap = /* @__PURE__ */ new Map();
     providerLiveProtoPreference = /* @__PURE__ */ new Map();
     prefetchedProviderSegmentCache = new LruTtlCache(
@@ -19977,12 +20227,25 @@ function normalizeServerInput(rawServer) {
   if (!trimmed) return "";
   return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
 }
+function providerHostKey(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ""));
+    return u.host.toLowerCase();
+  } catch {
+    return String(rawUrl || "").slice(0, 120).toLowerCase();
+  }
+}
 async function fetchXtreamJsonWithFallback(url, timeoutMs) {
+  if (isProviderCircuitOpen(url)) {
+    return { ok: false, status: 503, data: null };
+  }
   const headerVariants = [
     { "User-Agent": CHROME_UA, Accept: "application/json, text/plain, */*" },
     { "User-Agent": "IPTVSmartersPlayer", Accept: "application/json, */*" }
   ];
   let lastStatus = 0;
+  let sawServerErrorOrNetwork = false;
+  const t0 = Date.now();
   for (const headers of headerVariants) {
     try {
       const res = await streamingFetch(url, {
@@ -19994,13 +20257,18 @@ async function fetchXtreamJsonWithFallback(url, timeoutMs) {
       if (res.ok) {
         const text2 = await res.text();
         try {
-          return { ok: true, status: res.status, data: JSON.parse(text2) };
+          const data = JSON.parse(text2);
+          recordProviderOutcome(`belix:${providerHostKey(url)}`, true, Date.now() - t0);
+          return { ok: true, status: res.status, data };
         } catch {
         }
       }
       if (res.status === 401 || res.status === 404) {
+        return { ok: false, status: res.status, data: null };
       }
+      if (res.status >= 500) sawServerErrorOrNetwork = true;
     } catch {
+      sawServerErrorOrNetwork = true;
     }
   }
   try {
@@ -20013,11 +20281,16 @@ async function fetchXtreamJsonWithFallback(url, timeoutMs) {
     );
     if (fb.text) {
       try {
-        return { ok: true, status: 200, data: JSON.parse(fb.text) };
+        const data = JSON.parse(fb.text);
+        recordProviderOutcome(`belix:${providerHostKey(url)}`, true, Date.now() - t0);
+        return { ok: true, status: 200, data };
       } catch {
       }
     }
   } catch {
+  }
+  if (sawServerErrorOrNetwork) {
+    recordProviderOutcome(`belix:${providerHostKey(url)}`, false, Date.now() - t0, "xtream_json_failed");
   }
   return { ok: false, status: lastStatus || 502, data: null };
 }
@@ -20359,6 +20632,7 @@ var init_belixXtreamClient = __esm({
     init_dvbLiveSessionStore();
     init_belixProxyHelpers();
     init_hostTrafficController();
+    init_providerCircuitBreaker();
     init_liveManifestTiming();
     DEFAULT_BELIX_SESSION_KEY = "default";
     BELIX_SESSION_TTL_MS = 6 * 60 * 60 * 1e3;
@@ -24426,6 +24700,56 @@ import { createServer } from "http";
 init_env();
 init_redisClient();
 init_logger();
+
+// server/middleware/securityHeaders.ts
+init_env();
+function resolveCspDeliveryMode() {
+  const raw = String(process.env.CSP_ENFORCE || "").trim().toLowerCase();
+  if (raw === "1" || raw === "true" || raw === "enforce") return "enforce";
+  return "report-only";
+}
+var SECURITY_HEADERS_VERSION = "2";
+function securityHeadersMiddleware(req, res, next) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader(
+    "Permissions-Policy",
+    [
+      "camera=(self)",
+      "microphone=(self)",
+      "geolocation=()",
+      "payment=()",
+      "usb=()",
+      "serial=()",
+      "magnetometer=()",
+      "gyroscope=()",
+      "accelerometer=()",
+      "fullscreen=(self)"
+    ].join(", ")
+  );
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  res.setHeader("X-DNS-Prefetch-Control", "on");
+  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  const csp = buildContentSecurityPolicy();
+  if (resolveCspDeliveryMode() === "enforce") {
+    res.setHeader("Content-Security-Policy", csp);
+  } else {
+    res.setHeader("Content-Security-Policy-Report-Only", csp);
+  }
+  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+    res.setHeader(
+      "Strict-Transport-Security",
+      `max-age=31536000; includeSubDomains; preload`
+    );
+  }
+  res.setHeader("X-Riffan-Security-Headers", SECURITY_HEADERS_VERSION);
+  void ENV;
+  next();
+}
+
+// server/middleware/errorHandler.ts
 function buildContentSecurityPolicy(options) {
   const isProd = options?.isProd ?? ENV.isProd;
   const publicBaseUrl = options?.publicBaseUrl ?? ENV.publicBaseUrl;
@@ -24433,11 +24757,32 @@ function buildContentSecurityPolicy(options) {
   const allowUnsafeEval = options?.allowUnsafeEval ?? (!isProd || String(process.env.CSP_ALLOW_UNSAFE_EVAL || "").trim() === "1");
   const frameAncestors = ["'self'", publicBaseUrl || "", extraFrameAncestors].filter(Boolean).join(" ");
   const scriptTokens = ["'self'", "https:", "'unsafe-inline'", "'wasm-unsafe-eval'", ...allowUnsafeEval ? ["'unsafe-eval'"] : []];
+  const externalHosts = [
+    "https://fonts.googleapis.com",
+    // hojas de estilo de fuentes (Manrope, JetBrains Mono, ...)
+    "https://fonts.gstatic.com",
+    // binarios woff2 y sender de Cast
+    "https://image.tmdb.org",
+    // posters/backdrops del catálogo TMDB
+    "https://www.gstatic.com",
+    // cast_sender.js
+    "https://cdn.jsdelivr.net",
+    // three-globe textures + mediapipe wasm
+    "https://i.imgur.com",
+    // imágenes compartidas
+    "https://upload.wikimedia.org",
+    "https://raw.githubusercontent.com",
+    "https://www.youtube.com",
+    // embebebidos de tráilers
+    "https://www.youtube-nocookie.com",
+    "https://www.googleapis.com",
+    "https://storage.googleapis.com"
+  ].join(" ");
   return [
     "default-src 'self' https:",
-    `script-src ${scriptTokens.join(" ")}`,
+    `script-src 'self' ${externalHosts} 'unsafe-inline' 'wasm-unsafe-eval'${allowUnsafeEval ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' https: 'unsafe-inline'",
-    "img-src 'self' https: data: blob:",
+    `img-src 'self' ${externalHosts} data: blob:`,
     "media-src 'self' https: http: data: blob:",
     "connect-src 'self' https: http: ws: wss: data: blob:",
     "font-src 'self' https: data:",
@@ -24447,20 +24792,6 @@ function buildContentSecurityPolicy(options) {
     "base-uri 'self'",
     `frame-ancestors ${frameAncestors}`
   ].join("; ") + ";";
-}
-function securityHeadersMiddleware(req, res, next) {
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(self), microphone=*, geolocation=()");
-  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-  res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-  res.setHeader("X-DNS-Prefetch-Control", "on");
-  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
-  res.setHeader("Content-Security-Policy", buildContentSecurityPolicy());
-  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
-    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  }
-  next();
 }
 function resolveTrustedClientIp(req) {
   const direct = String(req.ip || req.socket?.remoteAddress || "").trim();
@@ -28693,6 +29024,60 @@ init_proxyUtils();
 init_runtimeMetricsCollector();
 import express from "express";
 import { Readable as Readable2 } from "stream";
+
+// server/routes/proxies/embedRangeSupport.ts
+function parseRangeHeader(rangeHeader) {
+  if (rangeHeader === void 0 || rangeHeader === null) return null;
+  const raw = String(rangeHeader).trim();
+  if (!raw) return null;
+  const m = /^bytes=([^,]+)$/i.exec(raw);
+  if (!m) return { kind: "invalid" };
+  const spec = m[1].trim();
+  const closed = /^(\d*)-(\d*)$/.exec(spec);
+  if (!closed) return { kind: "invalid" };
+  const [, startStr, endStr] = closed;
+  if (!startStr && !endStr) return { kind: "invalid" };
+  if (!startStr) {
+    const suffixLength = Number(endStr);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return { kind: "invalid" };
+    return { kind: "suffix", suffixLength };
+  }
+  const start = Number(startStr);
+  if (!Number.isSafeInteger(start) || start < 0) return { kind: "invalid" };
+  if (!endStr) {
+    return { kind: "open", start };
+  }
+  const end = Number(endStr);
+  if (!Number.isSafeInteger(end) || end < start) return { kind: "invalid" };
+  return { kind: "closed", start, end };
+}
+function resolveEmbedRangeInterval(parsed, totalSize) {
+  if (parsed.kind === "open") {
+    if (totalSize !== null && parsed.start >= totalSize) return null;
+    if (totalSize === null) return { start: parsed.start, end: parsed.start };
+    return { start: parsed.start, end: totalSize - 1 };
+  }
+  if (parsed.kind === "closed") {
+    if (totalSize !== null && parsed.start >= totalSize) return null;
+    const end = totalSize === null ? parsed.end : Math.min(parsed.end, totalSize - 1);
+    if (end < parsed.start) return null;
+    return { start: parsed.start, end };
+  }
+  if (parsed.kind === "suffix") {
+    if (totalSize === null || totalSize === 0) return null;
+    const start = Math.max(0, totalSize - parsed.suffixLength);
+    return { start, end: totalSize - 1 };
+  }
+  return null;
+}
+function buildContentRangeHeader(start, end, total) {
+  return `bytes ${start}-${end}/${total === null ? "*" : total}`;
+}
+function buildUnsatisfiableContentRangeHeader(total) {
+  return `bytes */${total === null ? "*" : total}`;
+}
+
+// server/routes/proxies/embedProxyRoutes.ts
 var SAFE_IMAGE_CONTENT_TYPES = /* @__PURE__ */ new Set([
   "image/jpeg",
   "image/jpg",
@@ -28959,6 +29344,13 @@ function registerEmbedProxyRoutes(app2) {
         return res.status(403).send("Forbidden target host");
       }
       runtimeMetrics.recordMediaRequest("embed");
+      const clientRangeParsed = parseRangeHeader(req.headers.range);
+      if (clientRangeParsed?.kind === "invalid") {
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader("Content-Range", buildUnsatisfiableContentRangeHeader(null));
+        res.setHeader("Accept-Ranges", "bytes");
+        return res.status(416).end();
+      }
       try {
         const parsedTarget = new URL(targetUrl);
         const refererHeader = explicitReferer || (/(\.|^)videm\.buzz$/i.test(parsedTarget.hostname) ? "https://vidsrc.buzz/" : parsedTarget.origin + "/");
@@ -29022,6 +29414,51 @@ function registerEmbedProxyRoutes(app2) {
           Accept: "*/*",
           Referer: refererHeader
         };
+        const wantsMediaRange = Boolean(
+          clientRangeParsed && clientRangeParsed.kind !== "absent" && req.method === "GET"
+        ) && /\.(mp4|m4v|m4s|mkv|webm|mov|ts)(\?|$)/i.test(targetUrl);
+        if (wantsMediaRange) {
+          const rangeHeaderRaw = String(req.headers.range || "").trim();
+          const mediaHeaders = { ...getHeaders, Range: rangeHeaderRaw };
+          const abortCtrl2 = new AbortController();
+          const onClientClose2 = () => {
+            if (!res.writableEnded) abortCtrl2.abort();
+          };
+          req.once("close", onClientClose2);
+          res.once("finish", () => req.off("close", onClientClose2));
+          try {
+            const mediaUp = await streamingFetch(targetUrl, {
+              method: "GET",
+              headers: mediaHeaders,
+              timeoutMs: 15e3,
+              signal: abortCtrl2.signal
+            });
+            if ((mediaUp.status === 206 || mediaUp.status === 200) && mediaUp.body) {
+              applyProxyCorsHeaders(res, reqId);
+              res.status(mediaUp.status);
+              const upCt = mediaUp.headers.get("content-type");
+              if (upCt) res.setHeader("Content-Type", upCt);
+              const upCl = mediaUp.headers.get("content-length");
+              if (upCl) res.setHeader("Content-Length", upCl);
+              const upCr = mediaUp.headers.get("content-range");
+              if (upCr) res.setHeader("Content-Range", upCr);
+              res.setHeader(
+                "Accept-Ranges",
+                mediaUp.headers.get("accept-ranges") || "bytes"
+              );
+              res.setHeader("Cache-Control", "no-store");
+              const mediaStream = Readable2.fromWeb(mediaUp.body);
+              mediaStream.on("error", () => {
+                if (!res.writableEnded) res.end();
+              });
+              mediaStream.pipe(res);
+              return;
+            }
+            void mediaUp.body?.cancel?.().catch(() => {
+            });
+          } catch {
+          }
+        }
         let bodyBuf = Buffer.alloc(0);
         let upstreamStatus = 0;
         let effectiveUrl = targetUrl;
@@ -29047,10 +29484,33 @@ function registerEmbedProxyRoutes(app2) {
         if (req.method === "HEAD" && upstreamStatus >= 200 && upstreamStatus < 400) {
           applyProxyCorsHeaders(res, reqId);
           if (upstreamCt) res.setHeader("Content-Type", upstreamCt);
+          if (req.headers.range) {
+            const parsedRange = parseRangeHeader(req.headers.range);
+            const total = bodyBuf.length;
+            const interval = parsedRange && parsedRange.kind !== "invalid" && parsedRange.kind !== "absent" ? resolveEmbedRangeInterval(parsedRange, total) : null;
+            if (interval) {
+              const slice = bodyBuf.subarray(interval.start, interval.end + 1);
+              applyProxyCorsHeaders(res, reqId);
+              res.status(206);
+              res.setHeader("Content-Range", buildContentRangeHeader(interval.start, interval.end, total));
+              res.setHeader("Content-Length", String(slice.length));
+              res.setHeader("Accept-Ranges", "bytes");
+              return res.end(slice);
+            }
+            if (parsedRange && parsedRange.kind !== "absent") {
+              res.setHeader("Content-Range", buildUnsatisfiableContentRangeHeader(total));
+              res.setHeader("Accept-Ranges", "bytes");
+              return res.status(416).end();
+            }
+          }
           return res.status(upstreamStatus).end();
         }
+        const fallbackHeaders = { ...getHeaders };
+        if (clientRangeParsed && clientRangeParsed.kind !== "absent") {
+          delete fallbackHeaders["Range"];
+        }
         if (!bodyBuf.length && req.method !== "HEAD") {
-          const fb = await curlGetBufferWithStatus(targetUrl, getHeaders, 7).catch(() => ({
+          const fb = await curlGetBufferWithStatus(targetUrl, fallbackHeaders, 7).catch(() => ({
             buf: Buffer.alloc(0),
             status: 502
           }));
@@ -29058,7 +29518,7 @@ function registerEmbedProxyRoutes(app2) {
             bodyBuf = fb.buf;
             upstreamStatus = fb.status;
           } else {
-            const txtFb = await curlGetText(targetUrl, getHeaders, 7, true).catch(() => ({
+            const txtFb = await curlGetText(targetUrl, fallbackHeaders, 7, true).catch(() => ({
               text: "",
               effectiveUrl: targetUrl
             }));
@@ -29072,6 +29532,24 @@ function registerEmbedProxyRoutes(app2) {
         if (!bodyBuf.length) {
           applyProxyCorsHeaders(res, reqId);
           return res.status(upstreamStatus >= 400 ? upstreamStatus : 502).send("Upstream error");
+        }
+        if (req.method === "GET" && clientRangeParsed && clientRangeParsed.kind !== "absent") {
+          const total = bodyBuf.length;
+          const interval = resolveEmbedRangeInterval(clientRangeParsed, total);
+          if (interval) {
+            const slice = bodyBuf.subarray(interval.start, interval.end + 1);
+            applyProxyCorsHeaders(res, reqId);
+            res.status(206);
+            res.setHeader("Content-Range", buildContentRangeHeader(interval.start, interval.end, total));
+            res.setHeader("Content-Length", String(slice.length));
+            res.setHeader("Accept-Ranges", "bytes");
+            res.setHeader("Cache-Control", "no-store");
+            return res.end(slice);
+          }
+          applyProxyCorsHeaders(res, reqId);
+          res.setHeader("Content-Range", buildUnsatisfiableContentRangeHeader(total));
+          res.setHeader("Accept-Ranges", "bytes");
+          return res.status(416).end();
         }
         const headSnippet = bodyBuf.subarray(0, 512).toString("utf8");
         if (headSnippet.includes("#EXTM3U")) {
@@ -30560,24 +31038,7 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
           const reader = res.body.getReader();
           const chunks = [];
           let totalBytes = 0;
-          const chunkIdleLimitMs = Math.min(1e4, segTimeoutMs);
-          let chunkStallTimer = null;
-          const clearChunkStallTimer = () => {
-            if (chunkStallTimer) {
-              clearTimeout(chunkStallTimer);
-              chunkStallTimer = null;
-            }
-          };
-          const armChunkStallTimer = () => {
-            clearChunkStallTimer();
-            chunkStallTimer = setTimeout(() => {
-              chunkStallTimer = null;
-              prefetchCtrl.abort();
-            }, chunkIdleLimitMs);
-            chunkStallTimer.unref?.();
-          };
           try {
-            armChunkStallTimer();
             while (true) {
               if (options?.signal?.aborted || prefetchCtrl.signal.aborted) {
                 await reader.cancel().catch(() => {
@@ -30586,7 +31047,6 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
               }
               const { done, value } = await reader.read();
               if (done) break;
-              armChunkStallTimer();
               if (!value || value.byteLength === 0) continue;
               totalBytes += value.byteLength;
               if (totalBytes > MAX_PREFETCH_SEGMENT_BYTES) {
@@ -30602,8 +31062,6 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
             });
             chunks.length = 0;
             totalBytes = 0;
-          } finally {
-            clearChunkStallTimer();
           }
           if (!options?.signal?.aborted && !prefetchCtrl.signal.aborted && totalBytes > 0 && totalBytes <= MAX_PREFETCH_SEGMENT_BYTES && (cl === 0 || cl === totalBytes)) {
             recordVodHostThroughput(targetUrl, totalBytes, Math.max(1, Date.now() - dlStartedAt));
@@ -30680,6 +31138,7 @@ init_streamStabilityTracker();
 init_domainHeaderProfiles();
 init_hostTrafficController();
 init_lruCache2();
+init_hlsHealthWatchdog();
 init_spainVpnGatewayService();
 init_livePlaylistSequence();
 var PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
@@ -31022,6 +31481,10 @@ function createHlsProxyHandler(getPublicOrigin2) {
       return;
     }
     const reqTraceId = typeof req.headers["x-riffan-trace-id"] === "string" ? req.headers["x-riffan-trace-id"] : void 0;
+    hlsHealthWatchdog.track(targetUrl);
+    res.once("finish", () => {
+      hlsHealthWatchdog.touch(targetUrl);
+    });
     res.once("finish", () => {
       const totalMs = Math.max(0, Date.now() - reqStartedMs);
       const routeMode = String(res.getHeader("X-Riffan-Media-Route") || "legacy").toLowerCase();
@@ -32036,9 +32499,9 @@ async function handleTsProxy(req, res) {
   const isLiveSportsStreamHost = /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
     targetUrl
   );
-  const allowSegmentStealth = !isInitialByteZeroRangeProbe;
+  const allowSegmentStealth = !isUrlMp4 && !isInitialByteZeroRangeProbe;
   const segHdrTimeoutMs = !replayChannelId && !isLiveSportsStreamHost ? 14e3 : 1e4;
-  const segAbortBudgetMs = segHdrTimeoutMs;
+  const segAbortBudgetMs = allowSegmentStealth && !replayChannelId && !isLiveSportsStreamHost ? 28e3 : segHdrTimeoutMs;
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
   const hdrTimer = setTimeout(() => hdrCtrl.abort(), segAbortBudgetMs);
@@ -32386,7 +32849,6 @@ async function handleTsProxy(req, res) {
         streamIdleTimer = null;
       }
     };
-    const idleReadLimitMs = isUrlMp4 ? 3e4 : 15e3;
     const armIdleTimer = () => {
       if (isPausedForBackpressure) return;
       clearIdleTimer();
@@ -32405,7 +32867,7 @@ async function handleTsProxy(req, res) {
           recordVodHostOutcome(targetUrl, false, Math.max(1, Date.now() - reqStartedMs));
         }
         nodeStream.destroy();
-      }, idleReadLimitMs);
+      }, 3e4);
       streamIdleTimer.unref?.();
     };
     armIdleTimer();
@@ -34924,7 +35386,7 @@ function detectVodAudioLanguage(code, label) {
   if (/^(?:vose|sub|subs|sub-es|es-sub)$/.test(raw) || /\b(?:vose|subtitulad[oa]s?|subtitles?|subs?|sub-es|es-sub|sub\s+espanol)\b/.test(text2)) return "VOSE";
   const latinLocale = /\bes-(?:419|la|mx|ar|bo|cl|co|cr|cu|do|ec|gt|hn|ni|pa|pe|pr|py|sv|uy|ve)\b/;
   if (/^(?:lat|la|mx|latam|spa-lat)$/.test(raw) || latinLocale.test(raw) || latinLocale.test(text2) || /\b(?:lat|latam|latino(?:american[oa]|america)?|latin (?:american|spanish)|mexic[oa](?:n[oa])?|mx)\b/.test(text2) || text2.includes("\u{1F1F2}\u{1F1FD}") || raw === "\u{1F1F2}\u{1F1FD}") return "LAT";
-  if (/^(?:es|esp|spa|es-es|castellano)$/.test(raw) || /\b(?:castellano|espana|es-es)\b/.test(text2) || text2.includes("\u{1F1EA}\u{1F1F8}") || raw === "\u{1F1EA}\u{1F1F8}") return "ES";
+  if (/^(?:es|esp|spa|es-es|castellano|espanol)$/.test(raw) || /\b(?:castellano|espana|espanol|es-es)\b/.test(text2) || text2.includes("\u{1F1EA}\u{1F1F8}") || raw === "\u{1F1EA}\u{1F1F8}") return "ES";
   if (/^(?:en(?:-[a-z]{2})?|eng|vo|english)$/.test(raw) || /\b(?:english|ingles|original|vo)\b/.test(text2)) return "EN";
   return void 0;
 }
