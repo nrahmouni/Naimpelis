@@ -19,7 +19,51 @@
       content="RiffanTV (RTV): tu plataforma multiplataforma en directo para ver películas, series, anime, fútbol y TV con amigos en tiempo real."
     />
     <meta property="og:url" content="https://riffantv.duckdns.org/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RiffanTV" />
+    <meta property="og:image" content="https://riffantv.duckdns.org/pwa-512x512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="RiffanTV — Cine, Directos y Sala Privada" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="RiffanTV — Cine, Directos y Sala Privada" />
+    <meta
+      name="twitter:description"
+      content="RiffanTV (RTV): tu plataforma multiplataforma en directo para ver películas, series, anime, fútbol y TV con amigos en tiempo real."
+    />
+    <meta name="twitter:image" content="https://riffantv.duckdns.org/pwa-512x512.png" />
     <link rel="canonical" href="https://riffantv.duckdns.org/" />
+    <!-- Mejora 85 (oleada 9): JSON-LD estático WebSite + Organization.
+         El JSON-LD por título (VideoObject/TVSeries) se inyecta client-side
+         desde src/utils/seoJsonLd.ts cuando hay ficha abierta. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://riffantv.duckdns.org/#website",
+            "url": "https://riffantv.duckdns.org/",
+            "name": "RiffanTV",
+            "description": "Cine, series, anime, fútbol y TV en directo con sala privada multijugador.",
+            "inLanguage": "es",
+            "publisher": { "@id": "https://riffantv.duckdns.org/#org" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://riffantv.duckdns.org/#org",
+            "name": "RiffanTV",
+            "url": "https://riffantv.duckdns.org/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://riffantv.duckdns.org/pwa-512x512.png",
+              "width": 512,
+              "height": 512
+            }
+          }
+        ]
+      }
+    </script>
     <meta name="theme-color" content="#050507" />
     <meta name="color-scheme" content="dark light" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -41,6 +85,33 @@
     <link rel="dns-prefetch" href="https://www.gstatic.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Mejora 16 (oleada 2): dns-prefetch/preconnect a los hosts de stream
+         autorizados más frecuentes (patrones de STEALTH_CDN_HOST_PATTERNS en
+         server/utils/stealthHttpClient.ts). Solo DNS/TCP/TLS warm-up, sin
+         descargar nada: ahorra el handshake en el primer play de cada CDN. -->
+    <link rel="dns-prefetch" href="https://www.easybroadcast.io" />
+    <link rel="dns-prefetch" href="https://akamaized.net" />
+    <link rel="dns-prefetch" href="https://www.rtve.es" />
+    <link rel="dns-prefetch" href="https://www.atresplayer.com" />
+    <link rel="dns-prefetch" href="https://cdn.atresmedia.com" />
+    <link rel="dns-prefetch" href="https://www.tv5monde.com" />
+    <!-- Fuentes críticas above the fold: WOFF2 latin de Manrope 800 (títulos display)
+         y Plus Jakarta Sans 400 (texto base). Precargadas para eliminar el swap visible
+         en el hero. El resto de pesos se descargan on-demand (todas llevan font-display:swap). -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="https://fonts.gstatic.com/s/plusjakartasans/v12/LDIoaomQNQcsA88c7O9yZ4KMCoOg4Ko20yw.woff2"
+    />
     <!-- #90 (auditoría 100 puntos): carga NO bloqueante de Google Fonts —
          preload + media=print evita el bloqueo de render en redes lentas o si
          fonts.googleapis.com tarda; <noscript> garantiza el fallback. -->

@@ -7,6 +7,9 @@
  */
 
 import type express from 'express';
+import { z } from 'zod';
+import { validateQueryReadOnly } from '../middleware/errorHandler.ts';
+import { sendCatalogJson } from './catalogCacheHeaders.ts';
 import {
   executeUniversalSearch,
   type UniversalSearchMediaScope,
@@ -26,8 +29,35 @@ function parsePhase(raw: unknown): UniversalSearchPhase {
   return v === 'fast' ? 'fast' : 'full';
 }
 
+/**
+ * Contrato zod de los parámetros de búsqueda universal. Todo es opcional y con
+ * default para no romper clientes existentes: cualquier valor fuera de contrato
+ * se normaliza al default anterior (coincide con el parseo manual histórico),
+ * por lo que la única respuesta nueva es 400 cuando un tipo es claramente
+ * inválido (p. ej. `limit=abc` o `limit` fuera de rango numérico JSON).
+ */
+const universalSearchQuerySchema = z
+  .object({
+    q: z.unknown().optional(),
+    query: z.unknown().optional(),
+    type: z.unknown().optional(),
+    lang: z.unknown().optional(),
+    phase: z.unknown().optional(),
+    limit: z.unknown().optional(),
+    sort: z.unknown().optional(),
+    fresh: z.unknown().optional(),
+    bypassCache: z.unknown().optional(),
+  })
+  .passthrough();
+
+
 export function registerUniversalSearchRoutes(app: express.Express): void {
-  app.get('/api/v1/search/universal', async (req, res) => {
+  // Contrato de query documentado y validado en el borde; el body de estas
+  // rutas GET es irrelevante. `validatedQuery` evita reescribir req.query.
+  app.get(
+    '/api/v1/search/universal',
+    validateQueryReadOnly(universalSearchQuerySchema),
+    async (req, res) => {
     try {
       const q = String(req.query.q || req.query.query || '').trim();
       const type = parseMediaScope(req.query.type);
@@ -71,7 +101,7 @@ export function registerUniversalSearchRoutes(app: express.Express): void {
         result.cacheable ? 'public, max-age=60, stale-while-revalidate=120' : 'no-store'
       );
 
-      return res.json({
+      const payload = {
         success: true,
         query: result.query,
         phase: result.phase,
@@ -86,7 +116,12 @@ export function registerUniversalSearchRoutes(app: express.Express): void {
         total: result.total,
         elapsedMs: result.elapsedMs,
         cached: Boolean(result.cached),
-      });
+      };
+      if (result.cacheable) {
+        // Respuesta cacheable: ETag + 304 para abaratar el polling repetido.
+        return sendCatalogJson(req, res, payload, { maxAgeSec: 60 });
+      }
+      return res.json(payload);
     } catch {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(500).json({
@@ -98,9 +133,13 @@ export function registerUniversalSearchRoutes(app: express.Express): void {
         total: 0,
       });
     }
-  });
+    }
+  );
 
-  app.get('/api/v1/search/universal/stream', async (req, res) => {
+  app.get(
+    '/api/v1/search/universal/stream',
+    validateQueryReadOnly(universalSearchQuerySchema),
+    async (req, res) => {
     const q = String(req.query.q || req.query.query || '').trim();
     const type = parseMediaScope(req.query.type);
     const lang = String(req.query.lang || 'es').toLowerCase() === 'en' ? 'en' : 'es';

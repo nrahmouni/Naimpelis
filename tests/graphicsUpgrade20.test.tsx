@@ -196,7 +196,14 @@ describe('20 Graphics Improvements — 2D Canvas, CRT & Foil', () => {
     const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
     expect(appCss).toContain('.card-foil-shimmer');
     expect(appCss).toContain('@keyframes rtv-foil-sheen');
-    const foilSection = appCss.slice(appCss.indexOf('.card-foil-shimmer'));
+    // El guard se aplica al bloque del foil shimmer (desde la definición hasta
+    // el final del bloque data-lite), no a todo el CSS restante del archivo:
+    // el resto de index.css usa backdrop-filter:none como optimización GPU.
+    const foilStart = appCss.indexOf('@keyframes rtv-foil-sheen');
+    const foilEnd = appCss.indexOf(':root[data-lite="true"] .card-foil-shimmer::after');
+    expect(foilStart).toBeGreaterThan(-1);
+    expect(foilEnd).toBeGreaterThan(foilStart);
+    const foilSection = appCss.slice(foilStart, foilEnd);
     expect(foilSection).not.toMatch(/backdrop-filter/i);
 
     const tvCss = fs.readFileSync(path.resolve(process.cwd(), 'public/tv/tv-games.css'), 'utf8');

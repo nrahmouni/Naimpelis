@@ -162,25 +162,9 @@ var init_env = __esm({
         process.env.GOOGLE_REDIRECT_URI || (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : "")
       ).trim(),
       cineMaxConcurrentRenders: Math.max(1, Math.min(4, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
-      cineStudioWorkDir: String(process.env.CINESTUDIO_WORK_DIR || "").trim(),
-      cineSceneConcurrency: Math.max(
-        1,
-        Math.min(
-          4,
-          Number(process.env.CINESTUDIO_SCENE_CONCURRENCY) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2)))
-        )
-      ),
-      cineTtsConcurrency: Math.max(1, Math.min(8, Number(process.env.CINESTUDIO_TTS_CONCURRENCY) || 5)),
-      cinePartConcurrency: Math.max(1, Math.min(4, Number(process.env.CINESTUDIO_PART_CONCURRENCY) || 2)),
-      cineFastCamera: !["0", "false", "off"].includes(
-        String(process.env.CINESTUDIO_FAST_CAMERA || "1").trim().toLowerCase()
-      ),
-      cineDeepQc: ["1", "true", "on"].includes(
-        String(process.env.CINESTUDIO_DEEP_QC || "0").trim().toLowerCase()
-      ),
       cineFfmpegThreads: Math.max(
         1,
-        Math.min(8, Number(process.env.CINESTUDIO_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
+        Math.min(8, Number(process.env.CINE_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
       ),
       whisperEnabled: ["1", "true", "yes", "on"].includes(
         String(process.env.WHISPER_ENABLED || "false").trim().toLowerCase()
@@ -10663,7 +10647,7 @@ var init_dvbLiveSessionStore = __esm({
     init_streamStabilityTracker();
     DVB_LIVE_ROOT = "/tmp/naim-dvb-live";
     MAX_LIVE_DVB_SESSIONS = 6;
-    DVB_SESSION_IDLE_MS = 9e4;
+    DVB_SESSION_IDLE_MS = 45e3;
     liveDvbSessions = /* @__PURE__ */ new Map();
     dvbSessionUpstreamMeta = new LruTtlCache(
       200,
@@ -25073,6 +25057,87 @@ function shouldPenalizeTurboFailure(error, clientClosed) {
   ].includes(message);
 }
 
+// server/utils/singleFlight.ts
+var SingleFlight = class {
+  entries = /* @__PURE__ */ new Map();
+  retentionMs;
+  retainRejections;
+  now;
+  constructor(options = {}) {
+    this.retentionMs = typeof options.retentionMs === "number" && Number.isFinite(options.retentionMs) && options.retentionMs > 0 ? options.retentionMs : 0;
+    this.retainRejections = options.retainRejections === true;
+    this.now = options.now ?? Date.now;
+  }
+  /**
+   * Runs `factory` unless a flight for `key` is already in progress (or a fresh
+   * retained result exists), in which case the shared promise is returned.
+   */
+  run(key, factory) {
+    const existing = this.entries.get(key);
+    if (existing) {
+      if (existing.settledAt === null) return existing.promise;
+      const age = this.now() - existing.settledAt;
+      if (age < this.retentionMs) {
+        if (existing.failed && this.retainRejections) {
+          return Promise.reject(existing.error);
+        }
+        return Promise.resolve(existing.value);
+      }
+      this.entries.delete(key);
+    }
+    const entry = {
+      promise: void 0,
+      settledAt: null,
+      failed: false
+    };
+    const flight = (async () => factory())();
+    entry.promise = flight;
+    flight.then(
+      (value) => {
+        entry.settledAt = this.now();
+        entry.value = value;
+        this.retire(key, entry);
+      },
+      (error) => {
+        entry.settledAt = this.now();
+        entry.error = error;
+        entry.failed = true;
+        this.retire(key, entry);
+      }
+    );
+    flight.catch(() => void 0);
+    this.entries.set(key, entry);
+    return flight;
+  }
+  /** Number of tracked entries (in-flight plus retained settled ones). */
+  get size() {
+    return this.entries.size;
+  }
+  /** Whether a flight for `key` is currently running. */
+  hasInFlight(key) {
+    return this.entries.get(key)?.settledAt === null;
+  }
+  /** Drops a specific key (in-flight entry stays running but is no longer shared). */
+  invalidate(key) {
+    this.entries.delete(key);
+  }
+  /** Drops every entry. In-flight factories keep running but their results are unshared. */
+  clear() {
+    this.entries.clear();
+  }
+  retire(key, entry) {
+    if (this.entries.get(key) !== entry) return;
+    if (this.retentionMs <= 0) {
+      this.entries.delete(key);
+      return;
+    }
+    if (entry.failed && !this.retainRejections) {
+      this.entries.delete(key);
+      return;
+    }
+  }
+};
+
 // server/services/turboCacheEngine.ts
 var DEFAULT_MAX_ENTRIES = 256;
 var DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
@@ -25089,6 +25154,12 @@ var TurboCacheEngine = class {
   ttlByType;
   entries = /* @__PURE__ */ new Map();
   inFlight = /* @__PURE__ */ new Map();
+  /**
+   * Single-flight genérico compartido por clave. Los rechazos se borran
+   * (deleteOnReject, default) y sin TTL para que el siguiente intento reintente
+   * la carga upstream; TurboCache gestiona encima waiters/abort en inFlight.
+   */
+  flights = new SingleFlight();
   bytesUsed = 0;
   hits = 0;
   misses = 0;
@@ -25228,16 +25299,10 @@ var TurboCacheEngine = class {
     if (options.signal?.aborted) {
       throw new Error("Closed");
     }
-    const existing = this.inFlight.get(key);
-    if (existing) {
-      this.coalescedWaiters++;
-      existing.waiters++;
-      const entry2 = await this.awaitWaiter(existing, options.signal);
-      return { entry: entry2, cacheState: "coalesced" };
-    }
     const leaderCtrl = new AbortController();
-    let recordRef = null;
-    const loadPromise = (async () => {
+    let factoryRan = false;
+    const loadPromise = this.flights.run(key, async () => {
+      factoryRan = true;
       const loaded = await loader(leaderCtrl.signal);
       const now = Date.now();
       const ttlMs = loaded.ttlMs ?? this.ttlByType[loaded.resourceType];
@@ -25255,21 +25320,25 @@ var TurboCacheEngine = class {
         this.set(key, { ...loaded, ttlMs, now });
       }
       return entry2;
-    })().finally(() => {
-      if (recordRef && this.inFlight.get(key) === recordRef) {
-        this.inFlight.delete(key);
-      }
     });
-    loadPromise.catch(() => void 0);
-    const record = {
-      promise: loadPromise,
-      controller: leaderCtrl,
-      waiters: 1
-    };
-    recordRef = record;
-    this.inFlight.set(key, record);
+    if (factoryRan) {
+      const record2 = {
+        promise: loadPromise,
+        controller: leaderCtrl,
+        waiters: 1
+      };
+      this.inFlight.set(key, record2);
+      const entry2 = await this.awaitWaiter(record2, options.signal);
+      return { entry: entry2, cacheState: "miss" };
+    }
+    const record = this.inFlight.get(key);
+    if (!record) {
+      throw new Error("Single-flight leader record missing");
+    }
+    this.coalescedWaiters++;
+    record.waiters++;
     const entry = await this.awaitWaiter(record, options.signal);
-    return { entry, cacheState: "miss" };
+    return { entry, cacheState: "coalesced" };
   }
   invalidatePrefix(prefix) {
     let removed = 0;

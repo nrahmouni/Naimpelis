@@ -432,42 +432,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             </div>
           )}
           <div className="rtv-home-worlds-grid">
-            {isOwner && (
-              <a
-                href="/cinestudio"
-                data-testid="home-cinestudio"
-                className="rtv-home-world-card rtv-home-studio-card"
-                onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('cinestudio',event);}}}
-                onPointerEnter={() => onPreloadWorld?.('cinestudio')}
-              >
-                <span className="rtv-home-world-icon">
-                  <Sparkles size={20} aria-hidden="true" />
-                </span>
-                <span className="rtv-home-world-copy">
-                  <strong>CineStudio</strong>
-                  <span>{pickLang(lang, { es: 'Crea vídeos y clips de películas', ca: 'Crea vídeos i clips de pel·lícules', en: 'Create movie videos and clips' })}</span>
-                </span>
-                <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-              </a>
-            )}
-            {isOwner && (
-              <a
-                href="/sculta"
-                data-testid="home-sculta"
-                className="rtv-home-world-card rtv-home-studio-card"
-                onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('sculta',event);}}}
-                onPointerEnter={() => onPreloadWorld?.('sculta')}
-              >
-                <span className="rtv-home-world-icon">
-                  <Box size={20} aria-hidden="true" />
-                </span>
-                <span className="rtv-home-world-copy">
-                  <strong>Sculta</strong>
-                  <span>{pickLang(lang, { es: 'Escultura 3D con IA', ca: 'Escultura 3D amb IA', en: 'AI 3D sculpture' })}</span>
-                </span>
-                <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-              </a>
-            )}
             <button
               type="button"
               className="rtv-home-world-card"

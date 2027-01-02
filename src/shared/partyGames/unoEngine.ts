@@ -14,7 +14,7 @@ import {
 
 export const UNO_TARGET_SCORE = 500;
 
-function buildUnoDeck(): UnoCard[] {
+export function buildUnoDeck(): UnoCard[] {
   const cards: UnoCard[] = [];
   let seq = 1;
   const push = (color: UnoCardColor, value: UnoCardValue) => {
@@ -58,7 +58,7 @@ export function getUnoCardPoints(card: UnoCard): number {
   return Number.parseInt(card.value, 10) || 0;
 }
 
-function calculateUnoRoundScore(hands: Record<number, UnoCard[]>, winnerSeat: number): number {
+export function calculateUnoRoundScore(hands: Record<number, UnoCard[]>, winnerSeat: number): number {
   let total = 0;
   for (const [seatStr, hand] of Object.entries(hands)) {
     if (Number(seatStr) === winnerSeat) continue;

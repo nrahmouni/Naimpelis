@@ -48,6 +48,7 @@ import { isProviderCircuitOpen } from '../services/providerCircuitBreaker.ts';
 import { isPromoTrapStream } from '../services/streamStabilityTracker.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { loadSpanishEpgSchedule } from '../services/epgService.ts';
+import { buildCatalogEtag } from './catalogCacheHeaders.ts';
 import { getAllIptvChannels, getIptvChannelById, invalidateIptvChannelCache } from './iptvHelpers/iptvChannelRegistry.ts';
 import {
   getCachedFamelackWorldChannels,
@@ -2024,6 +2025,16 @@ export function registerIptvAndTdtRoutes(
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=300');
+      // ETag estable por contenido: los clientes XMLTV que revalidan reciben 304
+      // y ahorran la descarga completa de la guía.
+      const epgEtag = buildCatalogEtag(xmlPayload);
+      res.setHeader('ETag', epgEtag);
+      const ifNoneMatch = String(req.headers['if-none-match'] || '').trim();
+      if (ifNoneMatch && ifNoneMatch.split(',').some((t) => t.trim() === epgEtag || t.trim() === '*')) {
+        res.status(304);
+        res.end();
+        return;
+      }
       if (forceDownload) {
         res.setHeader('Content-Disposition', 'attachment; filename="RIFFANTV-EPG.xml"');
       }

@@ -25,8 +25,30 @@ export interface RiffanMix {
 }
 
 const MIXES_FILE = 'mixes.json';
+// Cada mix ocupa dos claves (id y slug). Tope duro de claves en memoria para
+// que el proceso no crezca sin límite: al superarlo se purgan las más antiguas
+// (el Map preserva orden de inserción, así que la primera clave es la LRU).
+const MAX_MEMORY_ENTRIES = 500;
 const memoryMixes = new Map<string, RiffanMix>();
 let mixesHydrated = false;
+
+function putMix(key: string, mix: RiffanMix): void {
+  // Borrar antes de insertar para refrescar la recencia LRU de la clave.
+  memoryMixes.delete(key);
+  memoryMixes.set(key, mix);
+  enforceMemoryCap();
+}
+
+function enforceMemoryCap(): void {
+  const overflow = memoryMixes.size - MAX_MEMORY_ENTRIES;
+  if (overflow <= 0) return;
+  const keys = memoryMixes.keys();
+  for (let i = 0; i < overflow; i += 1) {
+    const next = keys.next();
+    if (next.done) break;
+    memoryMixes.delete(next.value);
+  }
+}
 
 function hydrateMixesFromDisk(): void {
   if (mixesHydrated) return;
@@ -35,8 +57,8 @@ function hydrateMixesFromDisk(): void {
   if (Array.isArray(persisted)) {
     for (const mix of persisted) {
       if (mix && typeof mix.id === 'string' && typeof mix.slug === 'string') {
-        memoryMixes.set(mix.id, mix);
-        memoryMixes.set(mix.slug, mix);
+        putMix(mix.id, mix);
+        putMix(mix.slug, mix);
       }
     }
   }
@@ -77,8 +99,8 @@ export async function createRiffanMix(params: {
     createdAt: Date.now(),
   };
 
-  memoryMixes.set(id, mix);
-  memoryMixes.set(mix.slug, mix);
+  putMix(id, mix);
+  putMix(mix.slug, mix);
 
   await Promise.all([
     saveDistributedKey(`mix:${id}`, mix, 86400 * 30),
@@ -95,13 +117,17 @@ export async function getRiffanMix(idOrSlug: string): Promise<RiffanMix | null> 
   const cached = memoryMixes.get(norm);
   if (cached) {
     cached.views += 1;
+    // Refrescar recencia LRU de ambas claves del mix consultado.
+    putMix(norm, cached);
+    if (cached.slug && cached.slug !== norm) putMix(cached.slug, cached);
     return cached;
   }
 
   const loaded = await loadDistributedKey<RiffanMix>(`mix:${norm}`);
   if (loaded) {
     loaded.views = (loaded.views || 0) + 1;
-    memoryMixes.set(norm, loaded);
+    putMix(norm, loaded);
+    if (loaded.slug && loaded.slug !== norm) putMix(loaded.slug, loaded);
     return loaded;
   }
 
@@ -126,8 +152,8 @@ export function listFeaturedRiffanMixes(): RiffanMix[] {
       likes: 812,
       createdAt: Date.now() - 86400000 * 5,
     };
-    memoryMixes.set(defaultMix.id, defaultMix);
-    memoryMixes.set(defaultMix.slug, defaultMix);
+    putMix(defaultMix.id, defaultMix);
+    putMix(defaultMix.slug, defaultMix);
   }
   return Array.from(new Set(memoryMixes.values())).slice(0, 10);
 }

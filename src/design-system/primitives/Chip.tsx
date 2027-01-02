@@ -2,7 +2,8 @@ import React from 'react';
 import { createCva, type VariantProps } from './cva';
 
 export const chipVariants = createCva(
-  'min-h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none',
+  // MEJORA 57: tap target mínimo 44×44 en móvil (min-h-11), 40px en desktop.
+  'min-h-11 md:min-h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none',
   {
     variants: {
       active: {

@@ -37,6 +37,11 @@ export interface IconButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof iconButtonVariants> {
   children: React.ReactNode;
+  /**
+   * MEJORA 60: label accesible obligatorio para lectores de pantalla
+   * (o marca el botón como decorativo con aria-hidden explícito en props).
+   */
+  'aria-label'?: string;
 }
 
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(

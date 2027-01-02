@@ -671,13 +671,13 @@ export function createTrackAndQueuePlaybackHandlers(
     );
 
     try {
-      if (rawUrl.startsWith('/api/cinestudio/')) {
+      if (rawUrl.startsWith('/api/clips/')) {
         const headRes = await fetch(rawUrl, { method: 'HEAD', signal }).catch(() => null);
         if (reqSeq !== extractionReqSeqRef.current) return;
         if (!headRes || !headRes.ok) {
           clearExtractionSnapshot();
           setExtractionError(
-            'El archivo MP4 temporal ya no está en el servidor. Pulsa «Re-Renderizar Master HD» en CineStudio Pro.'
+            'El archivo MP4 temporal ya no está en el servidor. Vuelve a renderizar el vídeo para regenerarlo.'
           );
           return;
         }
@@ -685,7 +685,7 @@ export function createTrackAndQueuePlaybackHandlers(
           mode: 'direct',
           url: rawUrl,
           rawSourceUrl: rawUrl,
-          title: meta?.title || 'Resumen CineStudio Pro',
+          title: meta?.title || 'Vídeo renderizado',
           subtitle: meta?.subtitle || 'MP4 HD Verificado',
           poster: meta?.poster || undefined,
           backdrop: meta?.poster || undefined,

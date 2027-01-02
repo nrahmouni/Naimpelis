@@ -81,7 +81,7 @@ Se prueban los proveedores configurados en este orden. Groq, FreeAI Chat, Cloudf
 
 ### Cuentas y rutas gratuitas
 
-Los dos conectores de texto comparten configuración con AICHAT, CineStudio, Reels Studio, MoneyPrinter Turbo y el asistente de películas. Cada servicio conserva sus límites y su orden de preferencia. Las claves se configuran únicamente en las variables de ejecución del servidor. Después de guardar los cambios hay que desplegar la aplicación. Nunca se usan argumentos de compilación o prefijos VITE para las claves.
+Los dos conectores de texto comparten configuración con AICHAT, MoneyPrinter Turbo y el asistente de películas. Cada servicio conserva sus límites y su orden de preferencia. Las claves se configuran únicamente en las variables de ejecución del servidor. Después de guardar los cambios hay que desplegar la aplicación. Nunca se usan argumentos de compilación o prefijos VITE para las claves.
 
 **FreeAI.com** usa `FREEAI_API_KEY` y la base fija `https://www.freeai.com/api/v1`. Se admiten únicamente los tres modos Auto a coste cero de [su documentación](https://www.freeai.com/docs). AICHAT permite elegir `auto/chat:free`, `auto/coding:free` o `auto/reasoning:free`. Discovery intenta solo el modo de chat configurado. No se presupone disponibilidad ilimitada.
 
@@ -93,7 +93,3 @@ Ambos conectores rechazan redirecciones. En AICHAT, comprobar primero el estado 
 
 En el buscador de inicio y en Command Search, las consultas estructuradas (`terror cortas de los 90 en español`, `acción menos de 100 minutos en latino`) mezclan resultados de Discovery con la búsqueda por título. Con el overlay vacío se muestra una fila compacta **Para ti** cuando hay recomendaciones.
 
-## CineStudio relacionado
-
-- La descarga de fuente V4 usa el SRT sincronizado para bajar solo las ventanas necesarias cuando el espejo confirma HTTP Range (`206`). Los espejos `200` sin Range se tratan como lectura secuencial.
-- La portada ya no se toma siempre en `0.6s`: se extraen 6 fotogramas del MP4 renderizado y se elige con NVIDIA Vision o heurística local.

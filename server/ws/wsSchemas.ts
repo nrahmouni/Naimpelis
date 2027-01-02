@@ -18,22 +18,51 @@ export const wsParticipantSchema = z.object({
   joinedAt: z.number().optional(),
 });
 
-export const wsJoinRoomSchema = z.object({
-  roomId: roomIdSchema,
-  roomName: z.string().trim().max(64).optional(),
-  user: wsParticipantSchema,
-  pin: z.string().max(12).optional(),
-  tvAuthToken: z.string().max(256).optional(),
-  firebaseIdToken: z.string().max(4096).optional(),
-  restoredBlueprint: z
-    .object({
-      roomName: z.string().max(64).optional(),
-      hostOnlyControl: z.boolean().optional(),
-      pinCode: z.string().max(8).optional(),
-      queueItems: z.array(z.any()).max(25).optional(),
-    })
-    .optional(),
-});
+// #32: los identificadores de sala generados por el servidor (códigos de
+// emparejamiento TV, friend codes) son alfanuméricos. Un roomId corto con
+// patrón numérico/alfanumérico suspects es muy probable un intento de
+// barrido/fuerza bruta de códigos -> se rechaza antes de tocar el store.
+const ROOM_ID_FORMAT_RE = /^[a-zA-Z0-9_-]+$/;
+const SERVER_CODE_LIKE_RE = /^[a-zA-Z0-9_-]{1,8}$/;
+
+/**
+ * true si el roomId parece un código corto generado por el servidor
+ * (p.ej. códigos TV de 4 dígitos). Esos IDs están reservado para el flujo
+ * interno de pairing y NO se crean vía JOIN_ROOM.
+ */
+export function looksLikeServerRoomCode(roomId: string): boolean {
+  return SERVER_CODE_LIKE_RE.test(roomId);
+}
+
+export function isValidRoomIdFormat(roomId: string): boolean {
+  return ROOM_ID_FORMAT_RE.test(roomId);
+}
+
+export const wsJoinRoomSchema = z
+  .object({
+    roomId: roomIdSchema.refine(
+      (id) => !looksLikeServerRoomCode(id),
+      'roomId reservado'
+    ),
+    roomName: z.string().trim().max(64).optional(),
+    user: wsParticipantSchema,
+    pin: z
+      .string()
+      .trim()
+      .max(12)
+      .regex(/^\d*$/, 'pin no numérico')
+      .optional(),
+    tvAuthToken: z.string().max(256).optional(),
+    firebaseIdToken: z.string().max(4096).optional(),
+    restoredBlueprint: z
+      .object({
+        roomName: z.string().max(64).optional(),
+        hostOnlyControl: z.boolean().optional(),
+        pinCode: z.string().max(8).optional(),
+        queueItems: z.array(z.any()).max(25).optional(),
+      })
+      .optional(),
+  });
 
 export const wsRegisterPresenceSchema = z.object({
   user: wsParticipantSchema,
@@ -765,8 +794,8 @@ export const wsEnvelopeSchema = z.object({
 });
 
 interface RateBucket {
-  count: number;
-  resetAt: number;
+  tokens: number;
+  lastRefillMs: number;
 }
 
 const WS_EVENT_LIMITS: Record<string, { max: number; windowMs: number }> = {
@@ -838,16 +867,38 @@ export class WsRateLimiter {
     }
 
     const now = Date.now();
+    // Token bucket por clave: capacidad = max, refill continuo a
+    // max/windowMs tokens por ms. A diferencia del contador anterior con
+    // reset fijo, no existe frontera de ventana: tras agotar el bucket solo
+    // se recupera a razón de un token cada windowMs/max ms, de modo que no
+    // pueden permitirse ~2x limite en dos ventanas pegadas (burst en la
+    // frontera) y el refill proporcional cubre pausas largas sin castigar.
     const checkBucket = (key: string, max: number, windowMs: number): boolean => {
-      const existing = clientMap!.get(key);
-      if (!existing || now > existing.resetAt) {
-        clientMap!.set(key, { count: 1, resetAt: now + windowMs });
-        return true;
-      }
-      if (existing.count >= max) {
+      if (max <= 0 || windowMs <= 0) {
         return false;
       }
-      existing.count += 1;
+      const tokensPerMs = max / windowMs;
+      const existing = clientMap!.get(key);
+      let bucket: RateBucket;
+      if (!existing) {
+        bucket = { tokens: max - 1, lastRefillMs: now };
+        clientMap!.set(key, bucket);
+        return true;
+      }
+      const elapsedMs = now - existing.lastRefillMs;
+      if (elapsedMs > 0) {
+        bucket = {
+          tokens: Math.min(max, existing.tokens + elapsedMs * tokensPerMs),
+          lastRefillMs: now,
+        };
+        clientMap!.set(key, bucket);
+      } else {
+        bucket = existing;
+      }
+      if (bucket.tokens < 1) {
+        return false;
+      }
+      bucket.tokens -= 1;
       return true;
     };
 

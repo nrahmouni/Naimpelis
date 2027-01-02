@@ -6,7 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRoomHub } from '../../server/ws/roomHub';
 import { wsEnvelopeSchema, wsGyroInputSchema } from '../../server/ws/wsSchemas';
-import { benchmarkBatchThroughput, computePercentileStats, logPerfResult } from './perfHarness';
+import { benchmarkBatchThroughput, computePercentileStats, logPerfResult, perfOpsFloor, perfThreshold } from './perfHarness';
 
 function openWs(url: string): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
@@ -104,7 +104,7 @@ describe('Performance & Speed — Real-Time WebSocket Hub, Dual Gyro 60Hz & Sche
         }
       }
     });
-    expect(bench.opsPerSec).toBeGreaterThan(20_000);
+    expect(bench.opsPerSec).toBeGreaterThan(perfOpsFloor(20_000));
   });
 
   it('relays 200 dual-controller 60Hz gyro frames over live WebSockets with sub-10ms p95 latency', async () => {
@@ -258,7 +258,7 @@ describe('Performance & Speed — Real-Time WebSocket Hub, Dual Gyro 60Hz & Sche
       logPerfResult(stats);
 
       expect(rtts.length).toBe(totalPackets);
-      expect(stats.p95Ms).toBeLessThan(60);
+      expect(stats.p95Ms).toBeLessThan(perfThreshold(60));
     } finally {
       await Promise.all(
         [displayWs, p1Ws, p2Ws].map(
@@ -313,7 +313,7 @@ describe('Performance & Speed — Real-Time WebSocket Hub, Dual Gyro 60Hz & Sche
     logPerfResult(joinStats);
 
     expect(hub.getStats().connectedClientsCount).toBe(baseline + roomCount * clientsPerRoom);
-    expect(joinStats.p95Ms).toBeLessThan(35);
+    expect(joinStats.p95Ms).toBeLessThan(perfThreshold(35));
 
     await Promise.all(
       sockets.map(

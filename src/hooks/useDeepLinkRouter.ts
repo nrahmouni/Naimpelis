@@ -563,18 +563,6 @@ export function useDeepLinkRouter({
       nextRoute = '/musica';
     } else if (activeWorld === 'mas') {
       nextRoute = '/mas';
-    } else if (activeWorld === 'cinestudio') {
-      nextRoute = '/cinestudio';
-    } else if (activeWorld === 'reelsstudio') {
-      nextRoute = '/reelsstudio';
-    } else if (activeWorld === 'moneyprinter') {
-      nextRoute = '/moneyprinter';
-    } else if (activeWorld === 'cinetic') {
-      nextRoute = '/cinetic';
-    } else if (activeWorld === 'aichat') {
-      nextRoute = '/aichat';
-    } else if (activeWorld === 'world2code') {
-      nextRoute = '/world2code';
     } else if (activeWorld === 'drive') {
       nextRoute = '/drive';
     } else if (activeWorld === 'especial') {
@@ -702,12 +690,6 @@ export function useDeepLinkRouter({
       server: 'RiffanTV · Catálogo',
       mas: 'RiffanTV · Más secciones',
       drive: isEnDoc ? 'RiffanTV · My Drive & Recaps' : 'RiffanTV · Mi Drive y Resúmenes',
-      cinestudio: isEnDoc ? 'RiffanTV · CineStudio Pro' : 'RiffanTV · Estudio',
-      reelsstudio: 'RiffanTV · ReelsStudio',
-      moneyprinter: 'RiffanTV · MoneyPrinter Turbo',
-      cinetic: 'RiffanTV · Cinetic Studio',
-      aichat: 'RiffanTV · AICHAT',
-      world2code: 'RiffanTV · World2Code',
       especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',
     };

@@ -32,6 +32,8 @@ import {
   benchmarkAsyncSamples,
   benchmarkBatchThroughput,
   benchmarkSyncOps,
+  perfOpsFloor,
+  perfThreshold,
 } from './perfHarness';
 
 describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines', () => {
@@ -93,7 +95,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
       await res.arrayBuffer();
     });
     expect(seqOk).toBe(40);
-    expect(seqStats.p95Ms).toBeLessThan(80);
+    expect(seqStats.p95Ms).toBeLessThan(perfThreshold(80));
 
     let okCount = 0;
     const stats = await benchmarkAsyncSamples('HTTP /api/health burst (c=12, n=120)', 120, 12, async () => {
@@ -103,8 +105,8 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
     });
 
     expect(okCount).toBe(120);
-    expect(stats.p95Ms).toBeLessThan(350);
-    expect(stats.opsPerSec).toBeGreaterThan(80);
+    expect(stats.p95Ms).toBeLessThan(perfThreshold(350));
+    expect(stats.opsPerSec).toBeGreaterThan(perfOpsFloor(80));
 
     let echoOk = 0;
     const echoStats = await benchmarkAsyncSamples('HTTP /api/perf/echo gzip (c=12, n=120)', 120, 12, async () => {
@@ -113,7 +115,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
       await res.arrayBuffer();
     });
     expect(echoOk).toBe(120);
-    expect(echoStats.p95Ms).toBeLessThan(250);
+    expect(echoStats.p95Ms).toBeLessThan(perfThreshold(250));
   });
 
   it('builds buildAdminOverviewSnapshot rapidly and records RuntimeMetricsCollector with negligible overhead', async () => {
@@ -123,7 +125,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         runtimeMetrics.recordMediaRequest(i % 2 === 0 ? 'hls' : 'ts', 16384);
       }
     });
-    expect(metricsPerf.totalMs).toBeLessThan(250);
+    expect(metricsPerf.totalMs).toBeLessThan(perfThreshold(250));
 
     const adminStats = await benchmarkAsyncSamples('Admin buildAdminOverviewSnapshot (n=25)', 25, 1, async () => {
       const snap = await buildAdminOverviewSnapshot({
@@ -132,7 +134,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
       });
       expect(snap.architecture.controlPlane.cpuCores).toBeGreaterThanOrEqual(1);
     });
-    expect(adminStats.p95Ms).toBeLessThan(60);
+    expect(adminStats.p95Ms).toBeLessThan(perfThreshold(60));
   });
 
   it('sustains high ops/sec on LruTtlCache and deduplicates thundering-herd SingleFlight calls', async () => {
@@ -148,7 +150,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
       }
     });
     expect(cache.size).toBeLessThanOrEqual(2000);
-    expect(lruBench.opsPerSec).toBeGreaterThan(250_000);
+    expect(lruBench.opsPerSec).toBeGreaterThan(perfOpsFloor(250_000));
 
     const sf = new SingleFlightRegistry<string>();
     let upstreamCalls = 0;
@@ -162,7 +164,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
     });
     expect(upstreamCalls).toBe(3);
     expect(sf.size).toBe(0);
-    expect(sfStats.p95Ms).toBeLessThan(150);
+    expect(sfStats.p95Ms).toBeLessThan(perfThreshold(150));
   });
 
   it('validates SSRF IPs/hostnames, ServiceMesh routing & sliding-window rate limits at sub-microsecond per-op cost', () => {
@@ -185,7 +187,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         }
       }
     });
-    expect(ssrfBench.opsPerSec).toBeGreaterThan(100_000);
+    expect(ssrfBench.opsPerSec).toBeGreaterThan(perfOpsFloor(100_000));
 
     const paths = [
       '/api/catalog/movies',
@@ -202,7 +204,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         serviceMesh.isCircuitOpen(id);
       }
     });
-    expect(meshBench.opsPerSec).toBeGreaterThan(150_000);
+    expect(meshBench.opsPerSec).toBeGreaterThan(perfOpsFloor(150_000));
 
     const limiter = createSlidingWindowRateLimiter({ maxRequests: 100_000, windowMs: 60_000, keyPrefix: 'perf' });
     const mockReq = { headers: {}, ip: '203.0.113.10' } as unknown as express.Request;
@@ -212,7 +214,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         limiter(mockReq, mockRes, () => {});
       }
     });
-    expect(rateBench.opsPerSec).toBeGreaterThan(80_000);
+    expect(rateBench.opsPerSec).toBeGreaterThan(perfOpsFloor(80_000));
   });
 
   it('executes DES-ECB decryption, deep-link route parsing & candidate track ranking rapidly', () => {
@@ -222,7 +224,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         decryptDesEcbBase64(sampleCipher);
       }
     });
-    expect(desBench.totalMs).toBeLessThan(750);
+    expect(desBench.totalMs).toBeLessThan(perfThreshold(750));
 
     const routeSamples = [
       '/?room=vip123&tv=1',
@@ -237,7 +239,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         buildCanonicalRoute(parsed);
       }
     });
-    expect(routeBench.opsPerSec).toBeGreaterThan(25_000);
+    expect(routeBench.opsPerSec).toBeGreaterThan(perfOpsFloor(25_000));
 
     const tracks = Array.from({ length: 24 }, (_, i) => ({
       id: `tr-${i}`,
@@ -258,7 +260,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
       });
       expect(res.orderedTracks.length).toBe(24);
     });
-    expect(rankStats.p95Ms).toBeLessThan(2);
+    expect(rankStats.p95Ms).toBeLessThan(perfThreshold(2));
   });
 
   it('maintains 60FPS+ simulation headroom for Poker Holdem, HeadSoccer & Futbol Chapas physics engines', () => {
@@ -268,7 +270,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
       const ev = evaluateBest5Of7(seven);
       expect(ev.category).toBeGreaterThanOrEqual(0);
     });
-    expect(pokerStats.p95Ms).toBeLessThan(1.5);
+    expect(pokerStats.p95Ms).toBeLessThan(perfThreshold(1.5));
 
     const hsSim = createHeadSoccerSimulation('striker', 'furia');
     const hsStats = benchmarkSyncOps('HeadSoccer stepHeadSoccerFrame (n=3,000)', 3_000, (i) => {
@@ -281,7 +283,7 @@ describe('Performance & Speed — Backend HTTP, Mesh, Cache, Security & Engines'
         1 / 60
       );
     });
-    expect(hsStats.p95Ms).toBeLessThan(1.0);
+    expect(hsStats.p95Ms).toBeLessThan(perfThreshold(1.0));
 
     const caps = createInitialChapasCaps();
     const ball = createInitialChapasBall();

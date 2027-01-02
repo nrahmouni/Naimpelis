@@ -126,12 +126,6 @@ export interface AppEnvironmentConfig {
   googleClientSecret: string;
   googleRedirectUri: string;
   cineMaxConcurrentRenders: number;
-  cineStudioWorkDir: string;
-  cineSceneConcurrency: number;
-  cineTtsConcurrency: number;
-  cinePartConcurrency: number;
-  cineFastCamera: boolean;
-  cineDeepQc: boolean;
   cineFfmpegThreads: number;
   whisperEnabled: boolean;
   whisperProvider: 'http' | 'local' | 'auto';
@@ -271,26 +265,9 @@ export const ENV: AppEnvironmentConfig = {
       (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : '')
   ).trim(),
   cineMaxConcurrentRenders: Math.max(1, Math.min(4, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
-  cineStudioWorkDir: String(process.env.CINESTUDIO_WORK_DIR || '').trim(),
-  cineSceneConcurrency: Math.max(
-    1,
-    Math.min(
-      4,
-      Number(process.env.CINESTUDIO_SCENE_CONCURRENCY) ||
-        Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2)))
-    )
-  ),
-  cineTtsConcurrency: Math.max(1, Math.min(8, Number(process.env.CINESTUDIO_TTS_CONCURRENCY) || 5)),
-  cinePartConcurrency: Math.max(1, Math.min(4, Number(process.env.CINESTUDIO_PART_CONCURRENCY) || 2)),
-  cineFastCamera: !['0', 'false', 'off'].includes(
-    String(process.env.CINESTUDIO_FAST_CAMERA || '1').trim().toLowerCase()
-  ),
-  cineDeepQc: ['1', 'true', 'on'].includes(
-    String(process.env.CINESTUDIO_DEEP_QC || '0').trim().toLowerCase()
-  ),
   cineFfmpegThreads: Math.max(
     1,
-    Math.min(8, Number(process.env.CINESTUDIO_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
+    Math.min(8, Number(process.env.CINE_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
   ),
   whisperEnabled: ['1', 'true', 'yes', 'on'].includes(
     String(process.env.WHISPER_ENABLED || 'false').trim().toLowerCase()
@@ -322,3 +299,58 @@ export const ENV: AppEnvironmentConfig = {
     return raw;
   })(),
 };
+
+// MEJORA 33 — ENV fail-fast en producción: si faltan variables críticas el
+// proceso no arranca (exit 1 listando SOLO nombres de variables, nunca valores).
+// En dev/test solo se avisa por consola. Sin logger para evitar el ciclo
+// env → observabilityService → env.
+(() => {
+  const env = process.env;
+  const isProd = env.NODE_ENV === 'production';
+  const isTest = env.NODE_ENV === 'test' || Boolean(env.VITEST);
+
+  const hasPg =
+    Boolean(String(env.DATABASE_URL || '').trim()) ||
+    (Boolean(String(env.PGHOST || '').trim()) &&
+      Boolean(String(env.PGDATABASE || '').trim()) &&
+      Boolean(String(env.PGUSER || '').trim()));
+
+  // MEJORA 33 (corrección post-rollback 6c3ccba4): TMDB_API_KEY NO es
+  // bloqueante — todos los consumidores hacen `if (!ENV.tmdbApiKey) return
+  // null` y la producción ha funcionado siempre sin ella. Bloquear el
+  // arranque por ella tiró un despliegue real. Solo DATABASE_URL/PG* impiden
+  // arrancar (la app no sin base de datos).
+  const missingCritical: string[] = [];
+  if (!hasPg) missingCritical.push('DATABASE_URL (o PGHOST+PGDATABASE+PGUSER)');
+
+  const warnOptional: string[] = [];
+  if (!String(env.TMDB_API_KEY || '').trim()) warnOptional.push('TMDB_API_KEY');
+
+  // Secrets con fallback autogenerado + persistencia: solo aviso, no bloqueante
+  // (no romper el arranque actual de Dokploy).
+  const warnSecrets: string[] = [];
+  if (!String(env.JWT_SECRET || '').trim()) warnSecrets.push('JWT_SECRET');
+  if (!String(env.ADMIN_SESSION_SECRET || '').trim()) warnSecrets.push('ADMIN_SESSION_SECRET');
+
+  if (missingCritical.length > 0) {
+    const lines = missingCritical.map((name) => `  - ${name}`).join('\n');
+    if (isProd && !isTest) {
+      console.error(
+        `❌ ENV fail-fast: faltan variables críticas de entorno en producción:\n${lines}\n` +
+          'Corrige la configuración (Dokploy/env) y reinicia. No se imprimirán valores.'
+      );
+      process.exit(1);
+    }
+    console.warn(`⚠️ Faltan variables de entorno críticas:\n${lines}`);
+  }
+  if (warnOptional.length > 0) {
+    console.warn(
+      `⚠️ Variables opcionales sin configurar (features degradadas, no bloqueante): ${warnOptional.join(', ')}`
+    );
+  }
+  if (warnSecrets.length > 0) {
+    console.warn(
+      `⚠️ Secrets con fallback autogenerado (considera fijarlos en producción): ${warnSecrets.join(', ')}`
+    );
+  }
+})();

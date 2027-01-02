@@ -124,8 +124,8 @@ const VAULT_ROOT = process.env.GOAL_VAULT_DIR
   : path.resolve(process.cwd(), 'data', 'goal-vault');
 const CLIPS_DIR = path.join(VAULT_ROOT, 'clips');
 const RINGS_DIR =
-  !process.env.GOAL_VAULT_DIR && fs.existsSync('/tmp/cinestudio-work')
-    ? '/tmp/cinestudio-work/goal-vault-rings'
+  !process.env.GOAL_VAULT_DIR && fs.existsSync('/tmp/riffan-work')
+    ? '/tmp/riffan-work/goal-vault-rings'
     : path.join(VAULT_ROOT, 'rings');
 const INDEX_FILE = path.join(VAULT_ROOT, 'index.json');
 

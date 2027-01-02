@@ -375,7 +375,7 @@ export const AtresmediaProgramPanel: React.FC<AtresmediaProgramPanelProps> = ({
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] animate-pulse"
+                className="aspect-video rounded-lg bg-[var(--bg-surface)] border border-white/[0.06] skeleton-shimmer"
               />
             ))}
           </div>

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Clapperboard,
   Clock,
   Film,
   Gamepad2,
@@ -59,7 +58,6 @@ const FILTER_TABS: ReadonlyArray<{ id: CommandItemKind | 'all'; label: string; l
   { id: 'match', label: 'Fútbol', labelEn: 'Sports' },
   { id: 'movie', label: 'Cine', labelEn: 'Movies' },
   { id: 'game', label: 'Juegos', labelEn: 'Games' },
-  { id: 'cinestudio', label: 'CineStudio', labelEn: 'CineStudio' },
 ];
 
 function KindIcon({ kind }: { kind: CommandItemKind }) {
@@ -75,8 +73,6 @@ function KindIcon({ kind }: { kind: CommandItemKind }) {
       return <Gamepad2 className="w-4 h-4 text-[#C084FC] shrink-0" aria-hidden="true" />;
     case 'music':
       return <Music className="w-4 h-4 text-[#60A5FA] shrink-0" aria-hidden="true" />;
-    case 'cinestudio':
-      return <Clapperboard className="w-4 h-4 text-[#F59E0B] shrink-0" aria-hidden="true" />;
     default:
       return <Zap className="w-4 h-4 text-zinc-300 shrink-0" aria-hidden="true" />;
   }
@@ -92,15 +88,15 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   const isOwner = useIsOwnerFullAccess();
   const isEn = typeof document !== 'undefined' && document.documentElement.lang === 'en';
   const items = useMemo(
-    () => (isOwner ? allItems : allItems.filter((it) => it.kind !== 'game' && it.kind !== 'cinestudio')),
+    () => (isOwner ? allItems : allItems.filter((it) => it.kind !== 'game')),
     [allItems, isOwner]
   );
   const placeholder =
     placeholderProp ??
     (isOwner
       ? isEn
-        ? 'Dial a channel (e.g. 54) or search TV, sports, movies, games or CineStudio...'
-        : 'Marca un dial (ej. 54) o busca canales, fútbol, cine, juegos o CineStudio...'
+        ? 'Dial a channel (e.g. 54) or search TV, sports, movies or games...'
+        : 'Marca un dial (ej. 54) o busca canales, fútbol, cine o juegos...'
       : isEn
         ? 'Dial a channel (e.g. 54) or search TV, sports, movies or music...'
         : 'Marca un dial (ej. 54) o busca canales, fútbol, cine o música...');
@@ -204,7 +200,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
         </div>
 
         <div className="px-4 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {FILTER_TABS.filter((t) => isOwner || (t.id !== 'game' && t.id !== 'cinestudio')).map((tab) => {
+          {FILTER_TABS.filter((t) => isOwner || t.id !== 'game').map((tab) => {
             const active = kindFilter === tab.id;
             return (
               <button

@@ -16,7 +16,6 @@ import {
 } from '../server/services/riffanDiscoveryAi';
 import { parseDiscoveryQuery } from '../shared/riffanDiscovery';
 import { registerAiMediaRoutes } from '../server/routes/aiStudio/aiMediaRoutes';
-import { buildCineStudioV3MinimalExample } from '../shared/cineStudioV3';
 
 const KEYS = [
   'KAGGLE_TPU_BASE_URL',
@@ -64,7 +63,7 @@ it('fast-fails Kaggle TPU on health 503 and continues with NVIDIA then Groq', as
   vi.stubEnv('KAGGLE_TPU_BASE_URL', 'http://kaggle-tpu-bridge:8080/v1');
   vi.stubEnv('NVIDIA_NIM_API_KEY', 'nv');
   vi.stubEnv('GROQ_API_KEY', 'gq');
-  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const script = JSON.stringify({ title: 'Prueba', lang: 'ES', parts: [] });
   const upstream = vi.fn(async (url: string) => {
     const href = String(url);
     if (href.includes('/health')) {

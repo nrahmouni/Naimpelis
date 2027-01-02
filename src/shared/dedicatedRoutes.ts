@@ -605,6 +605,8 @@ export const GAME_SLUG_TO_ID: Record<string, RoomGameInviteType> = {
   'motion-cam': 'motiontv',
   'camara-tv': 'motiontv',
   motiontv: 'motiontv',
+  'aura-ar': 'auraar',
+  auraar: 'auraar',
   'air-hockey': 'gyrohockey',
   'hockey-gyro': 'gyrohockey',
   gyrohockey: 'gyrohockey',
@@ -667,6 +669,7 @@ export const GAME_ID_TO_SLUG: Record<RoomGameInviteType, string> = {
   penalty: 'penaltis',
   racing3d: 'coches-3d',
   motiontv: 'motion-arena',
+  auraar: 'aura-ar',
   gyrohockey: 'air-hockey',
   gyrospace: 'galaxia-gyro',
   gyrobowling: 'bolos-gyro',
@@ -702,6 +705,7 @@ export const GAME_TITLES: Record<RoomGameInviteType, { es: string; ca: string; e
   penalty: { es: 'Penaltis Mundial Pro', ca: 'Penals Mundial Pro', en: 'World Cup Penalties Pro' },
   racing3d: { es: 'Nitro GP 3D · Volante Móvil', ca: 'Nitro GP 3D · Volant Mòbil', en: 'Nitro GP 3D · Phone Wheel' },
   motiontv: { es: 'Riffan Motion Arena AR · Cámara HD', ca: 'Riffan Motion Arena AR · Càmera HD', en: 'Riffan Motion Arena AR · HD Camera' },
+  auraar: { es: 'AURA AR 3.0 PRO · Realidad Aumentada', ca: 'AURA AR 3.0 PRO · Realitat Augmentada', en: 'AURA AR 3.0 PRO · Augmented Reality' },
   gyrohockey: { es: 'Neon Air Hockey Gyro', ca: 'Neon Air Hockey Gyro', en: 'Neon Air Hockey Gyro' },
   gyrospace: { es: 'Galaxia Interceptor Gyro', ca: 'Galàxia Interceptor Gyro', en: 'Galaxy Interceptor Gyro' },
   gyrobowling: { es: 'Bolos Pro 3D Gyro', ca: 'Bitlles Pro 3D Gyro', en: 'Pro 3D Gyro Bowling' },
@@ -759,12 +763,6 @@ export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'mas',
   'drive',
   'mi-drive',
-  'cinestudio',
-  'reelsstudio',
-  'moneyprinter',
-  'cinetic',
-  'aichat',
-  'world2code',
   'resumen-pro',
   'especial-partido',
   'especial',
@@ -794,12 +792,6 @@ export const VALID_APP_ROUTE_PATTERNS = [
   '/servidor/:id',
   '/mas',
   '/drive',
-  '/cinestudio',
-  '/reelsstudio',
-  '/moneyprinter',
-  '/cinetic',
-  '/aichat',
-  '/world2code',
   '/especial-partido',
   '/mi-lista',
   '/ver-en-compania',
@@ -968,12 +960,6 @@ export type DedicatedWorldId =
   | 'server'
   | 'mas'
   | 'drive'
-  | 'cinestudio'
-  | 'reelsstudio'
-  | 'moneyprinter'
-  | 'cinetic'
-  | 'aichat'
-  | 'world2code'
   | 'especial'
   | 'mi_lista'
   | 'sala';
@@ -1405,24 +1391,6 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   }
   if (seg0 === 'mas') return { kind: 'world', world: 'mas', roomId: queryRoomId };
   if (seg0 === 'drive' || seg0 === 'mi-drive') return { kind: 'world', world: 'drive', roomId: queryRoomId };
-  if (seg0 === 'cinestudio' || seg0 === 'resumen-pro') {
-    return { kind: 'world', world: 'cinestudio', roomId: queryRoomId };
-  }
-  if (seg0 === 'reelsstudio' || seg0 === 'reels-studio') {
-    return { kind: 'world', world: 'reelsstudio', roomId: queryRoomId };
-  }
-  if (seg0 === 'moneyprinter' || seg0 === 'money-printer') {
-    return { kind: 'world', world: 'moneyprinter', roomId: queryRoomId };
-  }
-  if (seg0 === 'cinetic' || seg0 === 'cinetic-studio') {
-    return { kind: 'world', world: 'cinetic', roomId: queryRoomId };
-  }
-  if (seg0 === 'aichat' || seg0 === 'ai-chat') {
-    return { kind: 'world', world: 'aichat', roomId: queryRoomId };
-  }
-  if (seg0 === 'world2code' || seg0 === 'world-2-code') {
-    return { kind: 'world', world: 'world2code', roomId: queryRoomId };
-  }
   if (seg0 === 'especial-partido' || seg0 === 'especial' || seg0 === 'barca-city') {
     return { kind: 'world', world: 'especial', roomId: queryRoomId };
   }
@@ -1542,18 +1510,6 @@ export function buildCanonicalRoute(
         basePath = '/mas';
       } else if (input.world === 'drive') {
         basePath = '/drive';
-      } else if (input.world === 'cinestudio') {
-        basePath = '/cinestudio';
-      } else if (input.world === 'reelsstudio') {
-        basePath = '/reelsstudio';
-      } else if (input.world === 'moneyprinter') {
-        basePath = '/moneyprinter';
-      } else if (input.world === 'cinetic') {
-        basePath = '/cinetic';
-      } else if (input.world === 'aichat') {
-        basePath = '/aichat';
-      } else if (input.world === 'world2code') {
-        basePath = '/world2code';
       } else if (input.world === 'especial') {
         basePath = '/especial-partido';
       }

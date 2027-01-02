@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowLeft, ArrowRightLeft, Loader2, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRightLeft, Compass, Loader2, RefreshCw, SearchX, TrendingUp, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -22,6 +22,8 @@ interface CineUnifiedSearchResultsProps {
   onSwitchTab?: (tab: 'movies' | 'series') => void;
   onRetrySearch?: () => void;
   onSearchWithAi?: (query: string, mediaType?: 'all' | 'movie' | 'tv') => void;
+  /** MEJORA 42: CTA "Explorar tendencias" del estado vacío (vuelve al catálogo sin búsqueda). */
+  onExploreTrending?: () => void;
 }
 
 export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> = ({
@@ -36,10 +38,28 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
   onOpenPosterItem,
   onSwitchTab,
   onRetrySearch,
+  onExploreTrending,
 }) => {
   const activeResults = isSeriesTab ? homeSeriesResults : homeMovieResults;
   const otherResults = isSeriesTab ? homeMovieResults : homeSeriesResults;
   const targetSwitchTab: 'movies' | 'series' = isSeriesTab ? 'movies' : 'series';
+
+  // Memoized search-result cards: stable across unrelated re-renders (hovers, playback state).
+  const resultCards = useMemo(
+    () =>
+      activeResults.map((item) => (
+        <CinePosterCard
+          lang={lang}
+          key={`${item.id}-${isSeriesTab ? 'tv' : 'movie'}`}
+          item={item}
+          forcedKind={isSeriesTab ? 'tv' : 'movie'}
+          isBookmarked={isBookmarked(item)}
+          onToggleBookmark={onToggleBookmark}
+          onSelect={onOpenPosterItem}
+        />
+      )),
+    [activeResults, lang, isSeriesTab, isBookmarked, onToggleBookmark, onOpenPosterItem]
+  );
 
   return (
     <div className="space-y-6">
@@ -101,23 +121,14 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
           </div>
 
           <div className="rtv-cine-results-grid grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
-            {activeResults.map((item) => (
-              <CinePosterCard
-                lang={lang}
-                key={`${item.id}-${isSeriesTab ? 'tv' : 'movie'}`}
-                item={item}
-                forcedKind={isSeriesTab ? 'tv' : 'movie'}
-                isBookmarked={isBookmarked(item)}
-                onToggleBookmark={onToggleBookmark}
-                onSelect={onOpenPosterItem}
-              />
-            ))}
+            {resultCards}
           </div>
         </section>
       )}
 
       {!loadingHomeSearch && activeResults.length === 0 && (
         <div className="py-10 px-4 rounded-2xl bg-[#0D0D12] border border-white/[0.08] text-center space-y-3">
+          <SearchX className="w-7 h-7 text-zinc-400 mx-auto" aria-hidden="true" />
           <p className="text-sm font-semibold text-white">
             {isSeriesTab
               ? pickLang(lang, {
@@ -132,6 +143,25 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
                 })}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5">
+            {onExploreTrending && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onExploreTrending();
+                }}
+                className="min-h-11 px-4 rounded-2xl bg-white hover:bg-zinc-200 text-xs font-bold text-black inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              >
+                <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Explorar tendencias',
+                    ca: 'Explorar tendències',
+                    en: 'Explore trending',
+                  })}
+                </span>
+              </button>
+            )}
             {onRetrySearch && (
               <button
                 type="button"
@@ -300,6 +330,62 @@ interface CineFilteredGridViewProps {
   onOpenPosterItem: (item: CatalogMovie) => void;
   onNextPage: () => void;
   onClearFilters: () => void;
+  /** MEJORA 42: CTA opcionales del estado vacío (limpiar filtros / abrir catálogo completo). */
+  onResetFilters?: () => void;
+  onOpenFullCatalog?: () => void;
+}
+
+/**
+ * Progressive scroll pagination: only the first `PAGE_STEP` items render initially and
+ * more pages are appended as the user approaches the end of the rendered list
+ * (IntersectionObserver on a tiny sentinel). Virtualization stays delegated to
+ * VirtualizedPosterGrid (visible-window rendering once the list is large).
+ */
+const SCROLL_PAGINATION_PAGE_STEP = 200;
+
+interface ProgressiveListProps {
+  itemKey: string;
+  total: number;
+  onVisibleChange?: (visibleCount: number) => void;
+  children: (visibleCount: number) => React.ReactNode;
+}
+
+function ProgressiveScrollList({ itemKey, total, onVisibleChange, children }: ProgressiveListProps) {
+  const [visibleCount, setVisibleCount] = useState(() => Math.min(total, SCROLL_PAGINATION_PAGE_STEP));
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset pagination when the underlying list identity changes (new filter/sort/search).
+  useEffect(() => {
+    setVisibleCount(Math.min(total, SCROLL_PAGINATION_PAGE_STEP));
+  }, [itemKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (onVisibleChange) onVisibleChange(visibleCount);
+  }, [visibleCount, onVisibleChange]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    if (visibleCount >= total) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(total, prev + SCROLL_PAGINATION_PAGE_STEP));
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, total]);
+
+  const effectiveCount = Math.min(visibleCount, total);
+  return (
+    <>
+      {children(effectiveCount)}
+      {effectiveCount < total && <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />}
+    </>
+  );
 }
 
 export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
@@ -316,7 +402,13 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
   onOpenPosterItem,
   onNextPage,
   onClearFilters,
-}) => (
+  onResetFilters,
+  onOpenFullCatalog,
+}) => {
+  // Stable per-item key function hoisted out of render maps.
+  const getKey = useCallback((item: CatalogMovie) => item.id, []);
+
+  return (
   <div className="space-y-4">
     <div className="flex items-center justify-between gap-2">
       <button
@@ -391,40 +483,80 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
             en: 'Return to the main catalog to explore new releases and trending titles.',
           })}
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            onClearFilters();
-          }}
-          className="min-h-11 px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer active:scale-95 transition-all"
-        >
-          {pickLang(lang, {
-            es: 'Ver catálogo completo',
-            ca: 'Veure catàleg complet',
-            en: 'View full catalog',
-          })}
-        </button>
+        {/* MEJORA 42: doble CTA — limpiar filtros o explorar tendencias directamente. */}
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              onClearFilters();
+            }}
+            className="min-h-11 px-5 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5"
+          >
+            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+            {pickLang(lang, {
+              es: 'Explorar tendencias',
+              ca: 'Explorar tendències',
+              en: 'Explore trending',
+            })}
+          </button>
+          {onResetFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onResetFilters();
+              }}
+              className="min-h-11 px-5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              {pickLang(lang, {
+                es: 'Limpiar filtros',
+                ca: 'Esborrar filtres',
+                en: 'Clear filters',
+              })}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenFullCatalog}
+            className="min-h-11 px-5 rounded-xl bg-[#9146FF]/20 hover:bg-[#9146FF]/35 border border-[#9146FF]/40 text-xs font-bold text-white cursor-pointer active:scale-95 transition-all inline-flex items-center gap-1.5"
+          >
+            <Compass className="w-3.5 h-3.5 text-[#D8B4FE]" aria-hidden="true" />
+            {pickLang(lang, {
+              es: 'Ver catálogo completo',
+              ca: 'Veure catàleg complet',
+              en: 'View full catalog',
+            })}
+          </button>
+        </div>
       </div>
     ) : (
       <div className="space-y-4">
-        <VirtualizedPosterGrid
-          items={items}
-          variant="poster"
-          virtualizeThreshold={60}
-          getKey={(item) => item.id}
-          renderItem={(item) => (
-            <CinePosterCard
-              lang={lang}
-              item={item}
-              forcedKind={isSeriesTab ? 'tv' : 'movie'}
-              force4kGlow={currentSort === '4k'}
-              isBookmarked={isBookmarked(item)}
-              onToggleBookmark={onToggleBookmark}
-              onSelect={onOpenPosterItem}
+        <ProgressiveScrollList
+          itemKey={`${isSeriesTab ? 'tv' : 'movie'}:${currentSort}`}
+          total={items.length}
+        >
+          {(visibleCount) => (
+            <VirtualizedPosterGrid
+              items={items.slice(0, visibleCount)}
+              variant="poster"
+              virtualizeThreshold={200}
+              getKey={getKey}
+              renderItem={(item) => (
+                <CinePosterCard
+                  lang={lang}
+                  item={item}
+                  forcedKind={isSeriesTab ? 'tv' : 'movie'}
+                  force4kGlow={currentSort === '4k'}
+                  isBookmarked={isBookmarked(item)}
+                  onToggleBookmark={onToggleBookmark}
+                  onSelect={onOpenPosterItem}
+                />
+              )}
             />
           )}
-        />
+        </ProgressiveScrollList>
         {hasMore && (
           <div className="flex justify-center pt-2">
             <button
@@ -442,4 +574,5 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
       </div>
     )}
   </div>
-);
+  );
+};

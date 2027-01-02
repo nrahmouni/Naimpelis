@@ -12,7 +12,7 @@ import {
   getPlayingCardSvgUrl,
   resolveGameAssetUrl,
 } from '../../src/shared/gameAssetsCdn';
-import { benchmarkBatchThroughput, getHeapUsedMb } from './perfHarness';
+import { benchmarkBatchThroughput, getHeapUsedMb, perfOpsFloor, perfThreshold } from './perfHarness';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -230,7 +230,7 @@ describe('Performance & Speed — Frontend React Boot, Portal Switching, Virtual
     });
     const coldBootMs = performance.now() - tBoot0;
     console.info(`[PERF FRONTEND] Cold App boot render=${coldBootMs.toFixed(2)}ms`);
-    expect(coldBootMs).toBeLessThan(2500);
+    expect(coldBootMs).toBeLessThan(perfThreshold(2500));
 
     const worlds = ['futbol', 'musica', 'kids', 'juegos', 'cine'] as const;
     const heapBefore = getHeapUsedMb();
@@ -251,7 +251,7 @@ describe('Performance & Speed — Frontend React Boot, Portal Switching, Virtual
       `[PERF FRONTEND] World switches (${worlds.join('->')}) | avg=${avgSwitchMs.toFixed(2)}ms | max=${maxSwitchMs.toFixed(2)}ms | heapDelta=${heapDelta}MB`
     );
 
-    expect(maxSwitchMs).toBeLessThan(1500);
+    expect(maxSwitchMs).toBeLessThan(perfThreshold(1500));
     expect(heapDelta).toBeLessThan(85);
   });
 
@@ -310,7 +310,7 @@ describe('Performance & Speed — Frontend React Boot, Portal Switching, Virtual
     );
 
     expect(renderedAfterSweep).toBeLessThan(120);
-    expect(sweepMs).toBeLessThan(1500);
+    expect(sweepMs).toBeLessThan(perfThreshold(1500));
   });
 
   it('resolves Game Asset CDN, Flags, Cards & Avatars and updates Zustand store at high speed', () => {
@@ -334,7 +334,7 @@ describe('Performance & Speed — Frontend React Boot, Portal Switching, Virtual
         }
       }
     });
-    expect(cdnBench.opsPerSec).toBeGreaterThan(100_000);
+    expect(cdnBench.opsPerSec).toBeGreaterThan(perfOpsFloor(100_000));
 
     const storeBench = benchmarkBatchThroughput('Zustand useAppStore state reads/updates (10,000 ops)', 10_000, () => {
       for (let i = 0; i < 10_000; i += 1) {
@@ -344,6 +344,6 @@ describe('Performance & Speed — Frontend React Boot, Portal Switching, Virtual
         }
       }
     });
-    expect(storeBench.totalMs).toBeLessThan(300);
+    expect(storeBench.totalMs).toBeLessThan(perfThreshold(300));
   });
 });

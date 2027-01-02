@@ -100,6 +100,7 @@ export type RoomGameInviteType =
   | 'penalty'
   | 'racing3d'
   | 'motiontv'
+  | 'auraar'
   | 'gyrohockey'
   | 'gyrospace'
   | 'gyrobowling'

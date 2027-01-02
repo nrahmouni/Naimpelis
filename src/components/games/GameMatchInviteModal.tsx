@@ -175,6 +175,16 @@ const GAME_INVITE_META: Record<RoomGameInviteType, GameInviteMeta> = {
       en: '5 live HD mobile camera AR games: slice fruit, draw in mid-air, and play with hands & face',
     },
   },
+  auraar: {
+    emoji: '✨',
+    accent: '#00F2FE',
+    title: { es: 'AURA AR 3.0 PRO · Manos IA', ca: 'AURA AR 3.0 PRO · Mans IA', en: 'AURA AR 3.0 PRO · Hand AI' },
+    subtitle: {
+      es: '7 modos AR interactivos: Pintura Mandala, Cyber Slice, Neon Targets 60s, Magia, Gravedad 0 y Portales',
+      ca: '7 modes AR interactius: Pintura Mandala, Cyber Slice, Neon Targets 60s, Màgia, Gravetat 0 i Portals',
+      en: '7 interactive AR modes: Mandala Paint, Cyber Slice, Neon Targets 60s, Magic, Zero-G & Portals',
+    },
+  },
   gyrohockey: {
     emoji: '🏒',
     accent: '#22D3EE',

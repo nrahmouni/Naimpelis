@@ -237,7 +237,7 @@ export function deriveAppControllerLayoutFlags(params: {
       Boolean(videoState.tracks?.some((tr) => tr.resolverType === 'tdt_hls' || tr.resolverType === 'sports_channel')));
 
   const lockMainWorkspaceScroll =
-    activeWorld === 'sala' || activeWorld === 'aichat' || (activeWorld === 'juegos' && isInActiveGame);
+    activeWorld === 'sala' || (activeWorld === 'juegos' && isInActiveGame);
 
   return {
     isOnMobileSocialTab,
@@ -259,12 +259,6 @@ export function deriveAppControllerLayoutFlags(params: {
 const FOOTER_HIDDEN_WORLDS = new Set<WorldId>([
   'sala',
   'trailers',
-  'aichat',
-  'world2code',
-  'cinestudio',
-  'reelsstudio',
-  'moneyprinter',
-  'cinetic',
 ]);
 
 /** Marketing footer: hidden on studios, players, and full-screen tool worlds. */

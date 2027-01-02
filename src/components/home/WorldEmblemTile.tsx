@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'especial';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'especial';
 
 export interface WorldSpec {
   accent: string;
@@ -158,27 +158,6 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Goals, Match Recaps & 10-Min Movie Summaries',
       rif: 'Iswiyen d isura n 10 min deg Drive',
       zh: '进球剪辑、赛事集锦与 10 分钟电影速览',
-    },
-  },
-  cinestudio: {
-    accent: '#9146FF',
-    secondary: '#38BDF8',
-    glowRgb: '145,70,255',
-    ambient:
-      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(145,70,255,0.26) 0%, rgba(56,189,248,0.14) 44%, rgba(6,7,12,0) 76%)',
-    title: {
-      es: 'CineStudio Pro',
-      ca: 'CineStudio Pro',
-      en: 'CineStudio Pro',
-      rif: 'CineStudio Pro',
-      zh: 'CineStudio 专业剪辑',
-    },
-    subtitle: {
-      es: 'Editor multipista de resúmenes de cine · Export MP4 & ZIP',
-      ca: 'Editor multipista de resums de cinema · Export MP4 i ZIP',
-      en: 'Multi-track movie recap editor · Export MP4 & ZIP',
-      rif: 'Editor pro n isura · MP4 & ZIP',
-      zh: '多轨电影解说剪辑 · 高清 MP4 导出',
     },
   },
   especial: {

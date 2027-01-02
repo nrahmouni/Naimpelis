@@ -15,6 +15,8 @@ export interface SegmentedProps<T extends string> {
   className?: string;
   layoutId?: string;
   compact?: boolean;
+  /** MEJORA 53: label accesible real para el tablist. */
+  ariaLabel?: string;
 }
 
 export function Segmented<T extends string>({
@@ -24,6 +26,7 @@ export function Segmented<T extends string>({
   className = '',
   layoutId,
   compact = false,
+  ariaLabel,
 }: SegmentedProps<T>) {
   const autoId = useId();
   const pillId = layoutId || `seg-pill-${autoId}`;
@@ -31,6 +34,7 @@ export function Segmented<T extends string>({
   return (
     <div
       role="tablist"
+      aria-label={ariaLabel || undefined}
       className={`rtv-segmented ${
         compact
           ? 'w-auto inline-flex p-0.5 rounded-xl gap-0.5'

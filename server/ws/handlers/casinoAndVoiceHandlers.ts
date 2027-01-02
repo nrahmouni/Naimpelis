@@ -118,6 +118,7 @@ export const handleCasinoAndVoiceMessage: WsMessageHandler = (
       penalty: 'Penaltis Mundial',
       racing3d: 'Nitro GP 3D',
       motiontv: 'Riffan Motion Arena AR',
+      auraar: 'AURA AR 3.0 PRO',
       gyrohockey: 'Neon Air Hockey Gyro',
       gyrospace: 'Galaxia Interceptor Gyro',
       gyrobowling: 'Bolos Pro 3D Gyro',

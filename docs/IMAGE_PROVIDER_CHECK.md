@@ -1,6 +1,6 @@
 # Diagnóstico de generación de imágenes
 
-La ruta de chat de Nemotron permite aportar imágenes al mensaje y recibir texto. Para crear una imagen desde un texto, Riffan puede usar el modelo [FLUX.1 Schnell de Cloudflare](https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/) a través de Workers AI. Reels Studio ya cuenta con un adaptador en `server/services/reelsStudioAiCreate.ts`. Su opción secundaria [Stable Diffusion XL Lightning](https://developers.cloudflare.com/workers-ai/models/stable-diffusion-xl-lightning/) figura como retirada en el catálogo consultado.
+La ruta de chat de Nemotron permite aportar imágenes al mensaje y recibir texto. Para crear una imagen desde un texto, Riffan puede usar el modelo [FLUX.1 Schnell de Cloudflare](https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/) a través de Workers AI. MoneyPrinter Turbo ya cuenta con ese adaptador en `server/services/reelsStudioAiCreate.ts`. Su opción secundaria [Stable Diffusion XL Lightning](https://developers.cloudflare.com/workers-ai/models/stable-diffusion-xl-lightning/) figura como retirada en el catálogo consultado.
 
 ## Prueba en el servidor
 

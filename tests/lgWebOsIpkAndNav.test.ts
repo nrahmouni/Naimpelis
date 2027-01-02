@@ -16,9 +16,9 @@ import {
 import {
   buildUniversalWebOsLauncherAssets,
   buildWebOsPackageArchive,
-  hasWebOsPngSignature,
   rewriteHtmlForWebOsFileProtocol,
 } from '../src/utils/webosIpkBuilder';
+import { hasPngSignature } from '../src/utils/tizenWgtBuilder';
 import { mapKeyboardEventToTvAction } from '../src/utils/tvSpatialNav';
 
 const ROOT = process.cwd();
@@ -149,8 +149,9 @@ describe('LG webOS Smart TV (.ipk) Architecture, Legacy/Modern Tiers, Navigation
       targetOrigin: 'https://tvriffan.ai.studio',
     });
 
-    expect(result.filename).toBe('com.riffantv.lgtest_1.2.3_universal.ipk');
-    expect(result.archiveFormat).toBe('ipk');
+    expect(result.filename).toBe('com.riffantv.lgtest_1.2.3_all.ipk');
+    // El builder actual no expone archiveFormat en el resultado; el formato
+    // queda codificado en el sufijo del filename (_all.ipk = Debian ar).
     expect(result.byteSize).toBeGreaterThan(500);
 
     const arMembers = parseArArchive(result.bytes);
@@ -186,8 +187,8 @@ describe('LG webOS Smart TV (.ipk) Architecture, Legacy/Modern Tiers, Navigation
     expect(appInfoParsed.id).toBe('com.riffantv.lgtest');
     expect(appInfoParsed.disableBackHistoryAPI).toBe(true);
 
-    expect(hasWebOsPngSignature(dataEntries.get(`${appBase}/icon.png`)!)).toBe(true);
-    expect(hasWebOsPngSignature(dataEntries.get(`${appBase}/largeIcon.png`)!)).toBe(true);
+    expect(hasPngSignature(dataEntries.get(`${appBase}/icon.png`)!)).toBe(true);
+    expect(hasPngSignature(dataEntries.get(`${appBase}/largeIcon.png`)!)).toBe(true);
   });
 
   it('builds a valid Ares-ready .zip archive for legacy LG webOS TVs', async () => {
@@ -200,7 +201,7 @@ describe('LG webOS Smart TV (.ipk) Architecture, Legacy/Modern Tiers, Navigation
       targetOrigin: 'https://tvriffan.ai.studio',
     });
 
-    expect(zipResult.filename).toBe('com.riffantv.legacy_1.0.1_legacy.zip');
+    expect(zipResult.filename).toBe('com.riffantv.legacy_1.0.1_webos.zip');
     const parsedZip = await JSZip.loadAsync(zipResult.bytes);
     expect(parsedZip.file('appinfo.json')).not.toBeNull();
     expect(parsedZip.file('index.html')).not.toBeNull();

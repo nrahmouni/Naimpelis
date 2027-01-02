@@ -46,6 +46,26 @@ interface SurpriseMeModalProps {
 type ModalMode = 'surprise' | 'request';
 type MoodId = 'all' | 'intense' | 'chill' | 'series' | 'highrated';
 
+/**
+ * MEJORA 66: semilla diaria estable — mismo "sorpréndeme" durante todo el día,
+ * distinto cada día. Se combina con un nonce aleatorio por sesión (rollSeed) para
+ * que el botón "otro" siga dando variedad dentro del día.
+ */
+function getDailySeed(): number {
+  if (typeof window === 'undefined') return 4242;
+  try {
+    const now = new Date();
+    const dayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    let hash = 0;
+    for (let i = 0; i < dayKey.length; i++) {
+      hash = (hash * 31 + dayKey.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash);
+  } catch {
+    return 4242;
+  }
+}
+
 interface AiMovieJobView {
   jobId: string;
   query: string;
@@ -79,7 +99,8 @@ export const SurpriseMeModal: React.FC<SurpriseMeModalProps> = ({
 }) => {
   const [mode, setMode] = useState<ModalMode>('surprise');
   const [mood, setMood] = useState<MoodId>('all');
-  const [rollSeed, setRollSeed] = useState<number>(() => Math.floor(Math.random() * 10000));
+  // MEJORA 66: semilla diaria + nonce de sesión; `rollSeed + 7` por mood/click da variedad.
+  const [rollSeed, setRollSeed] = useState<number>(() => getDailySeed() + Math.floor(Math.random() * 7));
 
   useGlobalEscape(onClose, isOpen);
 

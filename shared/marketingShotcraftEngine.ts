@@ -14,12 +14,12 @@ export type TrailerTemplateId =
   | 'riffan_apex_launch'
   | 'matchday_live_promo'
   | 'arcade_3d_sizzle'
-  | 'cinestudio_creator_reel';
+;
 
 export interface MarketingShotRecipe {
   id: string;
   order: number;
-  surfaceTag: 'home' | 'live_tv' | 'sports' | 'games' | 'cinestudio' | 'smart_tv';
+  surfaceTag: 'home' | 'live_tv' | 'sports' | 'games' | 'smart_tv';
   kicker: string;
   headline: string;
   subheadline: string;
@@ -56,7 +56,7 @@ export const MARKETING_TRAILER_TEMPLATES: MarketingTemplateDescriptor[] = [
   {
     id: 'riffan_apex_launch',
     name: 'RiffanTV APEX · Tráiler Oficial',
-    tagline: 'Recorrido cinematográfico por Live TV, Fútbol, Arcade 3D, CineStudio y Smart TV.',
+    tagline: 'Recorrido cinematográfico por Live TV, Fútbol, Arcade 3D y Smart TV.',
     defaultAspect: '16:9',
     defaultBpm: 124,
     audioBedStyle: 'cinematic_pulse',
@@ -203,40 +203,6 @@ export const MARKETING_TRAILER_TEMPLATES: MarketingTemplateDescriptor[] = [
       },
     ],
   },
-  {
-    id: 'cinestudio_creator_reel',
-    name: 'CineStudio Pro · Beat-Sync Reel',
-    tagline: 'Muestra edición sincronizada al ritmo, transiciones xfade y exportación HD.',
-    defaultAspect: '9:16',
-    defaultBpm: 120,
-    audioBedStyle: 'cinematic_pulse',
-    shots: [
-      {
-        id: 'cs_beat',
-        order: 1,
-        surfaceTag: 'cinestudio',
-        kicker: 'CINESTUDIO PRO',
-        headline: 'EDICIÓN SINCRONIZADA AL RITMO',
-        subheadline: 'Detección real de BPM, transientes y cortes exactos',
-        accentHex: '#A78BFA',
-        durationSec: 3.6,
-        cameraMotion: 'ken_burns_in',
-        transitionOut: 'smoothleft',
-      },
-      {
-        id: 'cs_export',
-        order: 2,
-        surfaceTag: 'cinestudio',
-        kicker: 'EXPORTACIÓN MASTER',
-        headline: 'LISTO PARA REELS, TIKTOK Y YOUTUBE',
-        subheadline: 'H.264 + AAC verificados directamente desde servidor',
-        accentHex: '#38BDF8',
-        durationSec: 3.8,
-        cameraMotion: 'slide_reveal',
-        transitionOut: 'fadeblack',
-      },
-    ],
-  },
 ];
 
 export function resolveTrailerDimensions(aspectRatio: TrailerAspectRatio): {
@@ -284,7 +250,7 @@ export function buildMarketingTrailerPlan(
     usedIds.add(id);
     return {
       id,order:idx+1,
-      surfaceTag:['home','live_tv','sports','games','cinestudio','smart_tv'].includes(shot.surfaceTag)?shot.surfaceTag:'home',
+      surfaceTag:['home','live_tv','sports','games','smart_tv'].includes(shot.surfaceTag)?shot.surfaceTag:'home',
       kicker:safeText(shot.kicker,'RIFFANTV',42),
       headline:safeText(shot.headline,'RiffanTV',62),
       subheadline:safeText(shot.subheadline,'',74),

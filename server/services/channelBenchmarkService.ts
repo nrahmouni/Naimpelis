@@ -52,6 +52,7 @@ import {
   resolveProviderSubPlaylist,
 } from './providers/xtreamMultiProviderService.ts';
 import { isPromoTrapStream } from './streamStabilityTracker.ts';
+import { withConcurrencyLimit } from './channelBenchmarkHttp.ts';
 import { recordProviderOutcome } from './providerCircuitBreaker.ts';
 import { isRemovedLaligaTrackSignal, sortTdtTracksForProfile } from '../routes/iptv.ts';
 import { inferLiveContextBucket, recordSignalOutcome } from './signalLearningEngine.ts';
@@ -1358,7 +1359,10 @@ async function runConcurrentTrackPass(
       inFlightByProvider.set(pickedProvider, (inFlightByProvider.get(pickedProvider) || 0) + 1);
 
       try {
-        const result = await probeSingleTrackForBenchmark(track);
+        // Cap concurrent probe HTTP work through the shared benchmark
+        // semaphore (keep-alive agents + max 4 in-flight probes) so deep
+        // multi-pass runs never flood upstream panels/CDNs.
+        const result = await withConcurrencyLimit(() => probeSingleTrackForBenchmark(track));
         results.set(cleanUrl, result);
 
         if (!isDirectProvider(pickedProvider) && result.failureReason !== 'viewer_active_protected') {

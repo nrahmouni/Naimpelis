@@ -110,11 +110,13 @@ describe('Multiplayer Lobbies, 15s Timer & WebRTC Voice Chat', () => {
     const metadata = JSON.parse(fs.readFileSync(path.join(ROOT, 'metadata.json'), 'utf8'));
     expect(metadata.requestFramePermissions).toContain('microphone');
 
-    const errHandlerSrc = fs.readFileSync(
-      path.join(ROOT, 'server/middleware/errorHandler.ts'),
+    // El permiso de micrófono vive en el middleware de cabeceras de seguridad
+    // (Permissions-Policy moderno) y ya no en el handler de errores.
+    const securityHeadersSrc = fs.readFileSync(
+      path.join(ROOT, 'server/middleware/securityHeaders.ts'),
       'utf8'
     );
-    expect(errHandlerSrc).toContain('microphone=*');
+    expect(securityHeadersSrc).toContain('microphone=(self)');
 
     const hubSrc = fs.readFileSync(path.join(ROOT, 'src/components/GamesHubSection.tsx'), 'utf8');
     expect(hubSrc).toContain('VoiceWaveBars');

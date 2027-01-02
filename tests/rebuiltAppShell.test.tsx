@@ -128,12 +128,19 @@ describe('Rebuilt App Shell Skeleton (v2)', () => {
       );
     });
 
-    expect(host.textContent).toContain('RiffanTV');
-    expect(host.textContent).toContain('Servidores');
+    // El brand ahora es un SVG wordmark (NaimBrandLogo): el texto 'RiffanTV'
+    // vive en el title/aria-label del enlace, no en textContent.
+    const brandLink = host.querySelector('a[aria-label*="RiffanTV"]');
+    expect(brandLink).not.toBeNull();
+    expect(brandLink?.getAttribute('aria-label')).toContain('RiffanTV');
+    // 'Servidores' ya no es un trigger de texto en el TopBar (vive en el tab
+    // interno 'servidores' y en ServersPortalHub); se verifica el entrypoint real.
     expect(host.textContent).toContain('Sala · 3');
 
-    const futbolButtons = Array.from(host.querySelectorAll('button')).filter(
-      (b) => b.textContent?.trim() === 'Fútbol'
+    // El tab de fútbol se renombró a 'Deportes' y el TopBar actual lo renderiza
+    // como <a> (enlace con tabHref), no como <button>.
+    const futbolButtons = Array.from(host.querySelectorAll('a, button')).filter(
+      (b) => b.textContent?.trim() === 'Deportes'
     );
     expect(futbolButtons.length).toBeGreaterThanOrEqual(1);
 
@@ -230,9 +237,11 @@ describe('Rebuilt App Shell Skeleton (v2)', () => {
     expect(host.textContent).toContain('Seguir viendo');
     expect(host.textContent).toContain('En Directo');
     expect(host.textContent).toContain('La 1');
-    expect(host.textContent).toContain('Cartelera y Series');
+    // Secciones actuales de EntryHomeScreen: 'Imprescindibles de cine' /
+    // 'Series del momento' (antes 'Cartelera y Series').
+    expect(host.textContent).toContain('Imprescindibles de cine');
     expect(host.textContent).toContain('Dune: Part Two');
-    expect(host.textContent).toContain('Servidores Precargados');
+    // 'Servidores Precargados' se movió a ServersPortalHub (no al home).
 
     // Old noisy clutter removed from home screen
     expect(host.textContent).not.toContain('ESPECIAL 29N');
@@ -249,9 +258,9 @@ describe('Rebuilt App Shell Skeleton (v2)', () => {
     });
     expect(onPlayChannel).toHaveBeenCalledWith(sampleChannel);
 
-    // Switch live section tab to Fútbol & play match
+    // Switch live section tab to Deportes (antes 'Fútbol') & play match
     const futbolTab = Array.from(host.querySelectorAll('[role="tab"]')).find(
-      (b) => b.textContent?.trim() === 'Fútbol'
+      (b) => b.textContent?.trim() === 'Deportes'
     ) as HTMLButtonElement | undefined;
     expect(futbolTab).toBeTruthy();
     await act(async () => {

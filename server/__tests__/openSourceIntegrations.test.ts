@@ -4,10 +4,6 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { describe, expect, it } from 'vitest';
 import {
-  analyzePcm16MonoBeatGrid,
-  snapScenesToBeatGrid,
-} from '../../shared/beatSyncEngine';
-import {
   buildMomentumCurveSvgPath,
   compileFfmpegXfadeChain,
   easeOutExpo,
@@ -33,125 +29,13 @@ import {
   stepProceduralVfxPool,
 } from '../../src/components/games/arcade/proceduralVfxEngine';
 import {
-  analyzeLocalMediaBeats,
-  detectOpenSourceRenderCapabilities,
-} from '../services/audioBeatAnalyzerService';
-import {
   renderMarketingTrailerMp4,
   resolveSafeMarketingVideoPath,
 } from '../services/marketingTrailerRenderer';
 import { FFMPEG_BIN } from '../routes/proxies/proxyUtils';
 
-function createSyntheticBeatPcm(bpm: number, durationSec: number, sampleRate = 22050): Int16Array {
-  const totalSamples = Math.floor(durationSec * sampleRate);
-  const pcm = new Int16Array(totalSamples);
-  const beatIntervalSec = 60 / bpm;
 
-  for (let i = 0; i < totalSamples; i += 1) {
-    const t = i / sampleRate;
-    const phaseInBeat = t % beatIntervalSec;
-    // Percussive kick burst every beat (sharp attack + 65ms exponential decay)
-    const env = Math.exp(-phaseInBeat * 34);
-    const freq = 68 + 110 * Math.exp(-phaseInBeat * 45);
-    const sample = Math.sin(2 * Math.PI * freq * t) * env * 0.85;
-    pcm[i] = Math.max(-32767, Math.min(32767, Math.round(sample * 32767)));
-  }
-  return pcm;
-}
 
-describe('Beat-Sync Audio DSP & CineStudio Timeline Snapping', () => {
-  it('detects real 120 BPM tempo and phase-locked beats from PCM16 mono audio', () => {
-    const pcm = createSyntheticBeatPcm(120, 8.0, 22050);
-    const result = analyzePcm16MonoBeatGrid(pcm, 22050);
-
-    expect(result.engine).toBe('ffmpeg_pcm_dsp');
-    expect(result.bpm).toBeGreaterThanOrEqual(116);
-    expect(result.bpm).toBeLessThanOrEqual(124);
-    expect(result.beatsSec.length).toBeGreaterThanOrEqual(14);
-    expect(result.downbeatsSec.length).toBeGreaterThanOrEqual(3);
-    expect(result.onsetPeaksSec.length).toBeGreaterThanOrEqual(8);
-    expect(result.energyCurve.length).toBeGreaterThan(10);
-  });
-
-  it('snaps CineStudio scene cuts cleanly to the detected beat grid within safe bounds', () => {
-    const pcm = createSyntheticBeatPcm(120, 16.0, 22050);
-    const analysis = analyzePcm16MonoBeatGrid(pcm, 22050);
-    const plan = snapScenesToBeatGrid(
-      [
-        {
-          id: 'sc_1',
-          sourceStartSec: 10,
-          sourceDurationSec: 8,
-          trimInSec: 0,
-          trimOutSec: 1.8,
-          speed: 1,
-          transition: 'cut',
-          audioPeakScore: 0.8,
-        },
-        {
-          id: 'sc_2',
-          sourceStartSec: 40,
-          sourceDurationSec: 8,
-          trimInSec: 0,
-          trimOutSec: 2.1,
-          speed: 1,
-          transition: 'crossfade',
-          audioPeakScore: 0.4,
-        },
-      ],
-      analysis
-    );
-
-    expect(plan.adjustments).toHaveLength(2);
-    expect(plan.alignedCutsCount).toBeGreaterThanOrEqual(1);
-    for (const adj of plan.adjustments) {
-      expect(adj.snappedDurationSec).toBeGreaterThanOrEqual(3);
-      expect(adj.trimOutSec).toBeGreaterThanOrEqual(0);
-    }
-    expect(plan.adjustments[1].recommendedTransition).toBe('fade_black');
-  });
-
-  it('decodes real WAV audio via FFmpeg and rejects path traversal outside allowed roots', async () => {
-    const rejected = await analyzeLocalMediaBeats('/etc/passwd');
-    expect(rejected).toBeNull();
-
-    const caps = await detectOpenSourceRenderCapabilities();
-    expect(caps.ffmpegAvailable).toBe(true);
-
-    // Generate a genuine 120 BPM WAV audio file in os.tmpdir() and run real FFmpeg PCM analysis
-    const tmpWav = path.join(os.tmpdir(), `riffan-beat-test-${Date.now()}.wav`);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        execFile(
-          FFMPEG_BIN,
-          [
-            '-y',
-            '-v',
-            'error',
-            '-f',
-            'lavfi',
-            '-i',
-            "aevalsrc='0.8*sin(2*PI*80*t)*exp(-22*mod(t,0.5))':s=22050:d=6",
-            tmpWav,
-          ],
-          { timeout: 15_000 },
-          (err) => (err ? reject(err) : resolve())
-        );
-      });
-      const analysis = await analyzeLocalMediaBeats(tmpWav);
-      expect(analysis).not.toBeNull();
-      expect(analysis?.bpm ?? 0).toBeGreaterThanOrEqual(114);
-      expect(analysis?.bpm ?? 0).toBeLessThanOrEqual(126);
-      expect(analysis?.beatsSec.length ?? 0).toBeGreaterThanOrEqual(10);
-    } finally {
-      try {
-        fs.unlinkSync(tmpWav);
-      } catch {
-        // ignore
-      }
-    }
-  });
-});
 
 describe('Motion Graphics, xfade Compiler & Marketing Studio FFmpeg Render', () => {
   it('evaluates Manim-inspired parametric curves and compiles monotonic FFmpeg xfade chains', () => {

@@ -19,10 +19,27 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { VictoryCelebrationOverlay, playGameSfx } from './GameEffects';
 import { DualGyroQrPanel } from './racing/DualGyroQrPanel';
+import type { SoccerPong3DSnapshot } from './three/SoccerPong3DViewport';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { useGameAudioMute } from '../../audio/useGameAudioMute';
+import { useGamePageVisibility } from '../../games/useGamePageVisibility';
 import {
-  SoccerPong3DViewport,
-  type SoccerPong3DSnapshot,
-} from './three/SoccerPong3DViewport';
+  loadGameProgress,
+  saveGameProgress,
+  clearGameProgress,
+  isRecord,
+} from '../../games/saveProgress';
+import {
+  getLeaderboard,
+  submitScore,
+  resetLeaderboard,
+  type LeaderboardEntry,
+} from '../../games/leaderboard';
+import { useGameInput } from '../../games/inputMapping';
+
+const SoccerPong3DViewport = lazyWithRetry(() =>
+  import('./three/SoccerPong3DViewport').then((m) => ({ default: m.SoccerPong3DViewport }))
+);
 
 export interface SoccerPongStageProps {
   lang: AppLanguage;
@@ -41,6 +58,24 @@ interface GyroPadInput {
 }
 
 const WIN_GOALS = 7;
+const SOCCER_PONG_SAVE_KEY = 'soccerpong';
+
+interface SoccerPongSavedState {
+  s1: number;
+  s2: number;
+  difficulty: 'easy' | 'normal' | 'pro';
+}
+
+function isSoccerPongSavedState(value: unknown): value is SoccerPongSavedState {
+  return (
+    isRecord(value) &&
+    typeof value.s1 === 'number' &&
+    Number.isFinite(value.s1) &&
+    typeof value.s2 === 'number' &&
+    Number.isFinite(value.s2) &&
+    (value.difficulty === 'easy' || value.difficulty === 'normal' || value.difficulty === 'pro')
+  );
+}
 
 export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
   lang,
@@ -66,10 +101,14 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
     p2Power: false,
   });
   const pointerTargetYRef = useRef<{ y: number; expiresAt: number } | null>(null);
+  const persistCurrentRef = useRef<(() => void) | null>(null);
   const gyroP1Ref = useRef<GyroPadInput>({ steer: 0, pitch: 0, nitro: false, handbrake: false, expiresAt: 0 });
   const gyroP2Ref = useRef<GyroPadInput>({ steer: 0, pitch: 0, nitro: false, handbrake: false, expiresAt: 0 });
 
-  const [difficulty, setDifficulty] = useState<'easy' | 'normal' | 'pro'>('normal');
+  const [difficulty, setDifficulty] = useState<'easy' | 'normal' | 'pro'>(() => {
+    const saved = loadGameProgress<SoccerPongSavedState>(SOCCER_PONG_SAVE_KEY, isSoccerPongSavedState);
+    return saved?.data.difficulty ?? 'normal';
+  });
   const diffRef = useRef<'easy' | 'normal' | 'pro'>('normal');
   diffRef.current = difficulty;
 
@@ -77,9 +116,17 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
   const pausedRef = useRef(false);
   pausedRef.current = paused;
 
-  const [muted, setMuted] = useState(false);
+  // Mejora 75: mute global persistente compartido entre todos los juegos.
+  const [muted, toggleMuted] = useGameAudioMute();
   const mutedRef = useRef(false);
   mutedRef.current = muted;
+
+  // Mejora 76: pausa automática al cambiar de pestaña.
+  const documentHiddenRef = useGamePageVisibility();
+
+  const [record, setRecord] = useState<number>(() => getLeaderboard(SOCCER_PONG_SAVE_KEY)[0]?.score ?? 0);
+  const [showRecords, setShowRecords] = useState(false);
+  const [records, setRecords] = useState<LeaderboardEntry[]>([]);
 
   const [showQrModal, setShowQrModal] = useState(false);
   const [controllers, setControllers] = useState<
@@ -115,6 +162,35 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
     }, 36);
     return () => window.clearInterval(id);
   }, [directGyro.active, directGyro.gyroRef]);
+
+  // Mejora 72: guarda el marcador a medio partido cuando la pestaña se oculta o el
+  // stage se desmonta, para restaurarlo la próxima vez que el jugador entre.
+  // Mejora 76: la detección de visibilidad pasa por el hook central (sin listeners ad-hoc).
+  useEffect(() => {
+    const persistCurrentState = () => {
+      const st = simRef.current;
+      if (st.s1 >= WIN_GOALS || st.s2 >= WIN_GOALS) return; // partido terminado: ya limpiado
+      saveGameProgress<SoccerPongSavedState>(SOCCER_PONG_SAVE_KEY, {
+        s1: st.s1,
+        s2: st.s2,
+        difficulty: diffRef.current,
+      });
+    };
+    persistCurrentRef.current = persistCurrentState;
+    window.addEventListener('beforeunload', persistCurrentState);
+    return () => {
+      window.removeEventListener('beforeunload', persistCurrentState);
+      persistCurrentRef.current = null;
+      persistCurrentState();
+    };
+  }, []);
+
+  // Mejora 72+76: al ocultar la pestaña se guarda el progreso vía el hook central.
+  useGamePageVisibility({
+    onVisibilityChange: (hidden) => {
+      if (hidden) persistCurrentRef.current?.();
+    },
+  });
 
   useEffect(() => {
     const alreadyConnected = socketService.isConnected() && socketService.getActiveRoomId();
@@ -163,39 +239,27 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
     return () => unsub();
   }, [effectiveRoomId, userName]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const k = e.key;
-      if (k === 'ArrowUp' || k === 'w' || k === 'W') {
-        keysRef.current.p1Up = true;
-        if (k === 'ArrowUp') e.preventDefault();
-      } else if (k === 'ArrowDown' || k === 's' || k === 'S') {
-        keysRef.current.p1Down = true;
-        if (k === 'ArrowDown') e.preventDefault();
-      } else if (k === ' ') {
-        keysRef.current.p1Power = true;
-        e.preventDefault();
-      } else if (k === 'i' || k === 'I') keysRef.current.p2Up = true;
-      else if (k === 'k' || k === 'K') keysRef.current.p2Down = true;
-      else if (k === 'Enter') keysRef.current.p2Power = true;
-      else if (k === 'p' || k === 'P') setPaused((prev) => !prev);
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      const k = e.key;
-      if (k === 'ArrowUp' || k === 'w' || k === 'W') keysRef.current.p1Up = false;
-      else if (k === 'ArrowDown' || k === 's' || k === 'S') keysRef.current.p1Down = false;
-      else if (k === ' ') keysRef.current.p1Power = false;
-      else if (k === 'i' || k === 'I') keysRef.current.p2Up = false;
-      else if (k === 'k' || k === 'K') keysRef.current.p2Down = false;
-      else if (k === 'Enter') keysRef.current.p2Power = false;
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, []);
+  // Mejora 78: entrada de teclado unificada vía mapeo central (arrows/WASD,
+  // espacio=tiro J1, I/K=J2, Enter=tiro J2, P=pausa).
+  useGameInput({
+    onPress: (action) => {
+      if (action === 'up') keysRef.current.p1Up = true;
+      else if (action === 'down') keysRef.current.p1Down = true;
+      else if (action === 'action') keysRef.current.p1Power = true;
+      else if (action === 'p2up') keysRef.current.p2Up = true;
+      else if (action === 'p2down') keysRef.current.p2Down = true;
+      else if (action === 'p2action') keysRef.current.p2Power = true;
+      else if (action === 'pause') setPaused((prev) => !prev);
+    },
+    onRelease: (action) => {
+      if (action === 'up') keysRef.current.p1Up = false;
+      else if (action === 'down') keysRef.current.p1Down = false;
+      else if (action === 'action') keysRef.current.p1Power = false;
+      else if (action === 'p2up') keysRef.current.p2Up = false;
+      else if (action === 'p2down') keysRef.current.p2Down = false;
+      else if (action === 'p2action') keysRef.current.p2Power = false;
+    },
+  });
 
   useEffect(() => {
     let rafId = 0;
@@ -221,15 +285,23 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
       kickoffPause = 0.6;
     };
 
+    // Mejora 72: restaura el último progreso guardado (marcador + dificultad) al entrar.
+    const savedState = loadGameProgress<SoccerPongSavedState>(
+      SOCCER_PONG_SAVE_KEY,
+      isSoccerPongSavedState
+    );
+    const restoredS1 = Math.max(0, Math.min(WIN_GOALS - 1, Math.floor(savedState?.data.s1 ?? 0)));
+    const restoredS2 = Math.max(0, Math.min(WIN_GOALS - 1, Math.floor(savedState?.data.s2 ?? 0)));
+
     simRef.current = {
-      s1: 0,
-      s2: 0,
+      s1: restoredS1,
+      s2: restoredS2,
       p1: { y: 0, vy: 0, hitT: 0, powerT: 0 },
       p2: { y: 0, vy: 0, hitT: 0, powerT: 0 },
       ball: { x: 0, y: 0, vx: 0.85, vy: 0.28, power: false, lastHit: 1 },
       paused: false,
     };
-    setHud({ s1: 0, s2: 0, p2Human: false, goalFlash: 0 });
+    setHud({ s1: restoredS1, s2: restoredS2, p2Human: false, goalFlash: 0 });
 
     const pushGoalTelemetry = (winner: 1 | 2, matchOver: boolean) => {
       if (!socketService.isConnected() || !socketService.getActiveRoomId()) return;
@@ -259,7 +331,8 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
       const dt = Math.min(0.036, Math.max(0.004, (now - lastTs) / 1000));
       lastTs = now;
       const st = simRef.current;
-      st.paused = pausedRef.current;
+      // Mejora 76: al volver de pestaña oculta se evita un dt gigante (salto de balón).
+      st.paused = pausedRef.current || documentHiddenRef.current;
 
       const epoch = Date.now();
       const useG1 = epoch < gyroP1Ref.current.expiresAt;
@@ -419,6 +492,11 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
                 over = true;
                 pushGoalTelemetry(scorer, true);
                 const p1Won = st.s1 > st.s2;
+                // Mejora 77: registra el resultado en el leaderboard local.
+                const recorded = submitScore(SOCCER_PONG_SAVE_KEY, Math.max(st.s1, st.s2), userName);
+                if (recorded) setRecord(Math.max(st.s1, st.s2));
+                // Mejora 72: partido terminado -> se borra el progreso a medias.
+                clearGameProgress(SOCCER_PONG_SAVE_KEY);
                 setFinishSummary({
                   title: p1Won
                     ? pickLang(lang, { es: '¡VICTORIA EQUIPO AZUL!', ca: 'VICTÒRIA EQUIP BLAU!', en: 'BLUE TEAM WINS!' })
@@ -463,11 +541,22 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
       {/* Compact Top Match Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-[#10131e] border border-white/10">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 text-sm font-black text-white">
+          <div className="flex items-center gap-2 text-sm sm:text-base lg:text-lg font-black text-white min-h-11">
             <span className="text-blue-400 tabular-nums">J1 {hud.s1}</span>
             <span className="text-zinc-500">·</span>
             <span className="text-red-400 tabular-nums">{hud.s2} {hud.p2Human ? 'J2' : 'CPU'}</span>
           </div>
+          {/* Mejora 77: récord local visible en el HUD (goal máx. alcanzado en J1). */}
+          {record > 0 && (
+            <button
+              type="button"
+              onClick={() => { setRecords(getLeaderboard(SOCCER_PONG_SAVE_KEY)); setShowRecords((v) => !v); }}
+              className="text-[11px] sm:text-xs font-bold text-amber-300 tabular-nums inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/10 border border-amber-400/30 hover:bg-amber-400/20 min-h-9"
+              title={pickLang(lang, { es: 'Ver récords locales', ca: 'Veure rècords locals', en: 'View local records' })}
+            >
+              🏆 {record}
+            </button>
+          )}
           <span className="hidden sm:inline text-xs text-zinc-400">
             {pickLang(lang, {
               es: 'Primero a 7 goles · Arrastra o usa ▲ ▼',
@@ -533,7 +622,7 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
           <button
             type="button"
             aria-pressed={muted}
-            onClick={() => setMuted((m) => !m)}
+            onClick={toggleMuted}
             aria-label={muted ? 'Activar sonido' : 'Silenciar'}
             className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/10 min-w-11 min-h-11 flex items-center justify-center"
           >
@@ -564,16 +653,18 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
 
       {/* Main 3D Soccer Pong Pitch Viewport */}
       <div className="relative w-full aspect-[16/10] sm:aspect-video max-h-[68vh] rounded-lg overflow-hidden border border-white/15 bg-[#e8dfb6] shadow-2xl">
-        <SoccerPong3DViewport
-          simRef={simRef}
-          onPointerMoveY={(ny) => {
-            pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
-          }}
-          onPointerDownField={(ny) => {
-            pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
-          }}
-          onCenterTogglePause={() => setPaused((p) => !p)}
-        />
+        <React.Suspense fallback={<div className="w-full h-full bg-black animate-pulse" />}>
+          <SoccerPong3DViewport
+            simRef={simRef}
+            onPointerMoveY={(ny) => {
+              pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
+            }}
+            onPointerDownField={(ny) => {
+              pointerTargetYRef.current = { y: ny, expiresAt: Date.now() + 260 };
+            }}
+            onCenterTogglePause={() => setPaused((p) => !p)}
+          />
+        </React.Suspense>
 
         {paused && !finishSummary && (
           <div className="absolute inset-0 bg-black/45 flex items-center justify-center z-10">
@@ -639,6 +730,33 @@ export const SoccerPongStage: React.FC<SoccerPongStageProps> = ({
           <span>BAJAR</span>
         </button>
       </div>
+
+      {showRecords && (
+        <div className="rounded-lg bg-[#10131e] border border-amber-400/30 p-3 space-y-2">
+          <div className="flex items-center justify-between text-xs font-black text-amber-200">
+            <span>{pickLang(lang, { es: '🏆 Récords locales', ca: '🏆 Rècords locals', en: '🏆 Local records' })}</span>
+            <button
+              type="button"
+              onClick={() => { resetLeaderboard(SOCCER_PONG_SAVE_KEY); setRecords([]); setRecord(0); setShowRecords(false); }}
+              className="text-[11px] text-zinc-400 hover:text-rose-300 underline cursor-pointer"
+            >
+              {pickLang(lang, { es: 'Reiniciar récords', ca: 'Reiniciar rècords', en: 'Reset records' })}
+            </button>
+          </div>
+          {records.length === 0 ? (
+            <p className="text-xs text-zinc-400">{pickLang(lang, { es: 'Aún no hay puntuaciones.', ca: 'Encara no hi ha puntuacions.', en: 'No scores yet.' })}</p>
+          ) : (
+            <ol className="space-y-1">
+              {records.map((entry, idx) => (
+                <li key={`${entry.date}-${idx}`} className="flex items-center justify-between text-xs text-zinc-200 tabular-nums">
+                  <span>#{idx + 1} {entry.player ? `· ${entry.player}` : ''}</span>
+                  <span className="font-black text-amber-300">{entry.score}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
 
       {showQrModal && (
         <DualGyroQrPanel

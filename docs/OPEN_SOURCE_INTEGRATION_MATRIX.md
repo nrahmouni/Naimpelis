@@ -1,6 +1,6 @@
 # RiffanTV — Open-Source Integration & Architecture Evaluation Matrix
 
-Audit of the 7 candidate open-source repositories for RiffanTV across WebApp, Mobile, Android, Google TV, Samsung Tizen, LG webOS, CineStudio Pro, Riffan Games, Sports UI, and Marketing Studio.
+Audit of the 7 candidate open-source repositories for RiffanTV across WebApp, Mobile, Android, Google TV, Samsung Tizen, LG webOS, Riffan Games, Sports UI, and Marketing Studio.
 
 ## 1. Repository Audit Matrix
 

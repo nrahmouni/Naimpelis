@@ -173,7 +173,7 @@ describe('Room Side Panel Architecture, Copyable Code & Join Deduplication', () 
       );
     expect(sidebarSrc).toContain('grid-cols-3');
     expect(sidebarSrc).toContain('handleCopyRoomCode');
-    expect(sidebarSrc).toContain('bg-red-500/10');
+    expect(sidebarSrc).toContain('bg-red-500/12');
     expect(sidebarSrc).toContain('break-words leading-snug');
 
     const bubbleSrc = fs.readFileSync(
@@ -181,8 +181,9 @@ describe('Room Side Panel Architecture, Copyable Code & Join Deduplication', () 
       'utf8'
     );
     expect(bubbleSrc).toContain('w-[96vw]');
-    expect(bubbleSrc).toContain('bg-black/75 backdrop-blur-md');
-    expect(bubbleSrc).toContain('bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.14]');
+    // El backdrop usa bg-black/75 sin blur (el blur se moved a la superficie).
+    expect(bubbleSrc).toContain('bg-black/75');
+    expect(bubbleSrc).toContain('bg-[var(--bg-surface)]/95');
 
     const queueSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/party/PartyQueuePanel.tsx'),

@@ -31,6 +31,33 @@ export interface RankCandidateTracksOutput {
 
 export type RankCandidateTracksFn = (input: RankCandidateTracksInput) => RankCandidateTracksOutput;
 
+/**
+ * Normaliza variantes de código de idioma de tracks (CAST/ESP/SPA → ES, etc.)
+ * a códigos canónicos de 2-3 letras. Se usa al rankear candidatos y al
+ * resolver el idioma final para que un track "Castellano" etiquetado como ESP
+ * o SPA cuente como ES y no dispare falsos languageFallbackUsed.
+ */
+export function normalizeTrackLangCode(raw: string): string {
+  const clean = String(raw || '').trim().toUpperCase();
+  if (!clean) return '';
+  if (clean === 'ES' || clean === 'CAST' || clean === 'ESP' || clean === 'SPA' || clean === 'CASTELLANO' || clean === 'ES-ES') {
+    return 'ES';
+  }
+  if (clean === 'CA' || clean === 'CAT' || clean === 'CATALAN' || clean === 'CATALÀ') {
+    return 'CAT';
+  }
+  if (clean === 'LAT' || clean === 'LATINO' || clean === 'ES-419' || clean === 'ES-MX') {
+    return 'LAT';
+  }
+  if (clean === 'EN' || clean === 'ENG' || clean === 'ENGLISH') {
+    return 'EN';
+  }
+  if (clean === 'VOSE' || clean === 'SUB') {
+    return 'VOSE';
+  }
+  return clean;
+}
+
 export function isXtreamProviderVodTrack(tr: TrackRecord | null | undefined): boolean {
   if (!tr) return false;
   const id = String(tr.id || '').toLowerCase();
@@ -106,7 +133,7 @@ export function rankCandidateTracks({
   healthMap,
 }: RankCandidateTracksInput): RankCandidateTracksOutput {
   const getLangScore = (trackLang: string): number => {
-    const tl = String(trackLang || '').toUpperCase();
+    const tl = normalizeTrackLangCode(trackLang);
     const isUnknownForeign = tl === 'OTHER' || (tl !== 'EN' && tl !== 'ES' && tl !== 'LAT' && tl !== 'VOSE');
     if (isUnknownForeign) return 6;
     if (preferLang === 'EN') {

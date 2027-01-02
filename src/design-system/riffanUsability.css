@@ -1,5 +1,4 @@
-/* RiffanTV: clear navigation, accessible contrast and comfortable touch controls.
-   CineStudio keeps its own isolated visual system. */
+/* RiffanTV: clear navigation, accessible contrast and comfortable touch controls. */
 
 :root:not([data-theme="light"]):not([data-theme="daylight"]) {
   --text-secondary: #c8ccd8;
@@ -10,36 +9,36 @@
   --text-muted: #d4d4d8;
 }
 
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-500:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-600:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-700:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-neutral-500:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-neutral-600:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-gray-500:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-gray-600:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-slate-500:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-slate-600:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/30:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/35:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/40:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/45:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/50:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/55:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/60:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-400\/55:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)) {
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-500:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-600:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-700:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-neutral-500:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-neutral-600:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-gray-500:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-gray-600:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-slate-500:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-slate-600:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/30:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/35:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/40:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/45:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/50:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/55:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-white\/60:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)),
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-400\/55:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200, .bg-white\/90) *)) {
   color: #b8bdcc;
 }
 
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-400:where(:not(.cs-studio, .cs-studio *)):where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200) *)) {
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) .text-zinc-400:where(:not(:is(.bg-white, .bg-zinc-100, .bg-zinc-200) *)) {
   color: #c2c6d4;
 }
 
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) :is(input, textarea):where(:not(.cs-studio, .cs-studio *))::placeholder {
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) :is(input, textarea)::placeholder {
   color: #adb2c2;
   opacity: 1;
 }
 
-:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) :is(.text-zinc-500, .text-zinc-600, .text-zinc-400):where(svg):where(:not(.cs-studio, .cs-studio *)) {
+:root:not([data-theme="light"]):not([data-theme="daylight"]) :where(.rtv-app-shell, [role="dialog"], [role="menu"]) :is(.text-zinc-500, .text-zinc-600, .text-zinc-400):where(svg) {
   color: #b8bdcc;
 }
 
@@ -329,7 +328,7 @@
     .rtv-app-shell .rtv-music-player-bar,
     .rtv-app-shell .rtv-nav-drawer,
     [role="dialog"]
-  ) :is(button, [role="tab"], summary, .rtv-home-world-card, .rtv-home-account a, .rtv-poster-save):where(:not(.cs-studio, .cs-studio *)):not(
+  ) :is(button, [role="tab"], summary, .rtv-home-world-card, .rtv-home-account a, .rtv-poster-save):not(
     [role="switch"], [role="slider"], .rtv-hero-dots *, .sr-only, [hidden]
   ) {
     min-width: 44px;
@@ -346,7 +345,7 @@
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="hidden"]),
     select,
     textarea
-  ):where(:not(.cs-studio, .cs-studio *)) {
+  ) {
     min-height: 44px;
     font-size: 16px;
     max-width: 100%;
@@ -382,7 +381,7 @@
   }
 }
 
-:is(.rtv-app-shell, [role="dialog"]) :is(a, button, input, select, textarea, summary):where(:not(.cs-studio, .cs-studio *)):focus-visible {
+:is(.rtv-app-shell, [role="dialog"]) :is(a, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid #c4b5fd;
   outline-offset: 2px;
 }
@@ -429,11 +428,6 @@
   }
 }
 
-/* Preserve CineStudio's inherited palette and the existing light theme. */
-:root:not([data-theme="light"]):not([data-theme="daylight"]):not([data-theme="high-contrast"]) .cs-studio {
-  --text-secondary: #b8bdcb;
-  --text-muted: #8e94a6;
-}
 
 @media (max-width: 767px) {
   :root:is([data-theme="light"], [data-theme="daylight"]) .rtv-app-shell:not([data-reels-immersive="true"]) .rtv-main-bottom-nav > .rtv-premium-bottom-nav.rtv-floating-tabs {

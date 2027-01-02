@@ -18,6 +18,7 @@ export const GAME_SIGNATURES: Record<UnifiedGameId, { color: string; label: stri
   pingpong: { color: '#F43F5E', label: 'Ping Pong 2P' },
   soccerpong: { color: '#22C55E', label: 'Fútbol Pong 3D' },
   motiontv: { color: '#22D3EE', label: 'Motion Arena AR' },
+  auraar: { color: '#00F2FE', label: 'AURA AR 3.0' },
   gyrohockey: { color: '#22D3EE', label: 'Air Hockey' },
   gyrospace: { color: '#A855F7', label: 'Galaxia Gyro' },
   gyrobowling: { color: '#F59E0B', label: 'Bolos 3D' },
@@ -54,6 +55,7 @@ export function getGamesHubTitleMap(lang: AppLanguage): Record<UnifiedGameId, st
     pingpong: '🏓 Ping Pong 2P',
     soccerpong: '⚽ Fútbol Pong 3D',
     motiontv: '📷 Motion Arena AR · HD',
+    auraar: '✨ AURA AR 3.0 PRO',
     gyrohockey: '🏒 Neon Air Hockey',
     gyrospace: '🚀 Galaxia Gyro',
     gyrobowling: '🎳 Bolos Pro 3D Gyro',
@@ -85,6 +87,7 @@ export function getGameSwitcherOptions(titleMap: Record<UnifiedGameId, string>):
   color: string;
 }> {
   return [
+    { id: 'auraar', label: titleMap.auraar, subtitle: 'Manos IA · 7 Modos AR', color: GAME_SIGNATURES.auraar.color },
     { id: 'motiontv', label: titleMap.motiontv, subtitle: 'Cámara HD AR · 5 juegos', color: GAME_SIGNATURES.motiontv.color },
     { id: 'tetris', label: titleMap.tetris, subtitle: 'Puzzle 10×20', color: GAME_SIGNATURES.tetris.color },
     { id: 'pacman', label: titleMap.pacman, subtitle: 'Laberinto', color: GAME_SIGNATURES.pacman.color },

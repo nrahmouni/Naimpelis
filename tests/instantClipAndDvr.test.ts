@@ -36,6 +36,13 @@ describe('Video Audio Tap WeakMap Deduplication', () => {
       resume = vi.fn().mockResolvedValue(undefined);
       createMediaElementSource = createMediaElementSource;
       createMediaStreamDestination = createMediaStreamDestination;
+      // El audio tap ahora también crea un analyser (audio spike detector
+      // compartido); sin este método el código cae en el catch y devuelve null.
+      createAnalyser = vi.fn(() => ({
+        fftSize: 256,
+        smoothingTimeConstant: 0.65,
+        connect: vi.fn(),
+      }));
     }
 
     window.AudioContext = MockAudioContext as unknown as typeof AudioContext;

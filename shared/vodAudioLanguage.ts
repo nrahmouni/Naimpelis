@@ -22,8 +22,8 @@ export function detectVodAudioLanguage(
     /\b(?:lat|latam|latino(?:american[oa]|america)?|latin (?:american|spanish)|mexic[oa](?:n[oa])?|mx)\b/.test(text) ||
     text.includes('🇲🇽') || raw === '🇲🇽'
   ) return 'LAT';
-  if (/^(?:es|esp|spa|es-es|castellano)$/.test(raw) ||
-      /\b(?:castellano|espana|es-es)\b/.test(text) || text.includes('🇪🇸') || raw === '🇪🇸') return 'ES';
+  if (/^(?:es|esp|spa|es-es|castellano|espanol)$/.test(raw) ||
+      /\b(?:castellano|espana|espanol|es-es)\b/.test(text) || text.includes('🇪🇸') || raw === '🇪🇸') return 'ES';
   if (/^(?:en(?:-[a-z]{2})?|eng|vo|english)$/.test(raw) ||
       /\b(?:english|ingles|original|vo)\b/.test(text)) return 'EN';
   return undefined;

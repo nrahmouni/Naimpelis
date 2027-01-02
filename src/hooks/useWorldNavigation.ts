@@ -176,18 +176,6 @@ export function useWorldNavigation({
       void import('../components/mas/MasHubWorldView').catch(noop);
     } else if (world === 'drive') {
       void import('../components/drive/DriveLibraryWorldView').catch(noop);
-    } else if (world === 'cinestudio') {
-      void import('../components/cinestudio/CineStudioProWorldView').catch(noop);
-    } else if (world === 'reelsstudio') {
-      void import('../components/reelsstudio/ReelsStudioWorldView').catch(noop);
-    } else if (world === 'moneyprinter') {
-      void import('../components/moneyprinter/MoneyPrinterWorldView').catch(noop);
-    } else if (world === 'cinetic') {
-      void import('../components/cinetic/CineticWorldView').catch(noop);
-    } else if (world === 'aichat') {
-      void import('../components/aichat/AiChatWorldView').catch(noop);
-    } else if (world === 'world2code') {
-      void import('../components/world2code/World2CodeWorldView').catch(noop);
     } else if (world === 'especial') {
       void import('../components/sports/SpecialMatchRoomWorldView').catch(noop);
     }
@@ -282,7 +270,6 @@ export function useWorldNavigation({
           nextWorld === 'server' ||
           nextWorld === 'mas' ||
           nextWorld === 'drive' ||
-          nextWorld === 'cinestudio' ||
           nextWorld === 'especial')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);

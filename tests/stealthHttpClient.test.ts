@@ -2,6 +2,10 @@ import dns from 'node:dns';
 import { PassThrough } from 'node:stream';
 import { gotScraping } from 'got-scraping';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// gotScraping viene del stub global (vitest.config.ts), que además provee
+// gotScraping.stream para el probe empírico de timeouts más abajo.
+
 import {
   clearStealthCachesForTest,
   getStealthHostProtocol,

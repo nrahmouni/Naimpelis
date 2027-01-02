@@ -561,24 +561,7 @@ export async function prefetchSegmentToWarmCache(
           const reader = res.body.getReader();
           const chunks: Buffer[] = [];
           let totalBytes = 0;
-          const chunkIdleLimitMs = Math.min(10_000, segTimeoutMs);
-          let chunkStallTimer: ReturnType<typeof setTimeout> | null = null;
-          const clearChunkStallTimer = () => {
-            if (chunkStallTimer) {
-              clearTimeout(chunkStallTimer);
-              chunkStallTimer = null;
-            }
-          };
-          const armChunkStallTimer = () => {
-            clearChunkStallTimer();
-            chunkStallTimer = setTimeout(() => {
-              chunkStallTimer = null;
-              prefetchCtrl.abort();
-            }, chunkIdleLimitMs);
-            chunkStallTimer.unref?.();
-          };
           try {
-            armChunkStallTimer();
             while (true) {
               if (options?.signal?.aborted || prefetchCtrl.signal.aborted) {
                 await reader.cancel().catch(() => {});
@@ -586,7 +569,6 @@ export async function prefetchSegmentToWarmCache(
               }
               const { done, value } = await reader.read();
               if (done) break;
-              armChunkStallTimer();
               if (!value || value.byteLength === 0) continue;
               totalBytes += value.byteLength;
               if (totalBytes > MAX_PREFETCH_SEGMENT_BYTES) {
@@ -600,8 +582,6 @@ export async function prefetchSegmentToWarmCache(
             await reader.cancel().catch(() => {});
             chunks.length = 0;
             totalBytes = 0;
-          } finally {
-            clearChunkStallTimer();
           }
           if (
             !options?.signal?.aborted &&

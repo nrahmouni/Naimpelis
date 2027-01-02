@@ -56,12 +56,7 @@ PosterSkeleton.displayName = 'PosterSkeleton';
 
 export const RailSkeleton: React.FC<{ items?: number; ariaLabel?: string }> = React.memo(
   ({ items = 6, ariaLabel = 'Cargando catálogo...' }) => (
-    <div
-      role="status"
-      aria-busy="true"
-      aria-label={ariaLabel}
-      className="flex flex-col gap-4 py-4 overflow-hidden"
-    >
+    <div role="status" aria-busy="true" aria-label={ariaLabel} className="space-y-4">
       <Skeleton variant="text" className="w-48 h-5 ml-1" />
       <div className="flex gap-3.5">
         {Array.from({ length: items }).map((_, i) => (

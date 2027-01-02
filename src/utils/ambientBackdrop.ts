@@ -13,7 +13,6 @@ export type AmbientWorldKey =
   | 'cine'
   | 'music'
   | 'juegos'
-  | 'cinestudio'
   | 'sala'
   | 'server'
   | string;
@@ -33,7 +32,6 @@ const WORLD_AMBIENT_RGB: Readonly<Record<string, AmbientRgb>> = {
   cine: { r: 139, g: 92, b: 246 },
   music: { r: 59, g: 130, b: 246 },
   juegos: { r: 168, g: 85, b: 247 },
-  cinestudio: { r: 245, g: 158, b: 11 },
   sala: { r: 139, g: 92, b: 246 },
   server: { r: 100, g: 116, b: 139 },
 };

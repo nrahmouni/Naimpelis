@@ -182,66 +182,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
       ),
       accentClass: 'hover:border-white/25',
     },
-    {
-      id: 'cinestudio',
-      title: 'CineStudio Pro',
-      subtitle: pickLang(lang, {
-        es: 'Editor de resúmenes de cine MP4',
-        ca: 'Editor de resums de cine MP4',
-        en: 'Pro movie recap NLE editor',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-[#9146FF]/18 text-[#C4B5FD] flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-[#9146FF]/50',
-    },
-    {
-      id: 'moneyprinter',
-      title: 'MoneyPrinter Turbo',
-      subtitle: pickLang(lang, {
-        es: 'Shorts 1 clic con IA y stock gratis',
-        ca: 'Shorts 1 clic amb IA i stock gratuït',
-        en: '1-click shorts with free AI & stock',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-lime-500/15 text-lime-300 flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-lime-400/50',
-    },
-    {
-      id: 'cinetic',
-      title: 'Cinetic Studio',
-      subtitle: pickLang(lang, {
-        es: 'Idea → animación IA, música y código editable',
-        ca: 'Idea → animació IA, música i codi editable',
-        en: 'Idea → AI animation, music & editable code',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-violet-500/15 text-violet-300 flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-violet-400/50',
-    },
-    {
-      id: 'reelsstudio',
-      title: 'ReelsStudio',
-      subtitle: pickLang(lang, {
-        es: 'Reels 9:16 con HyperFrames + Whisper',
-        ca: 'Reels 9:16 amb HyperFrames + Whisper',
-        en: '9:16 reels with HyperFrames + Whisper',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-emerald-400/50',
-    },
   ];
 
   const platformTiles: Array<{

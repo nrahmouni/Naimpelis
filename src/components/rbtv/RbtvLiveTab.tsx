@@ -794,7 +794,7 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
               {Array.from({ length: 4 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-28 rounded-2xl bg-[#101018] border border-white/[0.06] animate-pulse"
+                  className="h-28 rounded-2xl bg-[#101018] border border-white/[0.06] skeleton-shimmer"
                 />
               ))}
             </div>

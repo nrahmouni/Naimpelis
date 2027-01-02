@@ -16,10 +16,20 @@ describe('Riffan Motion integration guards',()=>{
   expect(source('design-system/primitives/MotionPlayIcon.tsx')).toContain('aria-hidden="true"');
  });
  it('renders actual football score values only within existing reveal guards',()=>{
+  // La fila delega el render del marcador en BentoMatchCard (mejora Bento 8aa92256):
+  // la protección anti-spoiler (masked/isScoreStale) se aplica antes de montar
+  // los MotionScore, así que el guard vive en el card.
   const row=source('components/sports/FootballMatchRow.tsx');
-  expect(row.match(/showNumericScore \? \(\s*<MotionScore/g)).toHaveLength(3);
   expect(row).toContain('maskMatchScore');
   expect(row).toContain('isLiveScoreStale');
+  expect(row).toContain('masked={maskMatchScore}');
+  const card=source('components/sports/BentoMatchCard.tsx');
+  expect(card.match(/MotionScore value=\{String\(/g)?.length).toBeGreaterThanOrEqual(2);
+  // Los MotionScore solo se renderizan tras los guards masked/stale.
+  const maskedIdx=card.indexOf('{masked ? (');
+  const motionIdx=card.indexOf('<MotionScore');
+  expect(maskedIdx).toBeGreaterThan(-1);
+  expect(motionIdx).toBeGreaterThan(maskedIdx);
   expect(source('design-system/primitives/MotionScore.tsx')).toContain('previous.current!==next');
  });
  it('does not simulate FFT data without an active audio analyser',()=>{

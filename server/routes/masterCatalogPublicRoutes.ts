@@ -6,6 +6,8 @@
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { asyncHandler, createSlidingWindowRateLimiter } from '../middleware/errorHandler.ts';
+import { sendCatalogJson } from './catalogCacheHeaders.ts';
+import { buildCursorPage, buildLinkNextHeader, resolveCursorPage } from './catalogCursor.ts';
 import {
   getMasterSeriesHierarchy,
   insertPlaybackMetric,
@@ -93,12 +95,17 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
     })
   );
 
-  // 2. Movies Catalog (TTL: 30 min SWR)
+  // 2. Movies Catalog (TTL: 30 min SWR) — soporta paginación por cursor opcional (?cursor=&limit=)
   app.get(
     '/api/v1/catalog/movies',
     asyncHandler(async (req: Request, res: Response) => {
-      const limit = Math.max(5, Math.min(100, Number(req.query.limit) || 40));
-      const offset = Math.max(0, Number(req.query.offset) || 0);
+      const page = resolveCursorPage(req.query as Record<string, unknown>, {
+        defaultLimit: 40,
+        minLimit: 5,
+        maxLimit: 100,
+      });
+      const limit = page.limit;
+      const offset = page.offset;
       const scope = `p${offset}_l${limit}`;
       const result = await getOrRevalidateV1({
         key: REDIS_V1_KEYS.moviesCatalog(scope),
@@ -106,16 +113,35 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
         fetcher: () => listMasterMovies({ limit, offset }),
       });
       res.setHeader('X-Cache-Status', result.cacheStatus);
-      res.json({ ok: true, cacheStatus: result.cacheStatus, latencyMs: result.latencyMs, ...result.data });
+      const cursorPage = buildCursorPage(result.data.items, limit, offset + limit);
+      const nextLink = cursorPage.nextCursor
+        ? buildLinkNextHeader('/api/v1/catalog/movies', { cursor: cursorPage.nextCursor, limit })
+        : null;
+      if (nextLink) res.setHeader('Link', nextLink);
+      const payload = {
+        ok: true,
+        cacheStatus: result.cacheStatus,
+        latencyMs: result.latencyMs,
+        ...result.data,
+        ...(cursorPage.nextCursor
+          ? { nextCursor: cursorPage.nextCursor, hasMore: true }
+          : { hasMore: false }),
+      };
+      sendCatalogJson(req, res, payload);
     })
   );
 
-  // 3. Series & Episodes (TTL: 30 min SWR)
+  // 3. Series & Episodes (TTL: 30 min SWR) — soporta paginación por cursor opcional (?cursor=&limit=)
   app.get(
     '/api/v1/catalog/series',
     asyncHandler(async (req: Request, res: Response) => {
-      const limit = Math.max(5, Math.min(100, Number(req.query.limit) || 40));
-      const offset = Math.max(0, Number(req.query.offset) || 0);
+      const page = resolveCursorPage(req.query as Record<string, unknown>, {
+        defaultLimit: 40,
+        minLimit: 5,
+        maxLimit: 100,
+      });
+      const limit = page.limit;
+      const offset = page.offset;
       const scope = `p${offset}_l${limit}`;
       const result = await getOrRevalidateV1({
         key: REDIS_V1_KEYS.seriesCatalog(scope),
@@ -123,7 +149,21 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
         fetcher: () => listMasterSeries({ limit, offset }),
       });
       res.setHeader('X-Cache-Status', result.cacheStatus);
-      res.json({ ok: true, cacheStatus: result.cacheStatus, latencyMs: result.latencyMs, ...result.data });
+      const cursorPage = buildCursorPage(result.data.items, limit, offset + limit);
+      const nextLink = cursorPage.nextCursor
+        ? buildLinkNextHeader('/api/v1/catalog/series', { cursor: cursorPage.nextCursor, limit })
+        : null;
+      if (nextLink) res.setHeader('Link', nextLink);
+      const payload = {
+        ok: true,
+        cacheStatus: result.cacheStatus,
+        latencyMs: result.latencyMs,
+        ...result.data,
+        ...(cursorPage.nextCursor
+          ? { nextCursor: cursorPage.nextCursor, hasMore: true }
+          : { hasMore: false }),
+      };
+      sendCatalogJson(req, res, payload);
     })
   );
 
@@ -359,24 +399,62 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
     })
   );
 
-  // 8. Active EPG Guide (TTL: 10 min SWR)
+  // 8. Active EPG Guide (TTL: 10 min SWR) — soporta paginación por cursor opcional (?cursor=&limit=)
   app.get(
     '/api/v1/epg/active',
     asyncHandler(async (req: Request, res: Response) => {
       const channelId = req.query.channelId ? String(req.query.channelId).trim() : undefined;
+      const page = resolveCursorPage(req.query as Record<string, unknown>, {
+        defaultLimit: 160,
+        minLimit: 10,
+        maxLimit: 400,
+      });
+      const limit = page.limit;
+      const offset = page.offset;
       const result = await getOrRevalidateV1({
-        key: REDIS_V1_KEYS.epgActive(channelId || 'all'),
+        // Sin cursor: clave histórica 'all'/'<channelId>' (caché compartida intacta).
+        key: REDIS_V1_KEYS.epgActive(
+          page.cursor === undefined
+            ? channelId || 'all'
+            : `${channelId || 'all'}|o${offset}_l${limit}`
+        ),
         ttlSeconds: REDIS_V1_TTL_SECONDS.epgActive,
-        fetcher: () => listActiveEpgPrograms({ channelId, windowHours: 12, limit: 160 }),
+        fetcher: () =>
+          listActiveEpgPrograms({ channelId, windowHours: 12, limit: Math.min(400, offset + limit) }),
       });
       res.setHeader('X-Cache-Status', result.cacheStatus);
-      res.json({
+      const items = page.cursor === undefined ? result.data : result.data.slice(offset, offset + limit);
+      const cursorPage = buildCursorPage(items, limit, offset + limit);
+      const nextLink = cursorPage.nextCursor
+        ? buildLinkNextHeader('/api/v1/epg/active', {
+            ...(channelId ? { channelId } : {}),
+            cursor: cursorPage.nextCursor,
+            limit,
+          })
+        : null;
+      if (nextLink) res.setHeader('Link', nextLink);
+      const payload = {
         ok: true,
         cacheStatus: result.cacheStatus,
         latencyMs: result.latencyMs,
-        count: result.data.length,
-        programs: result.data,
-      });
+        count: items.length,
+        programs: items,
+        ...(cursorPage.nextCursor
+          ? { nextCursor: cursorPage.nextCursor, hasMore: true }
+          : { hasMore: false }),
+      };
+      if (page.cursor === undefined) {
+        // Compatibilidad total con clientes antiguos: sin nextCursor/hasMore nuevos.
+        res.json({
+          ok: true,
+          cacheStatus: result.cacheStatus,
+          latencyMs: result.latencyMs,
+          count: result.data.length,
+          programs: result.data,
+        });
+        return;
+      }
+      sendCatalogJson(req, res, payload);
     })
   );
 

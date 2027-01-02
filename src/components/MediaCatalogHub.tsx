@@ -4,7 +4,7 @@
  * and YouTube) plus movie/series/Català/EPG detail & episode-picker modals.
  * Individual views and hooks live under `src/components/catalog/`.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Bookmark, Film, Play, Trash2, Tv } from 'lucide-react';
 import type {
   AppLanguage,
@@ -340,6 +340,22 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
     []
   );
 
+  // Memoized "Mi lista" saved-items grid: rebuilt only when the watchlist/toggle handlers change.
+  const savedItemsGrid = useMemo(
+    () =>
+      watchlist.map((item) => (
+        <CinePosterCard
+          lang={lang}
+          key={`${item.mediaType || 'vod'}-${item.id}`}
+          item={item}
+          isBookmarked={isBookmarked(item)}
+          onSelect={handleOpenPreviewItem}
+          onToggleBookmark={handleToggleBookmark}
+        />
+      )),
+    [watchlist, lang, isBookmarked, handleOpenPreviewItem, handleToggleBookmark]
+  );
+
   const activePillar = normalizeCatalogPillar(activeSection, showWatchlistOnly);
 
   return (
@@ -500,16 +516,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
 
             {watchlist.length > 0 ? (
               <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-4">
-                {watchlist.map((item) => (
-                  <CinePosterCard
-                    lang={lang}
-                    key={`${item.mediaType || 'vod'}-${item.id}`}
-                    item={item}
-                    isBookmarked={isBookmarked(item)}
-                    onSelect={handleOpenPreviewItem}
-                    onToggleBookmark={handleToggleBookmark}
-                  />
-                ))}
+                {savedItemsGrid}
               </div>
             ) : (
               <EmptyStateCard
@@ -572,6 +579,8 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
                           <img
                             src={ch.poster}
                             alt={ch.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-contain p-1"
                           />

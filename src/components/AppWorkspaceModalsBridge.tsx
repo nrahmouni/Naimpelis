@@ -4,6 +4,7 @@ import { AppGlobalModalsLayer } from './AppGlobalModalsLayer';
 import { SectionErrorBoundary } from './ui/SectionErrorBoundary';
 import { PinnedLiveMatchPill } from './liveMatch/PinnedLiveMatchPill';
 import type { useAppController } from '../hooks/useAppController';
+import type { RoomGameInviteType } from '../shared/protocol';
 import { openMovieFicha, openSeriesFicha } from '../utils/openFicha';
 
 export interface AppWorkspaceModalsBridgeProps {
@@ -219,6 +220,13 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
           onPlayCustomUrl={playback.handlePlayCustomUrl}
           onPlayMatch={(m) => {
             void playback.handlePlaySportsMatch(m, 0);
+          }}
+          onSelectGame={(gameId) => {
+            // MEJORA 62: búsqueda global -> mundo-juegos (mismo mapping que AppWorldsContent).
+            const mappedGame = (gameId === 'billar' ? 'pool' : gameId) as RoomGameInviteType;
+            roomState.setForcedOpenGame({ gameType: mappedGame, seq: Date.now() });
+            roomState.setIsInActiveGame(true);
+            enterWorld('juegos', { withPortal: true });
           }}
           onSyncPlayerAction={playback.handleSyncPlayerAction}
           onNextEpisode={playback.handleNextEpisode}

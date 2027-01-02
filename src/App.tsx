@@ -7,6 +7,7 @@ import { pickLang } from './utils/i18n';
 import { socketService } from './services/socket';
 import { triggerHaptic } from './utils/haptics';
 import { showAppShareToast } from './utils/shareDedicatedLink';
+import { FirstUseHint } from './components/onboarding/FirstUseHint';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { PreviewAutoEscapeBanner } from './components/player/PreviewAutoEscapeBanner';
 import { AppWorkspaceModalsBridge } from './components/AppWorkspaceModalsBridge';
@@ -208,12 +209,6 @@ export function App() {
         } else if (tab === 'juegos') {
           setShowWatchlistOnly(false);
           enterWorld('juegos');
-        } else if (tab === 'cinestudio') {
-          setShowWatchlistOnly(false);
-          enterWorld('cinestudio');
-        } else if (tab === 'reelsstudio' || tab === 'moneyprinter' || tab === 'cinetic' || tab === 'aichat' || tab === 'world2code') {
-          setShowWatchlistOnly(false);
-          enterWorld(tab);
         } else if (tab === 'servidores') {
           setShowWatchlistOnly(false);
           useAppStore.getState().setActiveServerId('all');
@@ -374,6 +369,11 @@ export function App() {
           <SkipToContentLink lang={lang} />
           <PreviewAutoEscapeBanner variant="bar" />
           <OfflineIndicator lang={lang} />
+        <FirstUseHint
+          lang={lang}
+          isPlayerActive={isPlayerActive}
+          isPlayerFullscreenStage={isPlayerFullscreenStage}
+        />
 
           {showCinemaOverlay && (
             <div
@@ -660,7 +660,10 @@ export function App() {
                 >
                   <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
                     <div className="flex-1 min-w-0">
-                      <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                      {/* MEJORA 43: micro-transición fade+slide al cambiar de mundo. */}
+                      <div key={activeWorld} className="rtv-world-transition">
+                        <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                      </div>
                     </div>
                   </SectionErrorBoundary>
                   {showAppFooter ? <AppFooter lang={lang} /> : null}

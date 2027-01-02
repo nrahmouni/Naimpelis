@@ -19,7 +19,6 @@ const ALLOWED_TEMPLATES = new Set<TrailerTemplateId>([
   'riffan_apex_launch',
   'matchday_live_promo',
   'arcade_3d_sizzle',
-  'cinestudio_creator_reel',
 ]);
 
 const ALLOWED_ASPECTS = new Set<TrailerAspectRatio>(['16:9', '9:16', '1:1']);

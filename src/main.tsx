@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { queryClient } from './hooks/useCatalogQueries';
 import { computeErrorCode, sanitizeErrorDiagnostics } from './utils/errorSanitizer';
+import { initRum } from './utils/rum';
 import './index.css';
 import './design-system/apex.css';
 import './design-system/oled.css';
@@ -237,6 +238,7 @@ const isCleanVodRoute =
 const rootEl = document.getElementById('root');
 if (rootEl) {
   window.__riffanBootMounted = true;
+  if (import.meta.env.PROD) initRum();
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
       <RootErrorBoundary>

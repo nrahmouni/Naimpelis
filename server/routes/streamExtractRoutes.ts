@@ -64,6 +64,57 @@ export interface RankCandidateTracksOutput {
 
 export type RankCandidateTracksFn = (input: RankCandidateTracksInput) => RankCandidateTracksOutput;
 
+// #13 (SSRF): las URLs de usuario de /api/extract/stream (url, movidyUrl, gnulaUrl,
+// vestUrl, directUrl) deben validarse en el borde con assertSafeProxyUrl. Cualquier
+// rama nueva que fetchee una de estas entradas sin pasar por este helper reabriria SSRF.
+// Las rutas internas de la propia API (/api/...) no son URLs de salida y se omiten:
+// siguen protegidas por sus propios handlers.
+const INTERNAL_API_URL_RE = /^\/api\//i;
+export const SSRF_EDGE_VALIDATED_QUERY_PARAMS = [
+  'url',
+  'movidyUrl',
+  'gnulaUrl',
+  'vestUrl',
+  'directUrl',
+] as const;
+
+/**
+ * Valida en el borde todas las URLs de entrada de /api/extract/stream.
+ * Devuelve { ok: true } si todas son seguras (o estan ausentes), o { ok: false,
+ * status, reason } con un motivo claro para responder 400/403 al cliente.
+ */
+export async function validateExtractEdgeUrls(
+  params: Record<string, string | undefined>
+): Promise<{ ok: true } | { ok: false; status: number; reason: string }> {
+  const { assertSafeProxyUrl } = await import('../utils/ssrfGuard.ts');
+  for (const [key, rawValue] of Object.entries(params)) {
+    const trimmed = String(rawValue || '').trim();
+    if (!trimmed) continue;
+    // Las rutas internas /api/... no son objetivos de fetch saliente.
+    if (INTERNAL_API_URL_RE.test(trimmed)) continue;
+    try {
+      // new URL rechaza esquemas no absolutos y entradas malformadas antes del check SSRF.
+      new URL(trimmed);
+      await assertSafeProxyUrl(trimmed);
+    } catch (err) {
+      const statusCode = (err as { statusCode?: number })?.statusCode;
+      const status = statusCode === 403 || statusCode === 502 ? statusCode : 400;
+      const reason =
+        status === 403
+          ? 'Enlace bloqueado por seguridad de red.'
+          : status === 502
+          ? 'No se pudo verificar el enlace proporcionado.'
+          : 'Enlace invalido.';
+      return {
+        ok: false,
+        status,
+        reason: `${key}: ${reason} (${(err as Error)?.message || 'unsafe URL'})`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
 export function registerStreamExtractRoute(
   app: express.Express,
   deps: {
@@ -208,6 +259,35 @@ export function registerStreamExtractRoute(
       !tmdbIdParam
     ) {
       return res.status(400).json({ success: false, error: 'Falta el enlace o título del contenido.' });
+    }
+
+    // #13 (SSRF): validación centralizada en el borde de TODAS las URLs de usuario antes
+    // de que cualquier rama (direct cases, catálogo, deportes o cualquier fetch futuro)
+    // las use. La guardia final de /api/stream/diagnose se mantiene como defensa en profundidad.
+    const edgeUrlCheck = await validateExtractEdgeUrls({
+      url: rawInput,
+      movidyUrl: movidyUrlParam,
+      gnulaUrl: gnulaUrlParam,
+      vestUrl: vestUrlParam,
+      directUrl: directPlaybackUrlParam,
+    });
+    if (!edgeUrlCheck.ok) {
+      logger.warn(
+        {
+          status: edgeUrlCheck.status,
+          tmdbId: tmdbIdParam || undefined,
+          mediaType: mediaTypeParam,
+          title: titleHint || undefined,
+        },
+        'extract_stream_edge_url_blocked'
+      );
+      return res.status(edgeUrlCheck.status).json({
+        success: false,
+        code: 'blocked_origin',
+        retryable: false,
+        canUseCloudBrowser: false,
+        error: edgeUrlCheck.reason,
+      });
     }
 
     const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);

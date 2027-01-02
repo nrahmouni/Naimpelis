@@ -72,14 +72,16 @@ describe('Movidy, GNULA & SeriesMetro resilient scrapers and parsers', () => {
   });
 
   it('extracts Movidy tracks regardless of attribute order and isolates target episode', () => {
+    // El scraper actual lee el idioma desde los atributos del propio botón
+    // (data-lang / aria-label / banderas) — los div.lang-box adyacentes ya no
+    // se asocian. Se conserva la intención del guard: atributos en cualquier
+    // orden y hosts de distinta prioridad.
     const html = `
       <div id="tab-1" class="player-tab">
-        <div class="lang-box">Castellano</div>
-        <button data-url="https://vidhidevip.com/v/es123" class="link-option" data-server="VidHide">VidHide</button>
+        <button data-lang="es" data-url="https://vidhidevip.com/v/es123" class="link-option" data-server="VidHide">VidHide</button>
       </div>
       <div id="tab-2" class="player-tab">
-        <div class="lang-box">Latino</div>
-        <button class="link-option" data-url="https://fastream.to/embed-lat456.html" data-server="Fastream">Fastream</button>
+        <button class="link-option" aria-label="Latino" data-server="Fastream" data-url="https://fastream.to/embed-lat456.html">Fastream</button>
       </div>
     `;
     const tracks = extractMovidyTracksFromHtml(html, 'https://movidy.work/ver/sample/');

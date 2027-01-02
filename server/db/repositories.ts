@@ -1,4 +1,3 @@
-import type { CineStudioProject } from '../../shared/cineStudioTypes.ts';
 import { pgExec, pgQuery } from './postgresClient.ts';
 import { redisDel, redisGetJson, redisSetJson } from './redisClient.ts';
 import { upsertPlaybackHistory } from './masterCatalogRepository.ts';
@@ -341,79 +340,6 @@ export async function loadAppKvFromPostgres<T>(key: string): Promise<T | null> {
     return null;
   }
   return row.value;
-}
-
-export async function upsertCineStudioProjectInPostgres(
-  project: CineStudioProject,
-  mediaDir: string
-): Promise<boolean> {
-  return pgExec(
-    `INSERT INTO cine_studio_projects (
-      id, title, tmdb_id, status, progress_pct, status_message, error,
-      aspect_ratio, resolution, part_count, media_dir,
-      output_master_path, output_vertical_path, payload, created_at, updated_at
-    ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7,
-      $8, $9, $10, $11,
-      $12, $13, $14::jsonb, $15, $16
-    )
-    ON CONFLICT (id) DO UPDATE SET
-      title = EXCLUDED.title,
-      tmdb_id = EXCLUDED.tmdb_id,
-      status = EXCLUDED.status,
-      progress_pct = EXCLUDED.progress_pct,
-      status_message = EXCLUDED.status_message,
-      error = EXCLUDED.error,
-      aspect_ratio = EXCLUDED.aspect_ratio,
-      resolution = EXCLUDED.resolution,
-      part_count = EXCLUDED.part_count,
-      media_dir = EXCLUDED.media_dir,
-      output_master_path = EXCLUDED.output_master_path,
-      output_vertical_path = EXCLUDED.output_vertical_path,
-      payload = EXCLUDED.payload,
-      updated_at = EXCLUDED.updated_at`,
-    [
-      project.id.slice(0, 80),
-      project.title.slice(0, 140),
-      typeof project.tmdbId === 'number' && project.tmdbId > 0 ? Math.round(project.tmdbId) : null,
-      project.status,
-      Math.max(0, Math.min(100, Math.round(project.progressPct || 0))),
-      String(project.statusMessage || '').slice(0, 300),
-      project.error ? String(project.error).slice(0, 400) : null,
-      project.aspectRatio,
-      project.resolution,
-      project.partCount,
-      mediaDir.slice(0, 300),
-      project.outputs?.masterUrl ? `${mediaDir}/master.mp4`.slice(0, 340) : null,
-      project.outputs?.verticalMasterUrl ? `${mediaDir}/vertical_9_16.mp4`.slice(0, 340) : null,
-      JSON.stringify(project),
-      project.createdAt || Date.now(),
-      project.updatedAt || Date.now(),
-    ],
-    'cinestudio_project_upsert'
-  );
-}
-
-export async function loadCineStudioProjectsFromPostgres(
-  limit = 32
-): Promise<CineStudioProject[] | null> {
-  const res = await pgQuery<{ payload: CineStudioProject }>(
-    'SELECT payload FROM cine_studio_projects ORDER BY updated_at DESC LIMIT $1',
-    [Math.max(1, Math.min(64, limit))],
-    'cinestudio_projects_load'
-  );
-  if (!res) return null;
-  return res.rows
-    .map((r) => r.payload)
-    .filter((p): p is CineStudioProject => Boolean(p && typeof p.id === 'string'));
-}
-
-export async function deleteCineStudioProjectFromPostgres(projectId: string): Promise<boolean> {
-  return pgExec(
-    'DELETE FROM cine_studio_projects WHERE id = $1',
-    [projectId.slice(0, 80)],
-    'cinestudio_project_delete'
-  );
 }
 
 function finiteReal(value: unknown, fallback = 0): number {

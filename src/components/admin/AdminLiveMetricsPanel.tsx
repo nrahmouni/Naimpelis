@@ -260,18 +260,18 @@ export const AdminLiveMetricsPanel: React.FC<AdminLiveMetricsPanelProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-zinc-300 font-medium inline-flex items-center gap-1.5">
                 <Film className="w-3.5 h-3.5 text-amber-400" />
-                Cola CinePro / FFmpeg
+                Servidor / Streaming
               </span>
               <StatusLabel
-                state={cur.cineStudio.rendering > 0 ? 'warn' : 'up'}
-                text={cur.cineStudio.rendering > 0 ? 'Renderizando' : 'Libre'}
+                state="up"
+                text="Activo"
               />
             </div>
             <div className="font-mono text-zinc-400 tabular-nums flex justify-between">
               <span>
-                Renders {cur.cineStudio.rendering}/{cur.cineStudio.maxConcurrentRenders} · Cola {cur.cineStudio.queued}
+                CPU {cur.cpuPercent.toFixed(0)}% · RAM {cur.memory.rssMb} MB
               </span>
-              <span className="text-zinc-200">Lock {cur.cineStudio.lockBackend}</span>
+              <span className="text-zinc-200">HTTP {cur.httpAvgMs.toFixed(0)} ms</span>
             </div>
             <div className="text-[11px] text-zinc-500 truncate inline-flex items-center gap-1">
               <HardDrive className="w-3 h-3" />

@@ -156,8 +156,7 @@ app.use(
         p.startsWith('/api/cast/media') ||
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
-        p.startsWith('/api/cinestudio/') ||
-        p.startsWith('/api/reelsstudio/') || p.startsWith('/api/aichat/') ||
+        p.startsWith('/api/aichat/') ||
         p.startsWith('/api/cinetic/') || p.startsWith('/api/moneyprinter/') ||
         p.startsWith('/api/sports/match-events/stream') ||
         p.startsWith('/api/v1/search/universal/stream') ||
@@ -178,8 +177,7 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/admin') ||
     req.path.startsWith('/drive') ||
     req.path.startsWith('/push') ||
-    req.path.startsWith('/cinestudio') ||
-    req.path.startsWith('/reelsstudio') || req.path.startsWith('/aichat') ||
+    req.path.startsWith('/aichat') ||
     req.path.startsWith('/cinetic') || req.path.startsWith('/moneyprinter') ||
     req.path.startsWith('/world2code') ||
     (Boolean(ENV.externalCatalogApiKey) &&
@@ -232,10 +230,7 @@ app.use('/api', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Api-Key, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control'
-  );
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Api-Key, Range, X-Riffan-User-Id, X-Requested-With, X-Admin-Request, Accept, Cache-Control');
   res.setHeader(
     'Access-Control-Expose-Headers',
     'Content-Range, Content-Length, Accept-Ranges, Content-Disposition, X-Clip-Poster-Base64, X-Clip-Duration-Sec, X-Clip-Audio-Peak-Sec, X-Clip-Shared-Id'
@@ -576,21 +571,11 @@ async function startServer() {
     nodeEnv: ENV.nodeEnv,
     onStarted: (handle) => {
       warmupHandle = handle;
-      void import('./server/services/cineStudioProjectService.ts')
-        .then((m) => m.cleanupOrphanCineStudioTempDirs())
-        .catch(() => {});
     },
   });
 }
 
-if (String(process.env.CINESTUDIO_ROLE || 'web').trim().toLowerCase() === 'worker') {
-  import('./server/services/cineStudioWorkerRunner.ts')
-    .then(({ runCineStudioWorkerLoop }) => runCineStudioWorkerLoop())
-    .catch((err) => {
-      logger.error({ err }, 'fatal_cinestudio_worker_error');
-      process.exitCode = 1;
-    });
-} else {
+{
   installServerProcessLifecycle({
     httpServer,
     wss,

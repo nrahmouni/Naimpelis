@@ -24,29 +24,29 @@ test('BRANDING.md exists and codifies RiffanTV + Riffan Music + #9146FF system',
   assert.match(doc, /#38BDF8/);
 });
 
-test('Version 5.0.0 & code 500 are synchronized across web, server, Tizen, webOS, and Smart TV', () => {
-  assert.equal(CLIENT_APP_VERSION, '5.0.0');
-  assert.equal(ENV.appVersionName, '5.0.0');
-  assert.equal(CLIENT_APK_VERSION_CODE, 500);
-  assert.equal(ENV.appVersionCodeMobile, 500);
+test('Version 1.0.0 & code 100 are synchronized across web, server, Tizen, webOS, and Smart TV', () => {
+  assert.equal(CLIENT_APP_VERSION, '1.0.0');
+  assert.equal(ENV.appVersionName, '1.0.0');
+  assert.equal(CLIENT_APK_VERSION_CODE, 100);
+  assert.equal(ENV.appVersionCodeMobile, 100);
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'riffantv');
-  assert.equal(pkg.version, '5.0.0');
+  assert.equal(pkg.version, '1.0.0');
 
   const meta = JSON.parse(fs.readFileSync(path.join(ROOT, 'metadata.json'), 'utf8'));
   assert.equal(meta.name, 'RiffanTV');
   assert.ok(!meta.description.includes('NAIMCINE'));
 
   const tizenXml = fs.readFileSync(path.join(ROOT, 'config.xml'), 'utf8');
-  assert.match(tizenXml, /version="5\.0\.0"/);
+  assert.match(tizenXml, /version="1\.0\.0"/);
 
   const webosJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'appinfo.json'), 'utf8'));
-  assert.equal(webosJson.version, '5.0.0');
+  assert.equal(webosJson.version, '1.0.0');
   assert.equal(webosJson.iconColor, '#9146FF');
 
   const tvI18n = fs.readFileSync(path.join(ROOT, 'public/tv/tv-i18n.js'), 'utf8');
-  assert.match(tvI18n, /var TV_WEB_VERSION = '5\.0\.0';/);
+  assert.match(tvI18n, /var TV_WEB_VERSION = '1\.0\.0';/);
   assert.doesNotThrow(() => new vm.Script(tvI18n));
 });
 

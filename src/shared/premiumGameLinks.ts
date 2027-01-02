@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 export const PREMIUM_GAME_IDS = [
-  'snakeclassic', 'soccerfive', 'padishooter', 'pitchduel',
+  'aura-ar', 'snakeclassic', 'soccerfive', 'padishooter', 'pitchduel',
   'starfall', 'prismbreak', 'moonrunner', 'vaultshift',
   'iceclash', 'riffan-racing', 'orbit', 'orbit2',
   'dragon', 'serpentine', 'floodlight', 'glasswake',

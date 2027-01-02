@@ -29,7 +29,6 @@ import {
   RiffanMusicIcon,
   RiffanPartyIcon,
   RiffanSportsIcon,
-  RiffanStudioIcon,
   RiffanTvIcon,
   RiffanWatchlistIcon,
   type RiffanNavIconProps as RiffanIconProps,
@@ -44,12 +43,6 @@ export type ClipboxTabKey =
   | 'music'
   | 'trailers'
   | 'juegos'
-  | 'cinestudio'
-  | 'reelsstudio'
-  | 'moneyprinter'
-  | 'cinetic'
-  | 'aichat'
-  | 'world2code'
   | 'servidores'
   | 'mi_lista'
   | 'sala';
@@ -68,12 +61,6 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'trailers') return 'trailers';
   if (activeWorld === 'juegos') return 'juegos';
-  if (activeWorld === 'cinestudio') return 'cinestudio';
-  if (activeWorld === 'reelsstudio') return 'reelsstudio';
-  if (activeWorld === 'moneyprinter') return 'moneyprinter';
-  if (activeWorld === 'cinetic') return 'cinetic';
-  if (activeWorld === 'aichat') return 'aichat';
-  if (activeWorld === 'world2code') return 'world2code';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
   if (activeWorld === 'sala') return 'sala';
@@ -287,26 +274,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
 
         {/* Zone 3: Consolidated Glass Search, Optional Watch Party & Profile */}
         <div className="rtv-head-tools flex items-center gap-1.5 shrink-0">
-          {isOwner && onSelectTab && (
-            <a
-              href={tabHref('cinestudio')}
-              data-testid="header-cinestudio"
-              data-tv-focusable="true"
-              aria-label="CineStudio"
-              title="CineStudio"
-              aria-current={activeTab === 'cinestudio' ? 'page' : undefined}
-              onClick={e => {
-                if (!shouldHandleNavigation(e)) return;
-                e.preventDefault();
-                triggerHaptic('light');
-                onSelectTab('cinestudio');
-              }}
-              className="rtv-header-studio items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <RiffanStudioIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>CineStudio</span>
-            </a>
-          )}
           {onOpenSala && (
             <button
               type="button"
@@ -500,46 +467,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     subtitle: string;
     Icon: React.FC<RiffanIconProps>;
   }> = [
-    ...(isOwner
-      ? [
-          {
-            world: 'cinestudio' as const,
-            label: 'CineStudio',
-            subtitle: pickLang(lang, { es: 'Crea vídeos y clips de películas', ca: 'Crea vídeos i clips de pel·lícules', en: 'Create movie videos and clips' }),
-            Icon: RiffanStudioIcon,
-          },
-          {
-            world: 'reelsstudio' as const,
-            label: 'ReelsStudio',
-            subtitle: pickLang(lang, { es: 'Crea reels verticales', ca: 'Crea reels verticals', en: 'Create vertical reels' }),
-            Icon: Clapperboard,
-          },
-          {
-            world: 'moneyprinter' as const,
-            label: 'MoneyPrinter Turbo',
-            subtitle: pickLang(lang, { es: 'Vídeos cortos automáticos gratis', ca: 'Vídeos curts automàtics gratuïts', en: 'Automatic free short videos' }),
-            Icon: Clapperboard,
-          },
-          {
-            world: 'cinetic' as const,
-            label: 'Cinetic Studio',
-            subtitle: pickLang(lang, { es: 'Anima la idea, monta música y edita el código', ca: 'Anima la idea, munta música i edita el codi', en: 'Animate the idea, score it, edit the code' }),
-            Icon: Clapperboard,
-          },
-          {
-            world: 'aichat' as const,
-            label: 'AICHAT',
-            subtitle: pickLang(lang, { es: 'Chat con todas tus IAs gratuitas', ca: 'Xat amb totes les teves IAs gratuïtes', en: 'Chat with every free AI model' }),
-            Icon: Bot,
-          },
-        ]
-      : []),
-    {
-      world: 'world2code',
-      label: 'World2Code',
-      subtitle: pickLang(lang, { es: 'Mundos 3D jugables y estudio con IA', ca: 'Mons 3D jugables i estudi amb IA', en: 'Playable 3D worlds and AI studio' }),
-      Icon: RiffanGamesIcon,
-    },
     {
       world: 'sala',
       label: pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' }),
@@ -785,7 +712,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
   const items = useMemo<
     Array<{
-      id: 'inicio' | 'peliculas' | 'tv' | 'futbol' | 'music' | 'cinestudio';
+      id: 'inicio' | 'peliculas' | 'tv' | 'futbol' | 'music';
       label: string;
       Icon: React.FC<RiffanIconProps>;
     }>
@@ -795,20 +722,13 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
       { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
       { id: 'tv', label: 'TV', Icon: RiffanTvIcon },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
-      ...(isOwner
-        ? [{ id: 'cinestudio' as const, label: 'CineStudio', Icon: RiffanStudioIcon }]
-        : [{ id: 'music' as const, label: 'BloodyTube', Icon: RiffanMusicIcon }]),
+      { id: 'music' as const, label: 'BloodyTube', Icon: RiffanMusicIcon },
     ],
     [lang, isOwner]
   );
 
   const isMoreSectionActive =
     moreOpen ||
-    activeTab === 'reelsstudio' ||
-    activeTab === 'moneyprinter' ||
-    activeTab === 'cinetic' ||
-    activeTab === 'aichat' ||
-    activeTab === 'world2code' ||
     (isOwner && activeTab === 'music') ||
     activeTab === 'trailers' ||
     activeTab === 'juegos' ||
@@ -830,60 +750,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     subtitle: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
-    ...(isOwner
-      ? [
-          {
-            id: 'reelsstudio' as const,
-            label: 'ReelsStudio',
-            subtitle: pickLang(lang, {
-              es: 'Crea y edita reels verticales 9:16',
-              ca: 'Crea i edita reels verticals 9:16',
-              en: 'Create and edit vertical 9:16 reels',
-            }),
-            Icon: Clapperboard,
-          },
-          {
-            id: 'moneyprinter' as const,
-            label: 'MoneyPrinter Turbo',
-            subtitle: pickLang(lang, {
-              es: 'Guion IA + stock + voz → MP4',
-              ca: 'Guió IA + stock + veu → MP4',
-              en: 'AI script + stock + voice → MP4',
-            }),
-            Icon: Clapperboard,
-          },
-          {
-            id: 'cinetic' as const,
-            label: 'Cinetic Studio',
-            subtitle: pickLang(lang, {
-              es: 'Idea → animación, música y código',
-              ca: 'Idea → animació, música i codi',
-              en: 'Idea → animation, music and code',
-            }),
-            Icon: Clapperboard,
-          },
-          {
-            id: 'aichat' as const,
-            label: 'AICHAT',
-            subtitle: pickLang(lang, {
-              es: 'Prueba todos tus modelos de IA gratuitos',
-              ca: 'Prova tots els teus models d\'IA gratuïts',
-              en: 'Test every free AI model you have',
-            }),
-            Icon: Bot,
-          },
-        ]
-      : []),
-    {
-      id: 'world2code',
-      label: 'World2Code',
-      subtitle: pickLang(lang, {
-        es: 'Mundos 3D jugables, Replay, Take over y estudio IA',
-        ca: 'Mons 3D jugables, Replay, Take over i estudi IA',
-        en: 'Playable 3D worlds, Replay, Take over & AI studio',
-      }),
-      Icon: RiffanGamesIcon,
-    },
     {
       id: 'music',
       label: 'BloodyTube',

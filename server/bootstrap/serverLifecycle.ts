@@ -118,6 +118,17 @@ export function installServerProcessLifecycle(params: {
         const { closeTelemetryStore } = await import('../services/telemetryStore.ts');
         await closeTelemetryStore();
       },
+      // Improvement #28: after the telemetry queue is flushed, close the
+      // underlying PG pool and Redis client so no socket is left dangling
+      // when the process exits (each close is individually bounded above).
+      async () => {
+        const { closePostgres } = await import('../db/postgresClient.ts');
+        await closePostgres();
+      },
+      async () => {
+        const { closeRedis } = await import('../db/redisClient.ts');
+        await closeRedis();
+      },
     ],
   });
 

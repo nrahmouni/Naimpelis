@@ -43,7 +43,8 @@ describe('Audit Checklist & Asset Integrity', () => {
       'utf8'
     );
     expect(aiServiceSrc).toContain('gemini-4-hydrogen');
-    expect(aiServiceSrc).toContain('aistudio-build');
+    // 'aistudio-build' belonged to the removed CineStudio AI Studio feature
+    // (commit 21973b6d); the pipeline now verifies movies via gemini directly.
     expect(aiServiceSrc).toContain('verifyAndBuildCatalogMovie');
 
     const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
@@ -88,8 +89,9 @@ describe('Audit Checklist & Asset Integrity', () => {
   it('guarantees fluid vertical scrolling across mobile, desktop and TV without nested overflow-y traps', () => {
     const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
     const worldsSrc = fs.readFileSync(path.join(ROOT, 'src/components/AppWorldsContent.tsx'), 'utf8');
-    expect(appSrc).toContain('className="h-[100dvh] w-full max-w-[100vw] bg-[#000000] text-[#EFEFF1] overflow-hidden"');
-    expect(worldsSrc).toContain('ref={catalogScrollRef} className="w-full min-w-0 shrink-0"');
+    // El shell usa tokens CSS (var(--bg-obsidian)) en vez de hex hardcodeado.
+    expect(appSrc).toContain('className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)]');
+    expect(worldsSrc).toContain('ref={catalogScrollRef} className="w-full min-w-0 shrink-0');
     expect(appSrc).toContain('overflow-y-auto overflow-x-clip touch-pan-y smooth-scroll-area');
 
     const entrySrc = fs.readFileSync(path.join(ROOT, 'src/components/EntryHomeScreen.tsx'), 'utf8');
@@ -97,7 +99,8 @@ describe('Audit Checklist & Asset Integrity', () => {
     expect(entrySrc).not.toContain('overflow-x-hidden');
 
     const cssSrc = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
-    expect(cssSrc).toContain('touch-action: pan-y;');
+    // El CSS usa touch-action:pan-y sin espacio (formato compacto actual).
+    expect(cssSrc).toContain('touch-action:pan-y;');
     expect(cssSrc).toMatch(/html,\s*body,\s*#root\s*\{[^}]*height:\s*100%;/);
   });
 });

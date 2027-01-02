@@ -22,6 +22,10 @@ import {
 } from './belixProxyHelpers.ts';
 import { acquireHostTrafficSlot, isHostInteractiveActive } from '../hostTrafficController.ts';
 import {
+  isProviderCircuitOpen,
+  recordProviderOutcome,
+} from '../providerCircuitBreaker.ts';
+import {
   liveBudgetsMs,
   liveServerHardDeadlineGraceMs,
   remainingManifestBudgetMs,
@@ -219,16 +223,36 @@ function normalizeServerInput(rawServer: string): string {
   return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
 }
 
+/** Extracts a stable host key from a URL (credentials stripped) — local to the Belix client. */
+function providerHostKey(rawUrl: string): string {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    return u.host.toLowerCase();
+  } catch {
+    return String(rawUrl || '').slice(0, 120).toLowerCase();
+  }
+}
+
 async function fetchXtreamJsonWithFallback(
   url: string,
   timeoutMs: number
 ): Promise<{ ok: boolean; status: number; data: any }> {
+  // Mejora 17 (oleada 2): per-host circuit breaker. A portal that failed
+  // `failureThreshold` times consecutively is short-circuited for a cooldown
+  // window so zaps/playbacks fail fast instead of burning full timeouts.
+  // Auth/account-status calls (401/404) never trip the breaker.
+  if (isProviderCircuitOpen(url)) {
+    return { ok: false, status: 503, data: null };
+  }
+
   const headerVariants: Array<Record<string, string>> = [
     { 'User-Agent': CHROME_UA, Accept: 'application/json, text/plain, */*' },
     { 'User-Agent': 'IPTVSmartersPlayer', Accept: 'application/json, */*' },
   ];
 
   let lastStatus = 0;
+  let sawServerErrorOrNetwork = false;
+  const t0 = Date.now();
   for (const headers of headerVariants) {
     try {
       const res = await streamingFetch(url, {
@@ -240,15 +264,20 @@ async function fetchXtreamJsonWithFallback(
       if (res.ok) {
         const text = await res.text();
         try {
-          return { ok: true, status: res.status, data: JSON.parse(text) };
+          const data = JSON.parse(text);
+          recordProviderOutcome(`belix:${providerHostKey(url)}`, true, Date.now() - t0);
+          return { ok: true, status: res.status, data };
         } catch {
           // non-JSON body; continue to fallback
         }
       }
       if (res.status === 401 || res.status === 404) {
         // don't spin unnecessarily on auth failure; still let curl try once below for Cloudflare 403/521
+        return { ok: false, status: res.status, data: null };
       }
+      if (res.status >= 500) sawServerErrorOrNetwork = true;
     } catch {
+      sawServerErrorOrNetwork = true;
       // try next header / curl fallback
     }
   }
@@ -263,7 +292,9 @@ async function fetchXtreamJsonWithFallback(
     );
     if (fb.text) {
       try {
-        return { ok: true, status: 200, data: JSON.parse(fb.text) };
+        const data = JSON.parse(fb.text);
+        recordProviderOutcome(`belix:${providerHostKey(url)}`, true, Date.now() - t0);
+        return { ok: true, status: 200, data };
       } catch {
         // invalid JSON
       }
@@ -272,6 +303,9 @@ async function fetchXtreamJsonWithFallback(
     // ignore curl failure
   }
 
+  if (sawServerErrorOrNetwork) {
+    recordProviderOutcome(`belix:${providerHostKey(url)}`, false, Date.now() - t0, 'xtream_json_failed');
+  }
   return { ok: false, status: lastStatus || 502, data: null };
 }
 

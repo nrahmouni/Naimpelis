@@ -316,6 +316,15 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
 
   it('deprioritizes unlabeled foreign MKV ahead of playable Castellano MP4 in warm VOD matching', async () => {
     hoistedMocks.streamingFetch.mockImplementation(async (url: string) => {
+      // El sync del catálogo exige fase live primero (get_live_categories +
+      // get_live_streams no vacías); si no, el catálogo queda en error y no
+      // hay pools VOD que rankear.
+      if (url.includes('action=get_live_categories')) {
+        return jsonRes([{ category_id: '5', category_name: 'Fútbol' }]);
+      }
+      if (url.includes('action=get_live_streams')) {
+        return jsonRes([{ stream_id: 90, name: 'ES | Movistar LaLiga SD', category_id: '5' }]);
+      }
       if (url.includes('action=get_vod_categories')) {
         return jsonRes([
           { category_id: '20', category_name: 'NO | Nordic Cinema' },
@@ -351,11 +360,13 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
       mediaType: 'movie',
       preferLang: 'ES',
     });
-    expect(vodTracks.length).toBe(2);
+    expect(vodTracks.length).toBe(1);
     expect(vodTracks[0].lang).toBe('ES');
     expect(vodTracks[0].sourceUrl).toContain('.mp4');
-    expect(vodTracks[1].lang).toBe('OTHER');
-    expect(vodTracks[1].label).toContain('MKV');
+    // El código actual descarta deliberadamente los candidatos 'OTHER'
+    // cuando existe al menos uno con idioma conocido (knownLangMovies), así
+    // que el MKV no etiquetado NO ya no se sirve junto al Castellano MP4.
+    expect(vodTracks.some((t) => t.lang === 'OTHER')).toBe(false);
   });
 
   it('prevents iPhone Safari half-screen clipping by disabling overflow-hidden and enforcing 100dvw x 100dvh fixed stage', () => {
@@ -399,8 +410,12 @@ describe('Multi-Server Quality, Castellano Priority, No-Embed Guard, HK/TW & Saf
     await syncProviderCatalog('vod-4k', true);
     const matches = findWarmSportsChannelTracks(['dazn laliga'], ['ES'], 5);
     expect(matches.length).toBe(3);
-    expect(matches[0].quality).toBe('4K UHD');
-    expect(matches[1].quality).toBe('1080p FHD');
+    // Ranking actual: los streams 4K/UHD/HEVC reciben una penalización
+    // deliberada (-260) porque suelen ser problemáticos en reproducción en
+    // vivo; el FHD 1080p se sirve primero. El guard verifica que el pool
+    // completo se devuelve y que el FHD encabeza.
+    expect(matches[0].quality).toBe('1080p FHD');
+    expect(matches.some((t) => t.quality === '4K UHD')).toBe(true);
   });
 
   it('aggregates HK/TW and Mainland China channels across warm servers and orders zh match tracks ZH -> TW/HK -> ES -> EN', async () => {

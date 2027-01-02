@@ -5,8 +5,85 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCanonicalRoute, parseAppRoute } from '../src/shared/dedicatedRoutes';
 import { RbtvWorldView } from '../src/components/rbtv/RbtvWorldView';
 import { ClipboxDrawer } from '../src/components/AppClipboxNav';
+import type { MultiScreenSourceInput } from '../src/types';
 
 vi.mock('../src/utils/haptics', () => ({ triggerHaptic: vi.fn() }));
+
+// Mock del payload nuevo de la API (schema RbtvLiveCatalogResponse / RbtvMatchStreamsResponse
+// tras la reconstrucción de RBTV+ en d768fecf: RbtvLiveFeedBoard consume
+// /api/rbtv/live-matches con matches[] y /api/rbtv/match-streams por partido).
+const liveMatchItem = {
+  matchId: 77,
+  sportType: 1,
+  sportSlug: 'football',
+  kickoffMs: Date.now() - 65 * 60 * 1000,
+  statusCode: 120,
+  phase: 'live',
+  statusLabel: 'En directo',
+  minuteText: "65'",
+  title: 'Real Madrid vs Osasuna',
+  competitionId: 1,
+  competitionName: 'LaLiga EA Sports',
+  competitionLogoUrl: '',
+  countryName: 'España',
+  countryFlagUrl: '',
+  homeTeam: { id: 1, name: 'Real Madrid', logoUrl: '' },
+  awayTeam: { id: 2, name: 'Osasuna', logoUrl: '' },
+  homeScore: 1,
+  awayScore: 0,
+  hasStream: true,
+  streamCount: 2,
+  relativePath: '/laliga/real-madrid-osasuna.html',
+};
+
+const streamsResponse = {
+  success: true,
+  matchId: 77,
+  sportType: 1,
+  channels: [
+    {
+      streamId: 11,
+      siteType: 1,
+      label: 'DSports',
+      status: 1,
+      signedPrimaryUrl: 'https://streamxhd1.com/live1.php?stream=dsports',
+      signedBackupUrls: [],
+      referer: 'https://streamxhd1.com/',
+    },
+    {
+      streamId: 12,
+      siteType: 1,
+      label: 'Backup Server 2',
+      status: 1,
+      signedPrimaryUrl: 'https://streamxhd1.com/live2.php?stream=daznlaliga',
+      signedBackupUrls: [],
+      referer: 'https://streamxhd1.com/',
+    },
+  ],
+  embedFallbacks: [],
+};
+
+const catalogResponse = {
+  success: true,
+  sportType: 1,
+  lang: 'es',
+  fetchedAt: Date.now(),
+  sourceHost: 'apis-live.example',
+  counts: [
+    { id: 0, slug: 'all', labelEs: 'Todos', labelEn: 'All', labelCa: 'Tots', count: 1 },
+    { id: 1, slug: 'football', labelEs: 'Fútbol', labelEn: 'Football', labelCa: 'Futbol', count: 1 },
+  ],
+  totalLiveAcrossSports: 1,
+  matches: [liveMatchItem],
+};
+
+const flushPromises = async () => {
+  for (let i = 0; i < 8; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+};
 
 describe('RBTV+ personalized section', () => {
   let host: HTMLDivElement;
@@ -23,95 +100,16 @@ describe('RBTV+ personalized section', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.includes('/api/rbtv/inventory')) {
-          return {
-            ok: true,
-            json: async () => ({
-              success: true,
-              actualCounts: {
-                hosts: 47,
-                categories: 5,
-                coreAppHosts: 1,
-                totalEndpoints: 10,
-              },
-              categoryCounts: {
-                api_core: 1,
-                media_delivery: 0,
-                discovery_nodes: 0,
-                app_config: 0,
-                tracking: 0,
-              },
-              hosts: [
-                {
-                  host: 'apis-live.ta2mnt200stayr2.cfd',
-                  category: 'api_core',
-                  categoryTitle: 'Core',
-                  urls: ['https://apis-live.ta2mnt200stayr2.cfd'],
-                  role: 'Core live node',
-                  isCoreAppDomain: true,
-                },
-              ],
-              architectureNodes: [],
-              pathsByHost: [],
-              mediaFormats: [],
-            }),
-          } as Response;
+        if (url.includes('/api/rbtv/live-matches')) {
+          return { ok: true, json: async () => catalogResponse } as Response;
         }
-        return {
-          ok: true,
-          json: async () => ({
-            success: true,
-            coreStatuses: [],
-            liveMatches: [
-              {
-                id: 'm-rm',
-                title: 'Real Madrid vs Osasuna',
-                competition: 'LaLiga EA Sports',
-                time: "65'",
-                isLive: true,
-                channels: [
-                  {
-                    id: 'rm-rbtv-1',
-                    label: 'RBTV+ · DSports',
-                    lang: 'ES',
-                    quality: '1080p',
-                    sourceUrl: 'https://streamxhd1.com/live1.php?stream=dsports',
-                    resolverType: 'sports_channel',
-                  },
-                ],
-              },
-            ],
-            sports247Channels: [],
-            curatedChannels: [
-              {
-                id: 'rbtv-dazn',
-                name: 'DAZN LaLiga FHD',
-                shortMark: 'DAZN',
-                network: 'RBTV+ Deportes',
-                category: 'rbtv_sports',
-                dial: 55,
-                channels: [
-                  {
-                    id: 'ch-1',
-                    label: 'HD Directo',
-                    lang: 'ES',
-                    quality: '1080p',
-                    sourceUrl: '/api/providers/live/vod-4k/397519.m3u8',
-                    resolverType: 'tdt_hls',
-                  },
-                  {
-                    id: 'ch-2',
-                    label: 'Backup Server 2',
-                    lang: 'ES',
-                    quality: '720p',
-                    sourceUrl: 'https://streamxhd1.com/live1.php?stream=daznlaliga',
-                    resolverType: 'sports_channel',
-                  },
-                ],
-              },
-            ],
-          }),
-        } as Response;
+        if (url.includes('/api/rbtv/match-streams')) {
+          return { ok: true, json: async () => streamsResponse } as Response;
+        }
+        if (url.includes('/api/sports/football-board')) {
+          return { ok: true, json: async () => ({ success: true, matches: [] }) } as Response;
+        }
+        return { ok: true, json: async () => ({ success: true }) } as Response;
       })
     );
   });
@@ -142,9 +140,10 @@ describe('RBTV+ personalized section', () => {
     ).toBe('/deportes/rbtv');
   });
 
-  it('renders personalized hero spotlight, team customization drawer, and launches matches & channel mirrors', async () => {
+  it('renders the live matchboard and launches matches & secondary feeds from resolved streams', async () => {
     const onPlaySportsMatch = vi.fn();
     const onPlayTdtChannel = vi.fn();
+    const onPlaySecondaryChannel = vi.fn<(opts: MultiScreenSourceInput) => void>();
 
     await act(async () => {
       root.render(
@@ -152,50 +151,75 @@ describe('RBTV+ personalized section', () => {
           lang="es"
           onPlaySportsMatch={onPlaySportsMatch}
           onPlayTdtChannel={onPlayTdtChannel}
+          onPlaySecondaryChannel={onPlaySecondaryChannel}
         />
       );
     });
+    await flushPromises();
 
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(host.textContent).toContain('Real Madrid vs Osasuna');
-    expect(host.textContent).toContain('DAZN LaLiga FHD');
-
-    const personalizeBtn = Array.from(host.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Personalizar')
+    // La tarjeta BentoMatchCard del partido en directo se renderiza con los equipos.
+    const card = Array.from(host.querySelectorAll('[aria-label]')).find((el) =>
+      (el.getAttribute('aria-label') || '').startsWith('Real Madrid vs Osasuna')
     );
-    expect(personalizeBtn).toBeTruthy();
+    expect(card).toBeTruthy();
+    expect(host.textContent).toContain("65'");
 
-    await act(async () => {
-      personalizeBtn!.click();
-    });
-
-    expect(host.textContent).toContain('Tus equipos y ligas prioritarias');
-
-    const watchHeroBtn = Array.from(host.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Ver en directo')
+    // 1) Tarjeta del partido en directo → play directo (handleQuickPlayMatch:
+    //    resuelve match-streams y lanza onPlaySportsMatch con las señales priorizadas).
+    const liveBtn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Ver')
     );
-    expect(watchHeroBtn).toBeTruthy();
+    expect(liveBtn).toBeTruthy();
     await act(async () => {
-      watchHeroBtn!.click();
+      liveBtn!.click();
+    });
+    await flushPromises();
+    expect(onPlaySportsMatch).toHaveBeenCalledTimes(1);
+    const [launchedMatch] = onPlaySportsMatch.mock.calls[0];
+    expect(launchedMatch.title).toBe('Real Madrid vs Osasuna');
+    expect(launchedMatch.isLive).toBe(true);
+    expect(launchedMatch.channels.length).toBe(2);
+
+    // 2) Drawer de señales del partido: botones por canal + multipantalla por canal.
+    onPlaySportsMatch.mockClear();
+    onPlaySecondaryChannel.mockClear();
+    const signalsBtn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('2')
+    );
+    expect(signalsBtn).toBeTruthy();
+    await act(async () => {
+      signalsBtn!.click();
+    });
+    await flushPromises();
+
+    const dSportsBtn = Array.from(host.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('DSports')
+    );
+    expect(dSportsBtn).toBeTruthy();
+    await act(async () => {
+      dSportsBtn!.click();
     });
     expect(onPlaySportsMatch).toHaveBeenCalledTimes(1);
 
-    const mirrorBtn = Array.from(host.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Backup Server 2')
+    const multiScreenBtn = Array.from(host.querySelectorAll('button[aria-label]')).find((b) =>
+      b.getAttribute('aria-label')?.includes('multipantalla')
     );
-    expect(mirrorBtn).toBeTruthy();
+    expect(multiScreenBtn).toBeTruthy();
     await act(async () => {
-      mirrorBtn!.click();
+      multiScreenBtn!.click();
     });
-    expect(onPlayTdtChannel).toHaveBeenCalledTimes(1);
-    expect(onPlayTdtChannel.mock.calls[0][1]).toBe(1);
+    expect(onPlaySecondaryChannel).toHaveBeenCalledTimes(1);
+    const secondary = onPlaySecondaryChannel.mock.calls[0][0];
+    expect(secondary.title).toBe('Real Madrid vs Osasuna');
+    expect(secondary.matchId).toBe('rbtv-live-77');
+    // onPlayTdtChannel ya no forma parte del flujo RBTV+ (la TDT vive en el mundo fútbol).
+    expect(onPlayTdtChannel).not.toHaveBeenCalled();
   });
 
-  it('highlights RBTV+ Deportes in ClipboxDrawer when futbolTab is rbtv', async () => {
+  it('keeps the RBTV+ football tab marked as current and drops the standalone RBTV+ drawer button', async () => {
+    // d768fecf eliminó el botón "RBTV+ Deportes" del ClipboxDrawer: RBTV+ se
+    // accede desde la pestaña Deportes → tab rbtv. El tab Deportes debe marcarse
+    // como activo (aria-current) y el botón antiguo no debe volver.
     await act(async () => {
       root.render(
         <ClipboxDrawer
@@ -213,10 +237,15 @@ describe('RBTV+ personalized section', () => {
       );
     });
 
+    const deportesBtn = Array.from(host.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('Deportes')
+    );
+    expect(deportesBtn).toBeTruthy();
+    expect(deportesBtn?.getAttribute('aria-current')).toBe('page');
+
     const rbtvBtn = Array.from(host.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('RBTV+ Deportes')
     );
-    expect(rbtvBtn).toBeTruthy();
-    expect(rbtvBtn?.getAttribute('aria-current')).toBe('page');
+    expect(rbtvBtn).toBeUndefined();
   });
 });

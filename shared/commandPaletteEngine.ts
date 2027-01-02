@@ -15,7 +15,6 @@ export type CommandItemKind =
   | 'series'
   | 'game'
   | 'music'
-  | 'cinestudio'
   | 'action';
 
 export interface CommandPaletteItem {
@@ -109,8 +108,6 @@ export function parseOmniIntent(rawQuery: string): ParsedOmniIntent {
   } else if (/\b(jugar|juego|arcade|partida|game)\b/.test(norm)) {
     preferredKind = 'game';
     stripped = stripped.replace(/\b(jugar|juego|partida|game)\b/g, ' ');
-  } else if (/\b(cinestudio|estudio|editar\s+video|timeline|tiktok|reels)\b/.test(norm)) {
-    preferredKind = 'cinestudio';
   } else if (/\b(canal|tdt|directo|tv)\b/.test(norm)) {
     preferredKind = 'channel';
     stripped = stripped.replace(/\b(canal|tv)\b/g, ' ');

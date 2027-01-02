@@ -99,6 +99,8 @@ interface AppDiscoveryModalsGroupProps {
   ) => Promise<void>;
   onPlayChannel: (ch: SpanishTdtChannel) => void;
   onPlayMatch: (m: SportsMatch) => void;
+  /** MEJORA 62: lanzar un juego del catálogo desde la búsqueda global. */
+  onSelectGame?: (gameId: string) => void;
   onSyncPlayerAction: (
     action: 'play' | 'pause' | 'seek' | 'change_url',
     patch: Partial<VideoState>
@@ -140,6 +142,7 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
   onPlaySeriesEpisode,
   onPlayChannel,
   onPlayMatch,
+  onSelectGame,
   onSyncPlayerAction,
   onNextEpisode,
   setCatalogSection,
@@ -295,6 +298,17 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
           else void onPlayMovie(item, 'ES');
         }}
         onSelectChannel={onPlayChannel}
+        onSelectGame={onSelectGame}
+        onSurpriseMe={() => {
+          setShowCommandSearch(false);
+          setAiSearchLaunch((prev) => ({
+            query: '',
+            mediaType: 'all',
+            mode: 'surprise',
+            seq: (prev?.seq || 0) + 1,
+          }));
+          setShowSurpriseModal(true);
+        }}
         onSearchWithAi={(query, mediaType = 'all') => {
           setShowCommandSearch(false);
           setAiSearchLaunch((prev) => ({

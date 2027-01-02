@@ -179,6 +179,8 @@ export interface AppGlobalModalsLayerProps {
     meta?: { title?: string; subtitle?: string; poster?: string }
   ) => void;
   onPlayMatch: (m: SportsMatch) => void;
+  /** MEJORA 62: lanzar un juego del catálogo desde la búsqueda global (CommandSearchModal). */
+  onSelectGame?: (gameId: string) => void;
   onSyncPlayerAction: (action: 'play' | 'pause' | 'seek' | 'change_url', patch: Partial<VideoState>) => void;
   onNextEpisode: () => void;
   setCatalogSection: (sec: CatalogSection) => void;

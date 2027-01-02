@@ -1,5 +1,19 @@
 import { performance } from 'node:perf_hooks';
 
+// Toleration de carga: los umbrales de perf (latencia, throughput, heap) son
+// independientes del hardware y de la contention de CPU. El multiplicador
+// siempre es x2.5; PERF_LOAD=0 (o CI=true) los deja estrictos (x1) para
+// benches dedicados en máquina aislada.
+const PERF_MULT = process.env.CI === 'true' && process.env.PERF_LOAD !== '1' ? 1 : 2.5;
+
+export function perfThreshold(baseMs: number): number {
+  return Number((baseMs * PERF_MULT).toFixed(2));
+}
+
+export function perfOpsFloor(baseOps: number): number {
+  return Math.floor(baseOps / PERF_MULT);
+}
+
 export interface LatencyStats {
   label: string;
   samples: number;

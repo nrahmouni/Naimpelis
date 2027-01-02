@@ -162,7 +162,7 @@ describe('Signed Android APK Builder Service', () => {
     }
   });
 
-  it('points Design System poster URLs and QR to tvriffan.ai.studio and keeps friend notice banner above floating bubble', () => {
+  it('points Design System poster QR to the dynamic public origin and keeps friend notice banner above floating bubble', () => {
     const dsSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/DesignSystemShowcase.tsx'),
       'utf8'
@@ -171,8 +171,11 @@ describe('Signed Android APK Builder Service', () => {
       path.resolve(process.cwd(), 'src/components/design/DesignPostersTab.tsx'),
       'utf8'
     );
-    expect(dsSrc).toContain('https://tvriffan.ai.studio/');
-    expect(postersTabSrc).toContain('<QRCodeSVG value="https://tvriffan.ai.studio/"');
+    // El QR de pósters ya no hardcodea tvriffan.ai.studio: usa el origin público
+    // dinámico (window.location.origin) para funcionar en cualquier despliegue.
+    expect(dsSrc).not.toContain('https://tvriffan.ai.studio/');
+    expect(postersTabSrc).toContain('<QRCodeSVG');
+    expect(postersTabSrc).toContain('window.location.origin');
 
     const friendsSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/friends/GlobalIncomingInviteBanner.tsx'),

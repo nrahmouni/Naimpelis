@@ -20,7 +20,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import type {
   AppLanguage,
@@ -349,29 +348,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
     }
   };
 
-  const openCineStudio = () => {
-    const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
-    const directPlay =
-      videoState.mode === 'hls' || videoState.mode === 'direct'
-        ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
-        : activeTrack?.sourceUrl;
-    onClose();
-    useCineStudioStore.getState().setSeedMovie({
-      id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
-      tmdbId: videoState.tmdbId,
-      mediaType: 'movie',
-      title: videoState.title || 'Película',
-      year: 'HD',
-      rating: '',
-      overview: videoState.subtitle || '',
-      poster: videoState.poster || '',
-      backdrop: videoState.backdrop || '',
-      languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
-      directPlaybackUrl: directPlay,
-    });
-    useAppStore.getState().setActiveWorld('cinestudio');
-  };
-
   useEffect(() => {
     if (inStageFullscreen) {
       setInlineMounted(false);
@@ -473,12 +449,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   const canClipMp4 =
     (videoState.mode === 'hls' || videoState.mode === 'direct') &&
     Boolean(onOpenInstantClip);
-  const canSummarizeMovie =
-    !videoState.isLive &&
-    !videoState.seriesMeta &&
-    !hasMatchContext &&
-    videoState.mode !== 'youtube' &&
-    Boolean(videoState.title);
   const activeEmbedUrl =
     videoState.tracks[videoState.activeTrackIndex]?.sourceUrl || videoState.url;
 
@@ -1079,21 +1049,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       ? pickLang(lang, { es: 'Transmitiendo a TV', ca: 'Transmetent a TV', en: 'Casting to TV' })
                       : pickLang(lang,{es:'Enviar a TV',ca:'Enviar a TV',en:'Cast to TV'})}
                   </span>
-                </button>
-              )}
-
-              {canSummarizeMovie && (
-                <button
-                  type="button"
-                  data-tv-focusable="true"
-                  onClick={() => {
-                    triggerHaptic('medium');
-                    openCineStudio();
-                  }}
-                  className={actionRowClass}
-                >
-                  <Sparkles className="w-4 h-4 text-[#C4B5FD] shrink-0" />
-                  <span>CineStudio Pro</span>
                 </button>
               )}
 

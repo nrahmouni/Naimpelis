@@ -11,6 +11,7 @@ import {
   normalizeTitleForMatch,
 } from '../../extractors/httpHelpers.ts';
 import { probeAvailableLanguages } from '../../extractors/bingetrixMovidy.ts';
+import { sendCatalogJson } from '../catalogCacheHeaders.ts';
 import { scrapeGnulaCatalog } from '../../extractors/gnulaHdExtractor.ts';
 import { scrapeMovidyCatalog } from '../../services/movidyCatalogService.ts';
 import {
@@ -234,7 +235,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     const existingColdBuild = inFlightMovieBuilds.get(mergedCacheKey);
     if (existingColdBuild) {
       const coalesced = await existingColdBuild;
-      return res.json({ success: true, movies: coalesced.movies, hasMore: coalesced.hasMore, page });
+      return sendCatalogJson(req, res, { success: true, movies: coalesced.movies, hasMore: coalesced.hasMore, page });
     }
 
     const coldBuildTask = (async (): Promise<{ movies: any[]; hasMore: boolean }> => {
@@ -819,7 +820,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     inFlightMovieBuilds.set(mergedCacheKey, coldBuildTask);
 
     const built = await coldBuildTask;
-    res.json({ success: true, movies: built.movies, hasMore: built.hasMore, page });
+    sendCatalogJson(req, res, { success: true, movies: built.movies, hasMore: built.hasMore, page });
   } catch (err) {
     logger.error({ err }, 'Spanish movies catalog error');
     res.status(500).json({ success: false, movies: [], hasMore: false });
@@ -1000,7 +1001,7 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
       });
     }
 
-    res.json({ success: true, movies, hasMore, page });
+    sendCatalogJson(req, res, { success: true, movies, hasMore, page });
   } catch (err) {
     logger.error({ err }, 'Bingetrix catalog error');
     res.status(500).json({ success: false, movies: [], hasMore: false });

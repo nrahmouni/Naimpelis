@@ -59,6 +59,7 @@ import {
   recordStreamStageEvent,
 } from '../../services/hostTrafficController.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { hlsHealthWatchdog } from '../../services/hlsHealthWatchdog.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
 import {
   normalizeLiveSegmentKey,
@@ -471,6 +472,14 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       typeof req.headers['x-riffan-trace-id'] === 'string'
         ? req.headers['x-riffan-trace-id']
         : undefined;
+    // MEJORA 20: alimentar el watchdog HLS con la actividad real de esta
+    // petición (track al inicio + touch en finish). Las sesiones que dejen de
+    // recibir peticiones superan el umbral de silencio y el sweep periódico
+    // del watchdog las reporta/borra como zombis.
+    hlsHealthWatchdog.track(targetUrl);
+    res.once('finish', () => {
+      hlsHealthWatchdog.touch(targetUrl);
+    });
     res.once('finish', () => {
       const totalMs = Math.max(0, Date.now() - reqStartedMs);
       const routeMode = String(res.getHeader('X-Riffan-Media-Route') || 'legacy').toLowerCase();

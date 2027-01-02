@@ -554,6 +554,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         onPlaySeriesEpisode={onPlaySeriesEpisode}
         onPlayChannel={onPlayChannel}
         onPlayMatch={onPlayMatch}
+        onSelectGame={p.onSelectGame}
         onSyncPlayerAction={onSyncPlayerAction}
         onNextEpisode={onNextEpisode}
         setCatalogSection={setCatalogSection}

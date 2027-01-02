@@ -11,7 +11,52 @@ import { mergeAndRankCatalogResults } from '../../utils/catalogSearchRank';
 import { useUniversalSearch } from '../../hooks/useUniversalSearch';
 import { safeFetchJson } from '../../utils/safeFetchJson';
 import { readCachedShowcase, writeCachedShowcase } from '../../utils/vodShowcaseCache';
-import type { CatalogSection } from './catalogConstants';
+import {
+  MOVIE_GENRES,
+  MOVIE_SORT_OPTIONS,
+  type CatalogSection,
+} from './catalogConstants';
+
+/**
+ * MEJORA 65 — filtros compartibles del catálogo por URL.
+ * Lee/escribe `?cineGenre=&cineSort=` en la URL del mundo cine con
+ * `history.replaceState` (sin recargar ni ensuciar el historial del navegador).
+ * Los valores se validan contra `MOVIE_GENRES`/`MOVIE_SORT_OPTIONS` (el filtro
+ * que se hidrata es el de películas), así una URL manipulada a mano nunca
+ * inyecta un filtro inexistente (p. ej. `crime`, que solo existe en series).
+ */
+function readSharedCineFilters(): { genre?: string; sort?: string } {
+  if (typeof window === 'undefined') return {};
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawGenre = params.get('cineGenre');
+    const rawSort = params.get('cineSort');
+    const out: { genre?: string; sort?: string } = {};
+    const genreIds = new Set<string>(MOVIE_GENRES.map((g) => g.id));
+    const sortIds = new Set<string>(MOVIE_SORT_OPTIONS.map((s) => s.id));
+    if (rawGenre && genreIds.has(rawGenre)) out.genre = rawGenre;
+    if (rawSort && sortIds.has(rawSort)) out.sort = rawSort;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeSharedCineFilters(next: { genre?: string; sort?: string }): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (next.genre) params.set('cineGenre', next.genre);
+    else params.delete('cineGenre');
+    if (next.sort && next.sort !== 'trending') params.set('cineSort', next.sort);
+    else params.delete('cineSort');
+    const qs = params.toString();
+    const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState(window.history.state, '', url);
+  } catch {
+    // URL no disponible (SSR/test): ignorar silenciosamente.
+  }
+}
 
 interface UseVodCatalogStateArgs {
   lang: AppLanguage;
@@ -65,6 +110,30 @@ export function useVodCatalogState({
   const setMovieSort = useAppStore((s) => s.setCineMovieSort);
   const movieGenre = useAppStore((s) => s.cineMovieGenre);
   const setMovieGenre = useAppStore((s) => s.setCineMovieGenre);
+
+  // MEJORA 65: al montar, si la URL trae filtros compartibles del cine, se
+  // hidrata el store (una sola vez, solo en el mundo cine). La hidratación es
+  // síncrona (fuera del efecto) para que el primer write de URL ya vea los
+  // valores correctos y no reescriba la URL dos veces (fix reviewer #5).
+  const cineHydratedRef = useRef(false);
+  if (!cineHydratedRef.current && worldMode === 'cine' && typeof window !== 'undefined') {
+    cineHydratedRef.current = true;
+    const shared = readSharedCineFilters();
+    const store = useAppStore.getState();
+    if (shared.genre && shared.genre !== store.cineMovieGenre) {
+      store.setCineMovieGenre(shared.genre);
+    }
+    if (shared.sort && shared.sort !== store.cineMovieSort) {
+      store.setCineMovieSort(shared.sort);
+    }
+  }
+
+  // MEJORA 65: cada cambio de género/orden del usuario se refleja en la URL
+  // (replaceState, sin recarga) para poder compartir el filtro.
+  useEffect(() => {
+    if (worldMode !== 'cine') return;
+    writeSharedCineFilters({ genre: movieGenre || undefined, sort: movieSort });
+  }, [worldMode, movieGenre, movieSort]);
   const [moviePage, setMoviePage] = useState<number>(1);
   const [hasMoreMovies, setHasMoreMovies] = useState<boolean>(false);
   const [movies, setMovies] = useState<CatalogMovie[]>(() => readCachedShowcase('movie', lang));
