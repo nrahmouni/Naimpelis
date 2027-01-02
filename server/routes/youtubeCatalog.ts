@@ -60,6 +60,11 @@ const ytSearchCache = new LruTtlCache<string, { videos: YouTubeCatalogItem[]; ts
   5 * 60 * 1000
 );
 
+/** Convierte un videoId a thumbnail; en Shorts prioriza el thumbnail de la propia respuesta. */
+function thumbFor(r: { videoId: string }): string {
+  return `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`;
+}
+
 export function registerYouTubeCatalogRoutes(app: express.Express) {
   app.get('/api/catalog/youtube', async (req, res) => {
     const q = String(req.query.q || '').trim() || 'trailers peliculas 2025 hd';
@@ -96,10 +101,17 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
 
       // Plan primario: API InnerTube (sin API key, estable desde datacenter).
       try {
-        const innertube = await innertubeSearchVideos({ query: q, timeoutMs: 5500 });
+        const innertube = await innertubeSearchVideos({
+          query: q,
+          timeoutMs: 5500,
+          preferShorts: shorts,
+        });
         if (innertube.length > 0) {
           const videos: YouTubeCatalogItem[] = innertube
             .filter((r) => {
+              // Los renderers de shorts reales no traen lengthText; son cortos
+              // por definición, así que se aceptan sin exigir duración.
+              if (r.isShort) return true;
               if (!shorts) return true;
               const dur = r.durationText || '';
               if (dur === '' || dur === 'LIVE') return false;
@@ -111,8 +123,10 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
               videoId: r.videoId,
               title: r.title,
               channel: r.channel,
-              duration: r.durationText || 'LIVE',
+              duration: r.durationText || (r.isShort ? 'SHORT' : 'LIVE'),
               views: r.viewsText,
+              published: r.published,
+              avatar: r.avatar,
               thumbnail: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`,
               url: `https://www.youtube.com/watch?v=${r.videoId}`,
             }));

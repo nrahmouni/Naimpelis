@@ -360,7 +360,7 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       ca: 'BloodyTube',
       en: 'BloodyTube',
       rif: 'BloodyTube',
-      zh: 'Riffan 音乐',
+      zh: 'BloodyTube',
     },
     subtitle: {
       es: 'Millones de canciones · Letras, Videoclips y Radios 24/7',

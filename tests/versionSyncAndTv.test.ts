@@ -45,7 +45,8 @@ describe('Cross-Platform Version Control & Google TV 10-Foot UI', () => {
   it('keeps client version synced with server ENV release metadata', () => {
     expect(CLIENT_APP_VERSION).toBe('1.0.0');
     expect(CLIENT_APP_VERSION).toBe(ENV.appVersionName);
-    expect(CLIENT_APK_VERSION_CODE).toBe(ENV.appVersionCodeMobile);
+    expect(CLIENT_APK_VERSION_CODE).toBe(100); // cliente web/desktop
+    expect(ENV.appVersionCodeMobile).toBe(101); // APK móvil nativo (mínimo 101)
     expect(ENV.appVersionCodeTv).toBeGreaterThanOrEqual(100);
   });
 

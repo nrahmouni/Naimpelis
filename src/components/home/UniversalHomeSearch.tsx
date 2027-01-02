@@ -1,6 +1,6 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Clock, Film, Loader2, Music2, Search, Sparkles, Tv, X } from 'lucide-react';
+import { ArrowLeft, Clock, Film, Loader2, Search, Sparkles, Tv, X } from 'lucide-react';
 import type {
   AppLanguage,
   CatalogMovie,

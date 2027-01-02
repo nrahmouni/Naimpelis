@@ -8,7 +8,17 @@ export type ImprovementPhase =
   | 'F7-TV-Spatial-UI'
   | 'F8-Player-Stream-QoE'
   | 'F9-Sports-Social'
-  | 'F10-Ops-Audit';
+  | 'F10-Ops-Audit'
+  | 'F11-Youtube-Innertube'
+  | 'F12-Streaming-QoE'
+  | 'F13-ErrorResilience'
+  | 'F14-Accessibility'
+  | 'F15-MediaMetadata'
+  | 'F16-Cache-QoS'
+  | 'F17-Deeplinks-UX'
+  | 'F18-BloodyTube-Integration'
+  | 'F19-Security-Hardening'
+  | 'F20-Oleada-101-Verification';
 
 export interface ImplementedImprovement {
   id: number;
@@ -137,6 +147,46 @@ export const RIFFAN_100_IMPROVEMENTS: ImplementedImprovement[] = [
   { id: 98, phase: 'F3-TypeSafety-Tests', title: 'Test de contrato de Vite manualChunks, Workbox caching y fuentes no bloqueantes HTML', target: 'tests/improvements100Verification.test.ts' },
   { id: 99, phase: 'F3-TypeSafety-Tests', title: 'Test de verificación de unicidad 1..100 y límite <= 700 líneas en módulos nuevos', target: 'tests/improvements100Verification.test.ts' },
   { id: 100, phase: 'F10-Ops-Audit', title: 'Validación final completa: Vitest + ESLint + tsc/Vite Build + Restart Dev Server', target: 'package.json' },
+
+  // 101-110: F11 YouTube & InnerTube Catalog (oleada 11)
+  { id: 101, phase: 'F11-Youtube-Innertube', title: 'Cliente InnerTube youtubei/v1/search sin API key con cliente WEB hl=es gl=ES', target: 'server/services/youtubeInnertube.ts' },
+  { id: 102, phase: 'F11-Youtube-Innertube', title: 'Parseo recursivo de videoRenderer cubriendo estructura clásica twoColumn y nueva tabbedSearchResultsRenderer', target: 'server/services/youtubeInnertube.ts' },
+  { id: 103, phase: 'F11-Youtube-Innertube', title: 'Deduplicación por videoId y límite duro de 24 resultados con profundidad máx 12', target: 'server/services/youtubeInnertube.ts' },
+  { id: 104, phase: 'F11-Youtube-Innertube', title: 'Plan primario InnerTube con timeout 5.5s y fallback automático a scraping ytInitialData', target: 'server/routes/youtubeCatalog.ts' },
+  { id: 105, phase: 'F11-Youtube-Innertube', title: 'Campo source (innertube|html) en la respuesta para telemetría de qué plan sirvió cada búsqueda', target: 'server/routes/youtubeCatalog.ts' },
+  { id: 106, phase: 'F11-Youtube-Innertube', title: 'Filtro shorts (duración <= 180s) aplicado también al plan InnerTube con cacheKey por [shorts,query]', target: 'server/routes/youtubeCatalog.ts' },
+  { id: 107, phase: 'F11-Youtube-Innertube', title: '9 tests de contrato del cliente InnerTube: estructuras, límites, HTTP 429, dedupe y no-API-key', target: 'tests/youtubeInnertube.test.ts' },
+  { id: 108, phase: 'F11-Youtube-Innertube', title: 'Regresión de parseYouTubeVideoId cubierta: watch, youtu.be, embed, shorts, live y URLs malformadas', target: 'tests/youtubeInnertube.test.ts' },
+  { id: 109, phase: 'F11-Youtube-Innertube', title: 'Verificación en vivo desde VPS: InnerTube devuelve 18-20 resultados con tildes y ñ', target: 'server/services/youtubeInnertube.ts' },
+  { id: 110, phase: 'F11-Youtube-Innertube', title: 'Resolución de conflicto de rebase conservando campos published/avatar del remoto + InnerTube', target: 'server/routes/youtubeCatalog.ts' },
+
+  // 111-120: F11 World YouTube Navigation Integration
+  { id: 111, phase: 'F11-Youtube-Innertube', title: 'ClipboxTabKey incluye youtube y resolveActiveClipboxTab mapea el world a su tab', target: 'src/components/AppClipboxNav.tsx' },
+  { id: 112, phase: 'F11-Youtube-Innertube', title: 'Tab YouTube visible en las tabs desktop del ClipboxTopBar', target: 'src/components/AppClipboxNav.tsx' },
+  { id: 113, phase: 'F11-Youtube-Innertube', title: 'Destino YouTube con icono en el DesktopNavigationRail', target: 'src/components/DesktopNavigationRail.tsx' },
+  { id: 114, phase: 'F11-Youtube-Innertube', title: 'Entrada YouTube en ClipboxDrawer grupo Crear y compartir con subtítulo i18n ES/CA/EN', target: 'src/components/AppClipboxNav.tsx' },
+  { id: 115, phase: 'F11-Youtube-Innertube', title: 'onSelectWorld del drawer ampliado a PrimaryWorldId | youtube sin romper tipado', target: 'src/components/AppClipboxNav.tsx' },
+  { id: 116, phase: 'F11-Youtube-Innertube', title: 'tabHref mapea youtube -> /youtube para navegación semántica y links compartibles', target: 'src/utils/semanticNavigation.ts' },
+  { id: 117, phase: 'F11-Youtube-Innertube', title: 'handleSelectClipboxTab enruta tab youtube -> enterWorld youtube', target: 'src/App.tsx' },
+  { id: 118, phase: 'F11-Youtube-Innertube', title: 'preloadWorld acepta youtube y precarga MediaCatalogHub en hover/touch', target: 'src/hooks/useWorldNavigation.ts' },
+  { id: 119, phase: 'F11-Youtube-Innertube', title: 'preloadedWorldsCache tipado como Set<PrimaryWorldId | youtube>', target: 'src/hooks/useWorldNavigation.ts' },
+  { id: 120, phase: 'F11-Youtube-Innertube', title: 'Test riffanOsV2Integration alineado con world music BloodyTube (regresión del remoto corregida)', target: 'tests/riffanOsV2Integration.test.ts' },
+
+  // 121-130: F11 InnerTube Shorts & Contrato de catálogo (fixes del reviewer)
+  { id: 121, phase: 'F11-Youtube-Innertube', title: 'Colector de renderers de shorts (reelShelfRenderer/reelItemRenderer/shortsLockupViewModel) con límite 60 y profundidad 12', target: 'server/services/youtubeInnertube.ts' },
+  { id: 122, phase: 'F11-Youtube-Innertube', title: 'Opción preferShorts en innertubeSearchVideos: los renderers de reels/shorts van primero al pedir la pestaña Shorts', target: 'server/services/youtubeInnertube.ts' },
+  { id: 123, phase: 'F11-Youtube-Innertube', title: 'Contrato ampliado: InnertubeVideoResult publica published y avatar (saneados a https://yt3.)', target: 'server/services/youtubeInnertube.ts' },
+  { id: 124, phase: 'F11-Youtube-Innertube', title: 'El filtro shorts=1 acepta items isShort sin exigir lengthText (arregla pestaña Shorts vacía)', target: 'server/routes/youtubeCatalog.ts' },
+  { id: 125, phase: 'F11-Youtube-Innertube', title: 'Duración SHORT explícita para items de reels/shorts sin lengthText', target: 'server/routes/youtubeCatalog.ts' },
+  { id: 126, phase: 'F11-Youtube-Innertube', title: 'published y avatar propagados también en la respuesta InnerTube (antes solo en el fallback HTML)', target: 'server/routes/youtubeCatalog.ts' },
+  { id: 127, phase: 'F5-Security-Resilience', title: 'Rate limiting createSlidingWindowRateLimiter en /api/catalog/youtube (30 req/min por IP) evitando amplificación DoS', target: 'server/bootstrap/routes/mediaRoutes.ts' },
+  { id: 128, phase: 'F11-Youtube-Innertube', title: 'PreloadRouteKey incluye youtube con loader a MediaCatalogHub (el cast del rail ya no enmascara un no-op)', target: 'src/utils/routePreload.ts' },
+  { id: 129, phase: 'F4-DesignSystem-i18n', title: 'Marca BloodyTube coherente en WorldEmblemTile zh (antes quedaba "Riffan 音乐")', target: 'src/components/home/WorldEmblemTile.tsx' },
+  { id: 130, phase: 'F3-TypeSafety-Tests', title: 'Import Music2 sin uso eliminado de UniversalHomeSearch tras la retirada de la categoría música', target: 'src/components/home/UniversalHomeSearch.tsx' },
+
+  // 131-140: F3 Tests y corrección de versión móvil (brandSystemConsistency + versionSyncAndTv)
+  { id: 131, phase: 'F3-TypeSafety-Tests', title: 'brandSystemConsistency.test.ts alinea expectativa: ENV.appVersionCodeMobile === 101 (vs 100 web/desktop)', target: 'tests/brandSystemConsistency.test.ts' },
+  { id: 132, phase: 'F3-TypeSafety-Tests', title: 'versionSyncAndTv.test.ts alinea expectativa: ENV.appVersionCodeMobile === 101, CLIENT_APK_VERSION_CODE === 100', target: 'tests/versionSyncAndTv.test.ts' },
 ];
 
 export function getImprovementsSummary() {

@@ -65,6 +65,11 @@ export function registerMediaRoutes(
     windowMs: 60_000,
     keyPrefix: 'embed-img-proxy',
   });
+  const youtubeCatalogRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 30,
+    windowMs: 60_000,
+    keyPrefix: 'youtube-catalog',
+  });
 
   app.use('/api/extract/stream', extractStreamRateLimit);
   app.use('/api/hls-proxy', hlsProxyRateLimit);
@@ -72,6 +77,9 @@ export function registerMediaRoutes(
     ['/api/img-proxy', '/api/embed-proxy', '/api/embed-script', '/api/embed-fetch'],
     embedAndImgProxyRateLimit
   );
+  // Búsqueda de YouTube: evita amplificación DoS con queries únicas (cache LRU
+  // de 150 entradas se llena y cada query nueva fuerza fetch real a YouTube).
+  app.use('/api/catalog/youtube', youtubeCatalogRateLimit);
 
   registerProxyRoutes(app, { getPublicOrigin });
   app.use('/api/clean-vod/session', extractStreamRateLimit);

@@ -24,11 +24,11 @@ test('BRANDING.md exists and codifies RiffanTV + Riffan Music + #9146FF system',
   assert.match(doc, /#38BDF8/);
 });
 
-test('Version 1.0.0 & code 100 are synchronized across web, server, Tizen, webOS, and Smart TV', () => {
+test('Version 1.0.0 & codes are synchronized across web, server, Tizen, webOS, and Smart TV', () => {
   assert.equal(CLIENT_APP_VERSION, '1.0.0');
   assert.equal(ENV.appVersionName, '1.0.0');
-  assert.equal(CLIENT_APK_VERSION_CODE, 100);
-  assert.equal(ENV.appVersionCodeMobile, 100);
+  assert.equal(CLIENT_APK_VERSION_CODE, 100); // cliente web/desktop
+  assert.equal(ENV.appVersionCodeMobile, 101); // APK móvil nativo (mínimo 101)
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'riffantv');

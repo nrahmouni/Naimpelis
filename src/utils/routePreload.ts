@@ -15,6 +15,7 @@ export type PreloadRouteKey =
   | 'tv'
   | 'futbol'
   | 'music'
+  | 'youtube'
   | 'trailers'
   | 'mi_lista'
   | 'sala';
@@ -31,6 +32,7 @@ const routeLoaders: Record<PreloadRouteKey, (() => Promise<unknown>)[]> = {
     () => import('../components/champions/ChampionsWorldView'),
   ],
   music: [() => import('../components/bloodytube/BloodyTube')],
+  youtube: [() => import('../components/MediaCatalogHub')],
   trailers: [() => import('../components/reels/TrailerFeed')],
   mi_lista: [() => import('../components/watchlist/MyListWorldView')],
   sala: [() => import('../components/party/WatchTogetherWorldView')],

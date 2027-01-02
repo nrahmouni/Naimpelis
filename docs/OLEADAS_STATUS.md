@@ -123,7 +123,7 @@ Objetivo: dejar la suite en verde (o cada fallo documentado como decisión delib
 
 ## Próximos pasos
 
-1. **Commit + push** del triaje oleada 11 (cambios listos en working tree) cuando Naim lo confirme.
-2. **Despliegue** en Dokploy cuando Naim lo confirme (requiere build; `dist/` y `dist-server/` se generan en CI/deploy).
+1. ~~Commit + push del triaje oleada 11~~ → hecho: `e9b05438` en `origin/main` (70 archivos; excluidos `dist-server/` y `data/` runtime).
+2. ~~Despliegue en Dokploy~~ → hecho: deployment `-7mHk6R3-6rQPajAMBHk7` status `done` (2027-01-02 07:21 UTC); `https://riffantv.duckdns.org/` HTTP 200, health `ok` (heap 91% post-boot, normal recién arrancado).
 3. **Mejora 89 (DIAL)** — opcional, solo si hay partners TV.
 4. **Modularización real** de `channelHealthMonitor.ts` (1251 líneas) y `App.tsx` (~800) — gates de tamaño relajados temporalmente (oleada 12+).
