@@ -1,5 +1,6 @@
 import type express from 'express';
 import { isFeatureFlagEnabledSync } from '../services/featureFlags.ts';
+import { innertubeSearchVideos } from '../services/youtubeInnertube.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
 
@@ -93,6 +94,38 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
         return res.json({ success: true, disabled: true, videos: [] });
       }
 
+      // Plan primario: API InnerTube (sin API key, estable desde datacenter).
+      try {
+        const innertube = await innertubeSearchVideos({ query: q, timeoutMs: 5500 });
+        if (innertube.length > 0) {
+          const videos: YouTubeCatalogItem[] = innertube
+            .filter((r) => {
+              if (!shorts) return true;
+              const dur = r.durationText || '';
+              if (dur === '' || dur === 'LIVE') return false;
+              return dur.split(':').reduce((n, t) => n * 60 + Number(t), 0) <= 180;
+            })
+            .slice(0, 18)
+            .map((r) => ({
+              id: `yt-${r.videoId}`,
+              videoId: r.videoId,
+              title: r.title,
+              channel: r.channel,
+              duration: r.durationText || 'LIVE',
+              views: r.viewsText,
+              thumbnail: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`,
+              url: `https://www.youtube.com/watch?v=${r.videoId}`,
+            }));
+          if (videos.length) {
+            ytSearchCache.set(cacheKey, { videos, ts: Date.now() });
+            return res.json({ success: true, videos, source: 'innertube' });
+          }
+        }
+      } catch (err) {
+        logger.warn({ err, q }, 'youtube_catalog_innertube_failed_falling_back');
+      }
+
+      // Plan B: scraping del HTML público (estructura ytInitialData).
       const ytRes = await fetch(
         `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=es`,
         {
@@ -146,7 +179,7 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
       }
 
       if (videos.length) ytSearchCache.set(cacheKey, { videos, ts: Date.now() });
-      res.json({ success: true, videos });
+      res.json({ success: true, videos, source: 'html' });
     } catch (err) {
       logger.warn({ err, q }, 'youtube_catalog_search_error');
       res.json({ success: true, videos: [] });
