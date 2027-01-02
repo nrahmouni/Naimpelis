@@ -39,6 +39,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV DATA_DIR=/app/data
+ENV APK_SIGNING_DIR=/app/data/.apk-signing
 ENV FFMPEG_PATH=/usr/bin/ffmpeg
 ENV FFPROBE_PATH=/usr/bin/ffprobe
 ENV CINETIC_CHROME_PATH=/usr/bin/chromium

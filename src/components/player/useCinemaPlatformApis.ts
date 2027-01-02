@@ -1,3 +1,4 @@
+import { armAndroidPip } from './androidAutoPip';
 import React, { useCallback, useEffect, useRef } from 'react';
 import type { AppLanguage, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
@@ -477,7 +478,13 @@ export function useCinemaPlatformApis({
     };
   }, [videoState.mode, videoRef, ytPlayerRef, localPlaying, setIsInPiP]);
 
-  // Arm browser Auto-PiP & native Android APK Home-button Auto-PiP while media plays actively
+  // The Activity also owns PiP when the web player is already docked.
+  useEffect(() => {
+    if (!localPlaying || isTvMode || !['hls','direct','youtube'].includes(videoState.mode)) return;
+    return armAndroidPip();
+  }, [localPlaying, isTvMode, videoState.mode]);
+
+  // Browser video PiP
   useEffect(() => {
     const armed =
       Boolean(localPlaying) &&

@@ -28,7 +28,17 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   const BACK_JS_URL =
     'javascript:window.__riffanAndroidBackPress&&window.__riffanAndroidBackPress()';
 
+  const mobile = launchUrl.includes('platform=android&');
+  const packageManager = 'Landroid/content/pm/PackageManager;';
+  const pipFeature = 'android.software.picture_in_picture';
+  const marker = ' NaimCineMobile RiffanAutoPip/1';
+  const armCommand = '__riffan_auto_pip__';
   const methodSpecs: MethodRefSpec[] = [
+    { cls: SUPER_CLS, name: 'onUserLeaveHint', ret: 'V', params: [] },
+    { cls: MAIN_CLS, name: 'onUserLeaveHint', ret: 'V', params: [] },
+    { cls: SUPER_CLS, name: 'getPackageManager', ret: packageManager, params: [] },
+    { cls: packageManager, name: 'hasSystemFeature', ret: 'Z', params: ['Ljava/lang/String;'] },
+    { cls: 'Ljava/lang/String;', name: 'concat', ret: 'Ljava/lang/String;', params: ['Ljava/lang/String;'] },
     { cls: SUPER_CLS, name: '<init>', ret: 'V', params: [] },
     { cls: SUPER_CLS, name: 'onCreate', ret: 'V', params: ['Landroid/os/Bundle;'] },
     { cls: SUPER_CLS, name: 'getWindow', ret: 'Landroid/view/Window;', params: [] },
@@ -114,6 +124,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   ];
 
   const rawFieldSpecs = [
+    { cls: MAIN_CLS, type: 'Z', name: 'autoPip' },
     { cls: MAIN_CLS, type: WEBVIEW_CLS, name: 'webView' },
     { cls: CHROME_CLS, type: MAIN_CLS, name: 'activity' },
     { cls: CHROME_CLS, type: DIALOG_CLS, name: 'popupDialog' },
@@ -139,7 +150,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     'Ljava/lang/CharSequence;',
   ]);
   const stringSet = new Set<string>([
-    launchUrl,
+    launchUrl, pipFeature, armCommand, marker, '1',
     BACK_JS_URL,
     '__riffan_pip__',
     '__riffan_exit__',
@@ -254,6 +265,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     emitU16(arr, r0 | (r1 << 4) | (r2 << 8) | (r3 << 12));
   };
 
+  const autoPipField = fId(MAIN_CLS, 'autoPip');
   const mainWebViewFieldIdx = fId(MAIN_CLS, 'webView');
   const chromeActivityFieldIdx = fId(CHROME_CLS, 'activity');
   const chromePopupDialogFieldIdx = fId(CHROME_CLS, 'popupDialog');
@@ -305,6 +317,11 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     [1, 2, 3]
   );
   emitU16(configInsns, 0x010c); // move-result-object v1
+  if (mobile) {
+    configInsns.push(0x021a, strIdx.get(marker)!);
+    invoke35c(configInsns, 0x6e, mId('Ljava/lang/String;', 'concat', 'Ljava/lang/String;', ['Ljava/lang/String;']), [1,2]);
+    configInsns.push(0x010c);
+  }
   invoke35c(configInsns, 0x6e, mId(WEBSETTINGS_CLS, 'setUserAgentString', 'V', ['Ljava/lang/String;']), [0, 1]);
   const skipUaTargetIdx = configInsns.length;
   configInsns[ifNullUaIdx + 1] = (skipUaTargetIdx - ifNullUaIdx) & 0xffff;
@@ -382,6 +399,26 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   const grantedTargetIdx = onCreateInsns.length;
   onCreateInsns[ifGrantedIdx + 1] = (grantedTargetIdx - ifGrantedIdx) & 0xffff;
   emitU16(onCreateInsns, 0x000e);
+
+  // Home / app switch. v2 = this, v0 and v1 are scratch registers.
+  const leave: number[] = [];
+  invoke35c(leave, 0x6f, mId(SUPER_CLS, 'onUserLeaveHint', 'V'), [2]);
+  if (mobile) {
+    const exits: number[] = [];
+    function skipIf(op: number) { exits.push(leave.length); leave.push(op,0); }
+    leave.push(0x2055, autoPipField); // iget-boolean v0, v2
+    skipIf(0x0038); // not playing
+    leave.push(0x0060,sdkIntFieldIdx,0x0113,26);
+    skipIf(0x1034); // Android < 8
+    invoke35c(leave,0x6e,mId(SUPER_CLS,'getPackageManager',packageManager),[2]);
+    leave.push(0x000c,0x011a,strIdx.get(pipFeature)!);
+    invoke35c(leave,0x6e,mId(packageManager,'hasSystemFeature','Z',['Ljava/lang/String;']),[0,1]);
+    leave.push(0x000a);
+    skipIf(0x0038);
+    invoke35c(leave,0x6e,mId(SUPER_CLS,'enterPictureInPictureMode','V'),[2]);
+    for (const pos of exits) leave[pos+1]=leave.length-pos;
+  }
+  leave.push(0x000e);
 
   // 4: MainActivity.onBackPressed()V
   const onBackPressedInsns: number[] = [];
@@ -514,6 +551,26 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   const ifNullMsgIdx = chromePromptInsns.length;
   emitU16(chromePromptInsns, 0x0538); // if-eqz v5, +retFalse
   emitU16(chromePromptInsns, 0);
+  if (mobile) {
+    // v5 is the prompt message, v6 the default value. Only accept the main WebView.
+    const code = chromePromptInsns;
+    const equals = mId('Ljava/lang/String;', 'equals', 'Z', ['Ljava/lang/Object;']);
+    code.push(0x001a,strIdx.get(armCommand)!);
+    invoke35c(code,0x6e,equals,[0,5]);
+    code.push(0x000a);
+    const notArm = code.length;
+    code.push(0x0038,0,0x2054,chromeActivityFieldIdx); // v0 = activity
+    const noActivity = code.length;
+    code.push(0x0038,0,0x0154,mainWebViewFieldIdx); // v1 = activity.webView
+    const otherWindow = code.length;
+    code.push(0x3133,0,0x011a,strIdx.get('1')!);
+    invoke35c(code,0x6e,equals,[1,6]);
+    code.push(0x010a,0x015c,autoPipField); // iput-boolean v1, v0
+    code.push(0x001a,strIdx.get('ok')!);
+    invoke35c(code,0x6e,mId(PROMPT_RES_CLS,'confirm','V',['Ljava/lang/String;']),[7,0]);
+    code.push(0x1012,0x000f);
+    for(const pos of [notArm,noActivity,otherWindow]) code[pos+1]=code.length-pos;
+  }
   emitU16(chromePromptInsns, 0x001a); // const-string v0, "__riffan_pip__"
   emitU16(chromePromptInsns, strIdx.get('__riffan_pip__')!);
   invoke35c(chromePromptInsns, 0x6e, mId('Ljava/lang/String;', 'equals', 'Z', ['Ljava/lang/Object;']), [0, 5]);
@@ -584,6 +641,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     return pad4(b);
   };
 
+  const leaveCodeItem = makeCodeItem(3,1,2,leave);
   const initCodeItem = makeCodeItem(1, 1, 1, initInsns);
   const configCodeItem = makeCodeItem(7, 3, 3, configInsns);
   const onCreateCodeItem = makeCodeItem(6, 2, 3, onCreateInsns);
@@ -642,6 +700,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     configCodeItem,
     onCreateCodeItem,
     onBackPressedCodeItem,
+    leaveCodeItem,
     chromeInitCodeItem,
     chromeCreateWinCodeItem,
     chromeCloseWinCodeItem,
@@ -652,6 +711,7 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
   const configCodeOff = pushDataAligned4(configCodeItem);
   const onCreateCodeOff = pushDataAligned4(onCreateCodeItem);
   const onBackPressedCodeOff = pushDataAligned4(onBackPressedCodeItem);
+  const leaveOff = pushDataAligned4(leaveCodeItem);
   const chromeInitCodeOff = pushDataAligned4(chromeInitCodeItem);
   const chromeCreateWinCodeOff = pushDataAligned4(chromeCreateWinCodeItem);
   const chromeCloseWinCodeOff = pushDataAligned4(chromeCloseWinCodeItem);
@@ -705,12 +765,13 @@ export function buildWebViewMainActivityDex(launchUrl: string): Buffer {
     return bufs;
   };
 
-  const mainInstanceFields = [{ idx: mainWebViewFieldIdx, flags: 0x0002 }];
+  const mainInstanceFields = [{ idx: mainWebViewFieldIdx, flags: 0 }, { idx: autoPipField, flags: 0 }];
   const mainDirectMethods = [
     { idx: mInitIdx, flags: 0x10001, off: initCodeOff },
     { idx: mConfigWvIdx, flags: 0x0009, off: configCodeOff },
   ];
   const mainVirtualMethods = [
+    { idx: mId(MAIN_CLS,'onUserLeaveHint','V'), flags: 0x0004, off: leaveOff },
     { idx: mOnCreateIdx, flags: 0x0004, off: onCreateCodeOff },
     { idx: mOnBackPressedIdx, flags: 0x0001, off: onBackPressedCodeOff },
   ];

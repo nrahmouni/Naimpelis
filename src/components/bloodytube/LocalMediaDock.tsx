@@ -1,3 +1,4 @@
+import { armAndroidPip } from '../player/androidAutoPip';
 import React, {useEffect, useRef, useState} from 'react';
 import { PictureInPicture2, X } from 'lucide-react';
 
@@ -26,6 +27,12 @@ export function LocalMediaDock() {
     setError('');
     el.src = url;
     let active = true;
+    let release: (() => void) | undefined;
+    const arm = () => { release ??= armAndroidPip(); };
+    const disarm = () => { release?.(); release = undefined; };
+    el.addEventListener('playing',arm);
+    el.addEventListener('pause',disarm);
+    el.addEventListener('ended',disarm);
     const play = () => { void el.play().catch(()=>{ if(active) setError('Pulsa reproducir para continuar.'); }); };
     const session = navigator.mediaSession;
     if(session) {
@@ -38,6 +45,10 @@ export function LocalMediaDock() {
     play();
     return ()=>{
       active = false;
+      el.removeEventListener('playing',arm);
+      el.removeEventListener('pause',disarm);
+      el.removeEventListener('ended',disarm);
+      disarm();
       el.pause();
       el.removeAttribute('src');
       el.load();

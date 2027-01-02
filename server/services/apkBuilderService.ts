@@ -213,7 +213,7 @@ export function buildSignedApkBuffer(flavor: ApkFlavor, origin: string): Buffer 
 
   const baseFiles: ZipInputFile[] = [
     { name: 'AndroidManifest.xml', data: manifestBin },
-    { name: 'classes.dex', data: dexBin },
+    { name: 'classes.dex', data: dexBin, store: true, align4: true },
     { name: 'res/mipmap-xxxhdpi-v4/ic_launcher.png', data: iconPng, store: true, align4: true },
     ...(flavor === 'tv'
       ? [{ name: 'res/drawable-xhdpi-v4/tv_banner.png', data: buildTvBannerPng(), store: true, align4: true }]

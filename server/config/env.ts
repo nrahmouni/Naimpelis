@@ -213,7 +213,7 @@ export const ENV: AppEnvironmentConfig = {
   spotifyClientId: (process.env.SPOTIFY_CLIENT_ID || '').trim(),
   spotifyClientSecret: (process.env.SPOTIFY_CLIENT_SECRET || '').trim(),
   appVersionName: process.env.NAIM_APP_VERSION || PACKAGE_APP_VERSION,
-  appVersionCodeMobile: Number(process.env.NAIM_MOBILE_VERSION_CODE) || 100,
+  appVersionCodeMobile: Math.max(101, Number(process.env.NAIM_MOBILE_VERSION_CODE) || 101),
   appVersionCodeTv: Number(process.env.NAIM_TV_VERSION_CODE) || 100,
   appVersionCodeMusic: Number(process.env.NAIM_MUSIC_VERSION_CODE) || 100,
   androidMobilePkg: process.env.ANDROID_MOBILE_PKG || 'com.naimcine.mobile',

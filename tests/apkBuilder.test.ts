@@ -1,3 +1,4 @@
+import { validateApkIntegrity } from '../server/routes/catalog/apkDownloadHelper';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -72,6 +73,7 @@ describe('Signed Android APK Builder Service', () => {
   it('builds a valid signed mobile APK with APKv2 block, 4-byte aligned resources.arsc, and valid DEX', () => {
     const mobileApk = buildSignedApkBuffer('mobile', 'https://naimcine.example.app');
     expect(mobileApk.length).toBeGreaterThan(10_000);
+    expect(validateApkIntegrity(mobileApk)).toEqual({ ok: true });
 
     const { entries, cdOffset } = parseZipEntries(mobileApk);
     expect(entries.has('AndroidManifest.xml')).toBe(true);
@@ -102,6 +104,9 @@ describe('Signed Android APK Builder Service', () => {
     expect(dexText).toContain('onPermissionRequest');
     expect(dexText).toContain('onJsPrompt');
     expect(dexText).toContain('__riffan_pip__');
+    expect(dexText).toContain('onUserLeaveHint');
+    expect(dexText).toContain('RiffanAutoPip/1');
+    expect(dexText).toContain('__riffan_auto_pip__');
     expect(dexText).toContain('__riffan_exit__');
     expect(dexText).toContain('__riffanAndroidBackPress');
     expect(dexText).toContain('enterPictureInPictureMode');

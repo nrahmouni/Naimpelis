@@ -24,8 +24,8 @@ let cachedCertMaterial: CertMaterial | null = null;
 
 export function ensureSigningCert(): CertMaterial {
   if (cachedCertMaterial) return cachedCertMaterial;
-  const certDir = '/tmp/naimcine-apk-signing';
-  fs.mkdirSync(certDir, { recursive: true });
+  const certDir = process.env.APK_SIGNING_DIR || '/tmp/naimcine-apk-signing';
+  fs.mkdirSync(certDir, { recursive: true, mode: 0o700 });
   const keyPemPath = path.join(certDir, 'naimcine-release.key.pem');
   const certPemPath = path.join(certDir, 'naimcine-release.cert.pem');
   const certDerPath = path.join(certDir, 'naimcine-release.cert.der');

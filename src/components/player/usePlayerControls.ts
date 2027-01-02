@@ -625,13 +625,14 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     }
 
     const nativeCtx = detectNativeApkContext();
+    const surface = videoState.mode === 'youtube' ? ytPlayerRef.current?.getIframe?.() : video;
     if (
       nativeCtx.isNativeApkShell &&
       nativeCtx.isAndroidMobileApk &&
-      typeof window !== 'undefined' && video
+      typeof window !== 'undefined' && surface
     ) {
       // Switch to the clean video surface before Android captures the Activity.
-      setAndroidPipPresentation(video, true);
+      setAndroidPipPresentation(surface, true);
       try {
         const ack = window.prompt('__riffan_pip__');
         if (ack === 'ok') {
@@ -640,7 +641,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
           window.setTimeout(() => {
             if (document.visibilityState === 'visible' &&
                 !isCompactAndroidPipViewport(window.innerWidth, window.innerHeight)) {
-              setAndroidPipPresentation(video, false);
+              setAndroidPipPresentation(surface, false);
               setIsInPiP(false);
             }
           }, 1800);
@@ -649,7 +650,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
       } catch {
         // Fall through cleanly to browser/mini-player fallback
       }
-      setAndroidPipPresentation(video, false);
+      setAndroidPipPresentation(surface, false);
     }
 
     try {

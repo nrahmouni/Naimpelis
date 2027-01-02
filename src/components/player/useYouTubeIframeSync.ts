@@ -127,6 +127,7 @@ export function useYouTubeIframeSync({
                 // ignore
               }
             }
+            if (e.data === 0) setLocalPlaying(false);
             if (isApplyingRemoteRef.current) return;
             if (e.data === 1) {
               setLocalPlaying(true);
