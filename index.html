@@ -19,7 +19,51 @@
       content="RiffanTV (RTV): tu plataforma multiplataforma en directo para ver películas, series, anime, fútbol y TV con amigos en tiempo real."
     />
     <meta property="og:url" content="https://riffantv.duckdns.org/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RiffanTV" />
+    <meta property="og:image" content="https://riffantv.duckdns.org/pwa-512x512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="RiffanTV — Cine, Directos y Sala Privada" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="RiffanTV — Cine, Directos y Sala Privada" />
+    <meta
+      name="twitter:description"
+      content="RiffanTV (RTV): tu plataforma multiplataforma en directo para ver películas, series, anime, fútbol y TV con amigos en tiempo real."
+    />
+    <meta name="twitter:image" content="https://riffantv.duckdns.org/pwa-512x512.png" />
     <link rel="canonical" href="https://riffantv.duckdns.org/" />
+    <!-- Mejora 85 (oleada 9): JSON-LD estático WebSite + Organization.
+         El JSON-LD por título (VideoObject/TVSeries) se inyecta client-side
+         desde src/utils/seoJsonLd.ts cuando hay ficha abierta. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://riffantv.duckdns.org/#website",
+            "url": "https://riffantv.duckdns.org/",
+            "name": "RiffanTV",
+            "description": "Cine, series, anime, fútbol y TV en directo con sala privada multijugador.",
+            "inLanguage": "es",
+            "publisher": { "@id": "https://riffantv.duckdns.org/#org" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://riffantv.duckdns.org/#org",
+            "name": "RiffanTV",
+            "url": "https://riffantv.duckdns.org/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://riffantv.duckdns.org/pwa-512x512.png",
+              "width": 512,
+              "height": 512
+            }
+          }
+        ]
+      }
+    </script>
     <meta name="theme-color" content="#050507" />
     <meta name="color-scheme" content="dark light" />
     <meta name="mobile-web-app-capable" content="yes" />

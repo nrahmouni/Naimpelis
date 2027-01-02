@@ -22,6 +22,7 @@ import { extractSafeAmbientColor } from '../utils/imageUrl';
 import { useCineStore } from '../core/cine/useCineStore';
 import { fallbackAmbientFromSeed, getCachedAmbient } from '../core/cine/colorExtractor';
 import { shareDedicatedLink } from '../utils/shareDedicatedLink';
+import { setSeoJsonLd, clearSeoJsonLd } from '../utils/seoJsonLd';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useSuppressFloatingBubble } from '../utils/useSuppressFloatingBubble';
 import {
@@ -88,6 +89,23 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const [releaseAlertBusy, setReleaseAlertBusy] = useState(false);
   const [subtitlesOpen, setSubtitlesOpen] = useState(false);
   const resolvedTmdbForAlert = Number(item?.tmdbId || details?.tmdbId || 0);
+
+  // Mejora 85 (oleada 9): JSON-LD dinámico de la ficha (Movie/TVSeries + VideoObject).
+  // Se reinyecta cuando cargan los detalles enriquecidos y se retira al cerrar.
+  useEffect(() => {
+    if (!item) return;
+    const rating = Number.parseFloat(details?.rating || item.rating || '');
+    setSeoJsonLd({
+      title: details?.title || item.title,
+      description: stripScraperBoilerplate(details?.overview || item.overview || ''),
+      poster: details?.poster || item.poster,
+      releaseYear: details?.year || item.year || item.releaseDate,
+      genres: details?.genres?.length ? details.genres : item.genres,
+      ratingValue: Number.isFinite(rating) ? rating : undefined,
+      mediaType: details?.mediaType || item.mediaType,
+    });
+    return () => clearSeoJsonLd();
+  }, [item, details]);
 
   useEffect(() => {
     setSubtitlesOpen(false);

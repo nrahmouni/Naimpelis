@@ -146,6 +146,48 @@ export function registerSystemMiscRoutes(app: express.Express, deps: SystemMiscR
   });
 
   // ============================================================================
+  // SEO (mejora 84, oleada 9): robots.txt y sitemap.xml para crawlers.
+  // Se sirve aquí (antes del catch-all SPA) con caché de 1h.
+  // ============================================================================
+  const SEO_SITEMAP_URLS = [
+    '/',
+    '/cine',
+    '/series',
+    '/directo',
+    '/deportes',
+    '/juegos',
+    '/musica',
+    '/youtube',
+    '/trailers',
+  ];
+  app.get('/robots.txt', (_req, res) => {
+    const origin = getPublicOrigin(_req) || 'https://riffantv.duckdns.org';
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('text/plain').send(
+      `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /ws\n\nSitemap: ${origin}/sitemap.xml\n`
+    );
+  });
+  app.get('/sitemap.xml', (_req, res) => {
+    const origin = getPublicOrigin(_req) || 'https://riffantv.duckdns.org';
+    const today = new Date().toISOString().slice(0, 10);
+    const urls = SEO_SITEMAP_URLS.map(
+      (p) =>
+        `  <url><loc>${origin}${p}</loc><lastmod>${today}</lastmod>` +
+        `<changefreq>${p === '/' ? 'hourly' : 'daily'}</changefreq>` +
+        `<priority>${p === '/' ? '1.0' : '0.8'}</priority></url>`
+    ).join('\n');
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.type('application/xml').send(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        urls +
+        '\n</urlset>\n'
+    );
+  });
+
+  // ============================================================================
   // PWA SERVICE WORKER: SERVE PRODUCTION DIST SW.JS OR PUSH-CAPABLE SW IN DEV
   // ============================================================================
   app.get('/sw-push.js', (_req, res) => {
@@ -176,16 +218,65 @@ export function registerSystemMiscRoutes(app: express.Express, deps: SystemMiscR
         `/* Riffan TV Service Worker v${swVersion} (${buildSig}) */`,
         `const SW_APP_VERSION = '${swVersion}';`,
         `const SW_BUILD_SIG = '${buildSig}';`,
+        // Mejoras 83/90 (oleada 9): caché de app-shell + offline fallback.
+        // El push vive en /sw-push.js (importScripts); aquí solo navegación/estáticos.
         "importScripts('/sw-push.js');",
-        "self.addEventListener('install', () => { self.skipWaiting(); });",
+        "const SW_SHELL_CACHE = 'rtv-shell-v' + SW_APP_VERSION;",
+        "const SW_SHELL_URLS = ['/', '/offline.html', '/manifest.webmanifest', '/icon.svg'];",
+        "self.addEventListener('install', () => {",
+        '  self.skipWaiting();',
+        '});',
         "self.addEventListener('activate', (e) => {",
         '  e.waitUntil((async () => {',
         "    if (typeof caches !== 'undefined') {",
         '      const keys = await caches.keys();',
-        '      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));',
+        '      await Promise.all(',
+        '        keys',
+        "          .filter((k) => k !== SW_SHELL_CACHE && !k.startsWith('rtv-shell-'))",
+        '          .map((k) => caches.delete(k).catch(() => false))',
+        '      );',
+        '      try {',
+        '        const cache = await caches.open(SW_SHELL_CACHE);',
+        '        await cache.addAll(SW_SHELL_URLS);',
+        '      } catch (err) { /* app-shell opcional */ }',
         '    }',
         '    await self.clients.claim();',
         '  })());',
+        '});',
+        "self.addEventListener('fetch', (event) => {",
+        '  const req = event.request;',
+        "  if (req.method !== 'GET') return;",
+        '  const url = new URL(req.url);',
+        "  if (url.origin !== self.location.origin) return;",
+        // Navegaciones: red primero, fallback cache de shell, y si no, /offline.html.
+        "  if (req.mode === 'navigate') {",
+        '    event.respondWith((async () => {',
+        '      try {',
+        '        const fresh = await fetch(req);',
+        '        const cache = await caches.open(SW_SHELL_CACHE);',
+        '        cache.put("/", fresh.clone()).catch(() => {});',
+        '        return fresh;',
+        '      } catch (err) {',
+        '        const cache = await caches.open(SW_SHELL_CACHE);',
+        '        const cached = (await cache.match("/")) || (await cache.match("/offline.html"));',
+        '        if (cached) return cached;',
+        '        return new Response("Sin conexión", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });',
+        '      }',
+        '    })());',
+        '    return;',
+        '  }',
+        // Estáticos hasheados: cache-first (el hash cambia con cada deploy).
+        "  if (url.pathname.startsWith('/assets/')) {",
+        '    event.respondWith((async () => {',
+        '      const cache = await caches.open(SW_SHELL_CACHE);',
+        '      const cached = await cache.match(req);',
+        '      if (cached) return cached;',
+        '      const fresh = await fetch(req);',
+        '      if (fresh && fresh.ok) cache.put(req, fresh.clone()).catch(() => {});',
+        '      return fresh;',
+        '    })());',
+        '    return;',
+        '  }',
         '});',
         "self.addEventListener('message', (e) => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });",
       ].join('\n')
