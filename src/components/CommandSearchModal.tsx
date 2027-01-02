@@ -143,17 +143,60 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     },
   });
   const voiceInterim = voice.state === 'listening' ? voice.interimTranscript : '';
-  const voiceErrorMessage = useMemo(() => {
-    if (!voice.error) return '';
-    if (voice.error.startsWith('Permiso') || voice.error.includes('denegado')) {
-      return lang === 'en'
-        ? 'Microphone permission denied. Enable it in your browser settings.'
-        : lang === 'ca'
-          ? "Permís de micròfon denegat. Activa'l a la configuració del navegador."
-          : voice.error;
+  // Privacy fix (reviewer #1): `useOpened` hace sticky el mount de este modal,
+  // así que el cleanup del hook jamás corre al cerrar. Sin esto, el
+  // SpeechRecognition seguiría escuchando con el micrófono activo tras cerrar.
+  const voiceStop = voice.stop;
+  const voiceAbort = voice.abort;
+  useEffect(() => {
+    if (!isOpen) {
+      voiceStop();
+      voiceAbort();
     }
-    return voice.error;
-  }, [voice.error, lang]);
+  }, [isOpen, voiceStop, voiceAbort]);
+  const voiceErrorMessage = useMemo(() => {
+    if (!voice.errorCode) return '';
+    // MEJORA 69 (fix reviewer #4): traducción por clave, sin heurísticos sobre
+    // el texto del error (el hook ya no emite strings en un solo idioma).
+    switch (voice.errorCode) {
+      case 'not-allowed':
+        return pickLang(lang, {
+          es: 'Permiso de micrófono denegado. Actívalo en la configuración del navegador.',
+          ca: "Permís de micròfon denegat. Activa'l a la configuració del navegador.",
+          en: 'Microphone permission denied. Enable it in your browser settings.',
+        });
+      case 'service-not-allowed':
+        return pickLang(lang, {
+          es: 'El servicio de voz no está disponible en este dispositivo.',
+          ca: 'El servei de veu no està disponible en aquest dispositiu.',
+          en: 'Voice service is not available on this device.',
+        });
+      case 'no-speech':
+        return pickLang(lang, {
+          es: 'No se detectó voz. Inténtalo de nuevo.',
+          ca: "No s'ha detectat veu. Torna-ho a provar.",
+          en: 'No speech detected. Try again.',
+        });
+      case 'audio-capture':
+        return pickLang(lang, {
+          es: 'No se encontró ningún micrófono.',
+          ca: "No s'ha trobat cap micròfon.",
+          en: 'No microphone found.',
+        });
+      case 'network':
+        return pickLang(lang, {
+          es: 'Error de red con el servicio de voz.',
+          ca: 'Error de xarxa amb el servei de veu.',
+          en: 'Network error with the voice service.',
+        });
+      default:
+        return pickLang(lang, {
+          es: 'No se pudo iniciar el reconocimiento de voz.',
+          ca: 'No s’ha pogut iniciar el reconeixement de veu.',
+          en: 'Could not start voice recognition.',
+        });
+    }
+  }, [voice.errorCode, lang]);
 
   const universalSearch = useUniversalSearch({
     query: debouncedQuery,

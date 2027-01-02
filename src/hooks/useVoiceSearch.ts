@@ -27,12 +27,14 @@ export interface UseVoiceSearchResult {
   interimTranscript: string;
   /** Último transcript final capturado. */
   finalTranscript: string;
-  /** Error legible cuando state === 'error' (permiso denegado, red, etc.). */
-  error: string | null;
+  /** Clave estable del error (`not-allowed`, `network`, ...) para que el caller traduzca. Null si no hay error. */
+  errorCode: string | null;
   /** Inicia la escucha. No-op si ya se está escuchando o no hay soporte. */
   start: () => void;
-  /** Detiene la escucha activa. */
+  /** Detiene la escucha activa (espera el resultado final pendiente). */
   stop: () => void;
+  /** Corta la escucha de inmediato sin esperar resultado (al cerrar el modal). */
+  abort: () => void;
   /** Alterna start/stop. */
   toggle: () => void;
 }
@@ -79,34 +81,6 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return typeof ctor === 'function' ? ctor : null;
 }
 
-const ERROR_MESSAGES: Record<string, { es: string; ca: string; en: string }> = {
-  'not-allowed': {
-    es: 'Permiso de micrófono denegado. Actívalo en la configuración del navegador.',
-    ca: 'Permís de micròfon denegat. Activa\'l a la configuració del navegador.',
-    en: 'Microphone permission denied. Enable it in your browser settings.',
-  },
-  'service-not-allowed': {
-    es: 'El servicio de voz no está disponible en este dispositivo.',
-    ca: 'El servei de veu no està disponible en aquest dispositiu.',
-    en: 'Voice service is not available on this device.',
-  },
-  'no-speech': {
-    es: 'No se detectó voz. Inténtalo de nuevo.',
-    ca: 'No s\'ha detectat veu. Torna-ho a provar.',
-    en: 'No speech detected. Try again.',
-  },
-  'audio-capture': {
-    es: 'No se encontró ningún micrófono.',
-    ca: 'No s\'ha trobat cap micròfon.',
-    en: 'No microphone found.',
-  },
-  network: {
-    es: 'Error de red con el servicio de voz.',
-    ca: 'Error de xarxa amb el servei de veu.',
-    en: 'Network error with the voice service.',
-  },
-  aborted: { es: '', ca: '', en: '' },
-};
 
 export function useVoiceSearch(options: UseVoiceSearchOptions): UseVoiceSearchResult {
   const { lang = 'es-ES', onResult, continuous = false } = options;
@@ -114,7 +88,7 @@ export function useVoiceSearch(options: UseVoiceSearchOptions): UseVoiceSearchRe
   const [state, setState] = useState<VoiceSearchState>('idle');
   const [interimTranscript, setInterimTranscript] = useState('');
   const [finalTranscript, setFinalTranscript] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
@@ -130,6 +104,19 @@ export function useVoiceSearch(options: UseVoiceSearchOptions): UseVoiceSearchRe
     setState((prev) => (prev === 'listening' ? 'processing' : prev));
   }, []);
 
+  const abort = useCallback(() => {
+    const rec = recognitionRef.current;
+    if (!rec) return;
+    try {
+      rec.abort();
+    } catch {
+      // ignore
+    }
+    recognitionRef.current = null;
+    setState('idle');
+    setInterimTranscript('');
+  }, []);
+
   const start = useCallback(() => {
     if (!supported) return;
     const Ctor = getSpeechRecognitionCtor();
@@ -143,7 +130,7 @@ export function useVoiceSearch(options: UseVoiceSearchOptions): UseVoiceSearchRe
       }
       recognitionRef.current = null;
     }
-    setError(null);
+    setErrorCode(null);
     setInterimTranscript('');
     try {
       const rec = new Ctor();
@@ -178,8 +165,8 @@ export function useVoiceSearch(options: UseVoiceSearchOptions): UseVoiceSearchRe
           setState('idle');
           return;
         }
-        const msg = ERROR_MESSAGES[key];
-        setError(msg ? msg.es : `Error de voz: ${key}`);
+        // El caller traduce la clave con su i18n (fix reviewer #4).
+        setErrorCode(key || 'unknown');
         setState('error');
       };
       rec.onend = () => {
@@ -189,7 +176,7 @@ export function useVoiceSearch(options: UseVoiceSearchOptions): UseVoiceSearchRe
       recognitionRef.current = rec;
       rec.start();
     } catch {
-      setError('No se pudo iniciar el reconocimiento de voz.');
+      setErrorCode('start-failed');
       setState('error');
     }
   }, [supported, lang, continuous]);
@@ -212,7 +199,7 @@ export function useVoiceSearch(options: UseVoiceSearchOptions): UseVoiceSearchRe
     };
   }, []);
 
-  return { supported, state, interimTranscript, finalTranscript, error, start, stop, toggle };
+  return { supported, state, interimTranscript, finalTranscript, errorCode, start, stop, abort, toggle };
 }
 
 export default useVoiceSearch;
