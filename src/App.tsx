@@ -382,7 +382,7 @@ export function App() {
             />
           )}
 
-          {!isMobileChatWithKeyboard && !isAutoImmersiveLandscape && !isPlayerFullscreenStage && (
+          {activeWorld !== "music" && !isMobileChatWithKeyboard && !isAutoImmersiveLandscape && !isPlayerFullscreenStage && (
             <SectionErrorBoundary compact sectionName="Navegación" lang={lang} resetKey={activeWorld}>
               <ClipboxTopBar
                 lang={lang}
@@ -694,7 +694,7 @@ export function App() {
             onOpenSettings={handleOpenSettings}
           />
 
-          {!isMobileChatWithKeyboard &&
+          {activeWorld !== "music" && !isMobileChatWithKeyboard &&
             !isMobileKeyboardOpen &&
             !mobileSearchActive &&
             !isAutoImmersiveLandscape &&

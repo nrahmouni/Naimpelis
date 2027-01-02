@@ -13,6 +13,8 @@ export interface YouTubeCatalogItem {
   channel: string;
   duration: string;
   views: string;
+  published?: string;
+  avatar?: string;
   thumbnail: string;
   url: string;
 }
@@ -26,6 +28,8 @@ interface YtInitialSearchJson {
             itemSectionRenderer?: {
               contents?: Array<{
                 videoRenderer?: {
+                  publishedTimeText?: {simpleText?:string};
+                  channelThumbnailSupportedRenderers?: {channelThumbnailWithLinkRenderer?:{thumbnail?:{thumbnails?:{url?:string}[]}}};
                   videoId?: string;
                   title?: { runs?: Array<{ text?: string }> };
                   ownerText?: { runs?: Array<{ text?: string }> };
@@ -58,7 +62,9 @@ const ytSearchCache = new LruTtlCache<string, { videos: YouTubeCatalogItem[]; ts
 export function registerYouTubeCatalogRoutes(app: express.Express) {
   app.get('/api/catalog/youtube', async (req, res) => {
     const q = String(req.query.q || '').trim() || 'trailers peliculas 2025 hd';
-    const cached = ytSearchCache.get(q.toLowerCase());
+    const shorts = req.query.shorts === '1';
+    const cacheKey = JSON.stringify([shorts,q.toLowerCase()]);
+    const cached = ytSearchCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
       return res.json({ success: true, videos: cached.videos });
     }
@@ -119,7 +125,12 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
             vr.ownerText?.runs?.[0]?.text || vr.longBylineText?.runs?.[0]?.text || 'YouTube';
           const duration = vr.lengthText?.simpleText || 'LIVE';
           const views = vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || '';
+          if (shorts && (duration === 'LIVE' || duration.split(':').reduce((n,t)=>n*60+Number(t),0)>180)) continue;
+          if (videos.some(v=>v.videoId===vr.videoId)) continue;
+          const avatar = vr.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.thumbnail?.thumbnails?.[0]?.url;
           videos.push({
+            published: vr.publishedTimeText?.simpleText,
+            avatar: avatar?.startsWith('https://yt3.') ? avatar : undefined,
             id: `yt-${vr.videoId}`,
             videoId: vr.videoId,
             title,
@@ -134,7 +145,7 @@ export function registerYouTubeCatalogRoutes(app: express.Express) {
         if (videos.length >= 18) break;
       }
 
-      ytSearchCache.set(q.toLowerCase(), { videos, ts: Date.now() });
+      if (videos.length) ytSearchCache.set(cacheKey, { videos, ts: Date.now() });
       res.json({ success: true, videos });
     } catch (err) {
       logger.warn({ err, q }, 'youtube_catalog_search_error');

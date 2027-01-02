@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { PointerEventHandler } from 'react';
-import { Columns2, ListVideo, Lock, PictureInPicture2, Plus, Tv, Volume2, X } from 'lucide-react';
+import { Pause, Play, Columns2, ListVideo, Lock, PictureInPicture2, Plus, Tv, Volume2, X } from 'lucide-react';
 import type {
   AppLanguage,
   CatalogMovie,
@@ -342,15 +342,16 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
     });
   };
 
+  const tubeMini = isPlayerActive && isDockedMini && activeWorld === 'music' && effectiveVideoState.mode === 'youtube';
   return (
     <>
       <div
-        onPointerDown={isDockedMini ? handleMiniPointerDown : undefined}
-        onPointerMove={isDockedMini ? handleMiniPointerMove : undefined}
-        onPointerUp={isDockedMini ? handleMiniPointerUp : undefined}
-        onPointerCancel={isDockedMini ? handleMiniPointerUp : undefined}
+        onPointerDown={isDockedMini && !tubeMini ? handleMiniPointerDown : undefined}
+        onPointerMove={isDockedMini && !tubeMini ? handleMiniPointerMove : undefined}
+        onPointerUp={isDockedMini && !tubeMini ? handleMiniPointerUp : undefined}
+        onPointerCancel={isDockedMini && !tubeMini ? handleMiniPointerUp : undefined}
         style={
-          isDockedMini && miniDragOffset
+          isDockedMini && !tubeMini && miniDragOffset
             ? {
                 transform: `translate3d(${miniDragOffset.x}px, ${miniDragOffset.y}px, 0)`,
                 transition: 'none',
@@ -358,7 +359,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
             : undefined
         }
         className={
-          isDockedMini
+          tubeMini ? 'bt-mini' : isDockedMini
             ? `fixed ${miniCornerPositionClasses} ${
                 isDesktopLayout ? 'w-80' : 'w-56'
               } z-[55] touch-none select-none cursor-grab active:cursor-grabbing transition-all duration-300 ease-out`
@@ -373,7 +374,15 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
               }`
         }
       >
+        {tubeMini && <div className="bt-mini-info">
+          <button onClick={onToggleMinimize}>{effectiveVideoState.title}<small>{effectiveVideoState.subtitle}</small></button>
+          <button aria-label={effectiveVideoState.isPlaying?'Pause':'Play'} onClick={()=>onSyncAction(effectiveVideoState.isPlaying?'pause':'play',{isPlaying:!effectiveVideoState.isPlaying,currentTime:effectiveVideoState.currentTime})}>
+            {effectiveVideoState.isPlaying?<Pause size={20}/>:<Play size={20}/>}
+          </button>
+          <button aria-label="Cerrar" onClick={onClosePlayer}><X size={20}/></button>
+        </div>}
         <div
+          key="stable-player"
           className={
             isDockedMini || showCinemaOverlay || isScrollCompressed
               ? 'relative'

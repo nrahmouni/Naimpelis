@@ -873,6 +873,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <BloodyTube
+          onExit={goHome}
           onPlayVideo={playback.handlePlayYouTubeVideo}
           onAddToQueue={lifecycle.handleAddToQueue}
           lang={lang}

@@ -16,10 +16,11 @@ it('routes video and queue actions independently', async () => {
   const root = createRoot(el);
   const play = vi.fn(), queue = vi.fn();
   try {
-    await act(async () => root.render(<MusicVideoSearch lang="es" query="a & b" onPlayVideo={play} onAddToQueue={queue} onSelectTopic={vi.fn()} />));
+    await act(async () => root.render(<MusicVideoSearch lang="es" query="a & b" onPlayVideo={play} onAddToQueue={queue} />));
     await act(async () => { await vi.advanceTimersByTimeAsync(350); });
     expect(fetcher).toHaveBeenCalledWith('/api/catalog/youtube?q=a%20%26%20b', expect.anything());
-    el.querySelector<HTMLButtonElement>('article button[aria-label]')!.click();
+    act(()=>el.querySelector<HTMLButtonElement>('article button[aria-label="Opciones"]')!.click());
+    act(()=>el.querySelector<HTMLButtonElement>('article button[aria-label="Cola"]')!.click());
     expect(queue).toHaveBeenCalledWith(expect.objectContaining({kind:'youtube', youtubeId:'a'}));
     el.querySelector<HTMLButtonElement>('article button')!.click();
     expect(play).toHaveBeenCalledWith(video);
