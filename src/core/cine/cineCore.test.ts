@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { computeCineCardTilt, MAX_CINE_TILT_DEG } from './cineTiltMath';
 import {

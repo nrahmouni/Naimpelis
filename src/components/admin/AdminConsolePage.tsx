@@ -947,6 +947,68 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                         </span>
                       </div>
                     </div>
+
+                    {/* Mejora 100 (oleada 10): Synthetic Health + Self-Healing gaps */}
+                    <div className="p-4 rounded-lg border border-white/10 bg-[var(--bg-surface)] space-y-2">
+                      <div className="font-semibold text-white">Synthetic Health & Self-Healing</div>
+                      <div className="flex justify-between text-zinc-400">
+                        <span>Última sonda sintética</span>
+                        {snapshot.synthetic?.latest ? (
+                          <span className="flex items-center gap-2">
+                            <StatusLabel
+                              state={snapshot.synthetic.latest.ok ? 'healthy' : 'down'}
+                              text={snapshot.synthetic.latest.ok ? 'OK' : 'Fallo'}
+                            />
+                            <span className="font-mono text-zinc-300 tabular-nums">
+                              pg {snapshot.synthetic.latest.pgMs}ms · redis {snapshot.synthetic.latest.redisMs}ms · search{' '}
+                              {snapshot.synthetic.latest.searchMs}ms
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-zinc-500">sin datos</span>
+                        )}
+                      </div>
+                      {snapshot.synthetic?.latest && snapshot.synthetic.latest.issues.length > 0 && (
+                        <div className="text-amber-300 text-xs">
+                          ⚠ {snapshot.synthetic.latest.issues.join(' · ')}
+                        </div>
+                      )}
+                      <div className="flex justify-between text-zinc-400">
+                        <span>Self-healing</span>
+                        <span className="flex items-center gap-2">
+                          <StatusLabel
+                            state={
+                              snapshot.selfHealing?.status === 'healthy'
+                                ? 'healthy'
+                                : snapshot.selfHealing?.status === 'healing'
+                                  ? 'warn'
+                                  : snapshot.selfHealing
+                                    ? 'degraded'
+                                    : 'unknown'
+                            }
+                            text={
+                              snapshot.selfHealing?.status === 'healthy'
+                                ? 'Operativo'
+                                : snapshot.selfHealing?.status === 'healing'
+                                  ? 'Sanando'
+                                  : snapshot.selfHealing
+                                    ? 'Degradado'
+                                    : 'Sin datos'
+                            }
+                          />
+                          <span className="font-mono text-zinc-300 tabular-nums">
+                            {snapshot.selfHealing?.cyclesCompleted ?? 0} ciclos ·{' '}
+                            {snapshot.selfHealing?.totalActionsCount ?? 0} acciones
+                          </span>
+                        </span>
+                      </div>
+                      {snapshot.selfHealing && snapshot.selfHealing.recentActions.length > 0 && (
+                        <div className="text-zinc-500 text-xs truncate">
+                          Última acción: {snapshot.selfHealing.recentActions[0]?.category} →{' '}
+                          {snapshot.selfHealing.recentActions[0]?.resolution}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Service Mesh Table */}

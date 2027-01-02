@@ -354,6 +354,39 @@ export interface AdminOverviewSnapshot {
   };
   streamStageTelemetry?: StreamStageTelemetrySnapshot;
   egressProxy?: AdminEgressProxySummary;
+  /** Mejora 100 (oleada 10): synthetic health probe (misma fuente que /api/health). */
+  synthetic?: {
+    latest: {
+      ts: number;
+      ok: boolean;
+      pgMs: number;
+      redisMs: number;
+      searchMs: number;
+      searchHits: number;
+      liveChannelsUp: number;
+      liveChannelsTracked: number;
+      issues: string[];
+    } | null;
+    history?: unknown[];
+    okRatePct?: number;
+  };
+  /** Mejora 100 (oleada 10): self-healing supervisor (misma fuente que /api/health/self-healing). */
+  selfHealing?: {
+    status: 'healthy' | 'healing' | 'degraded';
+    running: boolean;
+    lastCycleAt: number | null;
+    cyclesCompleted: number;
+    totalActionsCount: number;
+    recentActions: Array<{
+      ts: number;
+      category: string;
+      target: string;
+      reason: string;
+      resolution: string;
+    }>;
+    memory?: { rssMb: number; heapUsedMb: number; reliefThresholdMb: number };
+    disk?: { freeGb: number | null; totalGb: number | null; cleanupThresholdGb: number };
+  };
 }
 
 export interface AdminProviderAccountMask {

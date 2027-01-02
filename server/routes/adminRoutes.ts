@@ -87,6 +87,8 @@ import {
 } from '../services/dokployLogsService.ts';
 import { getStreamStageTelemetrySnapshot } from '../services/hostTrafficController.ts';
 import { getEgressProxySummary } from '../services/spainVpnGatewayService.ts';
+import { getSyntheticHealthSnapshot } from '../services/syntheticHealthMonitor.ts';
+import { getSelfHealingSnapshot } from '../services/selfHealingSupervisor.ts';
 import {
   listProvidersForAdmin,
   upsertProviderFromAdmin,
@@ -305,6 +307,10 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
     usersSummary,
     streamStageTelemetry: getStreamStageTelemetrySnapshot(),
     egressProxy: getEgressProxySummary(),
+    // Mejora 100 (oleada 10): gaps del panel admin — synthetic health y
+    // self-healing ya expuestos en /api/health; ahora también en el overview.
+    synthetic: getSyntheticHealthSnapshot(),
+    selfHealing: getSelfHealingSnapshot(),
   };
 }
 

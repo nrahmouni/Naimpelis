@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { isBenignManifestRangeHeader } from '../server/services/turboSegmentValidator.ts';
 import { TurboCacheEngine } from '../server/services/turboCacheEngine.ts';
