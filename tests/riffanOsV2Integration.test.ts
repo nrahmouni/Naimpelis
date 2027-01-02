@@ -92,7 +92,7 @@ describe('RiffanTV OS v2 Architecture & Design System', () => {
     expect(appWorldsSrc).toContain('<WorldShell');
 
     const routerSrc = fs.readFileSync(path.join(ROOT, 'src/hooks/useDeepLinkRouter.ts'), 'utf8');
-    expect(routerSrc).toContain("music: 'RiffanTV · Música y radios'");
+    expect(routerSrc).toContain("music: 'RiffanTV · BloodyTube'");
     expect(routerSrc).toContain("champions: 'RiffanTV · Champions MultiView'");
     expect(routerSrc).toContain("movistardazn: 'RiffanTV · Deportes Premium'");
   });
